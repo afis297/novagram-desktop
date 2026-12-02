@@ -1908,6 +1908,30 @@ void SetupAnimations(
 	))->setClickedCallback([=] {
 		window->show(Box(PowerSavingBox, PowerSaving::Flags()));
 	});
+
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
+	const auto &smoothOpt = base::options::lookup<bool>(Ui::kOptionSmoothScroll);
+	const auto &juicyOpt = base::options::lookup<bool>(Ui::kOptionSmoothScrollJuicy);
+
+	const auto button = container->add(object_ptr<Button>(
+		container,
+		rpl::single(isRu ? u"Сочный плавный скролл"_q : u"Juicy smooth scrolling"_q),
+		st::settingsButtonNoIcon
+	));
+	button->toggleOn(rpl::single(smoothOpt.value()) | rpl::then(smoothOpt.changes() | rpl::map([&] { return smoothOpt.value(); })));
+	button->toggledChanges() | rpl::on_next([&](bool toggled) {
+		base::options::lookup<bool>(Ui::kOptionSmoothScroll).set(toggled);
+	}, container->lifetime());
+
+	const auto juicyBtn = container->add(object_ptr<Button>(
+		container,
+		rpl::single(isRu ? u"Ультра-плавность (Juicy)"_q : u"Ultra-juicy mode"_q),
+		st::settingsButtonNoIcon
+	));
+	juicyBtn->toggleOn(rpl::single(juicyOpt.value()) | rpl::then(juicyOpt.changes() | rpl::map([&] { return juicyOpt.value(); })));
+	juicyBtn->toggledChanges() | rpl::on_next([&](bool toggled) {
+		base::options::lookup<bool>(Ui::kOptionSmoothScrollJuicy).set(toggled);
+	}, container->lifetime());
 }
 
 void ArchiveSettingsBox(

@@ -840,6 +840,9 @@ void SetupExperimental(
 				Ui::GL::kOptionForceANGLE,
 				Ui::GL::kOptionEnableVulkanRhi,
 				Core::kOptionFreeType,
+				Ui::kOptionSmoothScroll,
+				Ui::kOptionSmoothScrollJuicy,
+				Ui::kOptionSmoothScrollFast,
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 				Ui::kOptionKineticScroller,
 #endif
