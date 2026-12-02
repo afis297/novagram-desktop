@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history.h"
 
+#include "novagram/novagram_adblock.h"
+
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/view/history_view_translate_tracker.h"
@@ -4517,7 +4519,8 @@ void History::cacheTopPromoted(bool promoted) {
 }
 
 bool History::isTopPromoted() const {
-	return (_flags & Flag::IsTopPromoted);
+	return (_flags & Flag::IsTopPromoted)
+		&& !Novagram::AdBlock::ShouldHidePromoProxy();
 }
 
 void History::translateOfferFrom(LanguageId id) {

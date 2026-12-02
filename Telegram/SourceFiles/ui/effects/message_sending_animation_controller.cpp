@@ -343,9 +343,7 @@ void Content::createBubble() {
 
 	const auto tailWidth = st::historyBubbleTailOutLeft.width();
 	_bubble.offsetFromContent = QPoint(
-		(currentView->hasOutLayout()
-			&& (currentView->delegate()->elementChatMode()
-				!= HistoryView::ElementChatMode::Wide))
+		currentView->hasRightLayout()
 			? 0
 			: tailWidth,
 		innerGeometry.y());

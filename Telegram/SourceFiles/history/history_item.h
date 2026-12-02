@@ -260,6 +260,10 @@ public:
 	[[nodiscard]] bool isPinned() const {
 		return _flags & MessageFlag::Pinned;
 	}
+	[[nodiscard]] bool isDeleted() const {
+		return _isDeleted;
+	}
+	void markDeleted();
 	[[nodiscard]] bool invertMedia() const {
 		return _flags & MessageFlag::InvertMedia;
 	}
@@ -476,8 +480,10 @@ public:
 	[[nodiscard]] bool hasHiddenLinks() const;
 
 	[[nodiscard]] bool emptyText() const {
-		return _text.empty();
+		return _text.empty() && !hasTags();
 	}
+	[[nodiscard]] bool hasTags() const;
+	[[nodiscard]] bool isE2eeEncrypted() const;
 
 	[[nodiscard]] bool canPin() const;
 	[[nodiscard]] bool canBeEdited() const;
@@ -813,6 +819,8 @@ private:
 	mutable MessageFlags _flags = 0;
 
 	TextWithEntities _text;
+	mutable TextWithEntities _e2eeDecryptedText;
+	mutable TextWithEntities _maskedText;
 
 	std::unique_ptr<Data::Media> _media;
 	std::unique_ptr<Data::MessageReactions> _reactions;
@@ -826,6 +834,7 @@ private:
 
 	MessageGroupId _groupId = MessageGroupId();
 	EffectId _effectId = 0;
+	bool _isDeleted = false;
 	HistoryView::Element *_mainView = nullptr;
 
 	friend class HistoryView::Element;

@@ -20,7 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dc_options.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtp_instance.h"
-#include "owpengram/owpengram_servers.h"
+#include "novagram/novagram_servers.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_account.h"
 #include "storage/localstorage.h"
@@ -275,7 +275,7 @@ not_null<Main::Account*> Domain::add(MTP::Environment environment) {
 	Expects(_accounts.size() < kMaxTotalAccounts);
 
 	// Always start the new account with a completely fresh config.
-	// fallbackProductionConfig() may have been set from an owpengram account
+	// fallbackProductionConfig() may have been set from an novagram account
 	// and would carry locked DC options / custom RSA keys.  The server
 	// selection in the intro (ApplyServerToAccount) sets up everything needed.
 	auto config = std::make_unique<MTP::Config>(environment);
@@ -443,7 +443,7 @@ void Domain::checkForLastProductionConfig(
 		return;
 	}
 	// Don't let a custom-server (locked DC options) account overwrite the
-	// production fallback — it would contaminate new accounts with owpengram
+	// production fallback — it would contaminate new accounts with novagram
 	// DC options and RSA keys, causing wrong-server logins.
 	if (mtp->dcOptions().optionsLocked()) {
 		return;
@@ -520,7 +520,7 @@ void Domain::scheduleWriteAccounts() {
 }
 
 bool Domain::AccountIsTelegram(not_null<Account*> account) {
-	return Owpengram::CurrentServerForAccount(account).isTelegram;
+	return Novagram::CurrentServerForAccount(account).isTelegram;
 }
 
 int Domain::telegramAccountsCount() const {

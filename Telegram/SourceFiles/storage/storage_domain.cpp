@@ -187,9 +187,9 @@ Domain::StartModernResult Domain::startModern(
 			auto config = account->prepareToStart(_localKey);
 			const auto sessionId = account->willHaveSessionUniqueId(
 				config.get());
-			const auto serverSel = account->local().readOwpengramServer();
+			const auto serverSel = account->local().readNovagramServer();
 			// Identify the server by its real endpoint, not just the profile
-			// id: two OwpenGram instances can both use id "official" while
+			// id: two Novagram instances can both use id "official" while
 			// pointing at different hosts (local vs VPS). Same userId on a
 			// different endpoint is NOT a duplicate.
 			const auto serverId = serverSel
@@ -252,6 +252,15 @@ void Domain::writeAccounts() {
 }
 
 void Domain::startFromScratch() {
+	// Whatever key material was read before we gave up on the old data is
+	// stale now: generateLocalKey() would otherwise assert on it, and a panic
+	// wipe reaches this path with the storage key file still readable.
+	_localKey = nullptr;
+	_passcodeKey = nullptr;
+	_passcodeKeySalt.clear();
+	_passcodeKeyEncrypted.clear();
+	_hasLocalPasscode = false;
+
 	startWithSingleAccount(
 		QByteArray(),
 		std::make_unique<Main::Account>(_owner, _dataName, 0));

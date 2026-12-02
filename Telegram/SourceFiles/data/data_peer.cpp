@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
 
+#include "novagram/novagram_privacy.h"
+#include "novagram/novagram_options.h"
+
 #include "api/api_sensitive_content.h"
 #include "data/data_user.h"
 #include "data/data_chat.h"
@@ -388,6 +391,12 @@ void PeerData::invalidateEmptyUserpic() {
 	_userpicEmpty = nullptr;
 }
 
+void PeerData::invalidateForPrivacy() {
+	_maskedName = QString();
+	invalidateEmptyUserpic();
+	_nameVersion = (_nameVersion + 1) & 0x7FFF;
+}
+
 void PeerData::checkTrustedPayForMessage() {
 	if (!_checkedTrustedPayForMessage
 		&& !starsPerMessage()
@@ -447,6 +456,18 @@ void PeerData::paintUserpic(
 		QPainter &p,
 		Ui::PeerUserpicView &view,
 		PaintUserpicContext context) const {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		const auto shape = (context.shape == Ui::PeerUserpicShape::Auto)
+			? userpicShape()
+			: context.shape;
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			id.value,
+			context.position,
+			context.size,
+			shape == Ui::PeerUserpicShape::Circle);
+		return;
+	}
 	if (const auto broadcast = monoforumBroadcast()) {
 		if (context.shape == Ui::PeerUserpicShape::Auto) {
 			context.shape = Ui::PeerUserpicShape::Monoforum;
@@ -508,6 +529,20 @@ QImage PeerData::GenerateUserpicImage(
 		Ui::PeerUserpicView &view,
 		int size,
 		std::optional<int> radius) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		auto result = QImage(
+			QSize(size, size),
+			QImage::Format_ARGB32_Premultiplied);
+		result.fill(Qt::transparent);
+		Painter p(&result);
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			peer->id.value,
+			QPoint(0, 0),
+			size,
+			!radius.has_value() || (*radius > size / 3));
+		return result;
+	}
 	if (const auto userpic = peer->userpicCloudImage(view)) {
 		auto image = userpic->scaled(
 			{ size, size },
@@ -568,6 +603,9 @@ PhotoId PeerData::userpicPhotoId() const {
 }
 
 bool PeerData::userpicHasVideo() const {
+	if (Novagram::OptionDisableVideoAvatars.value()) {
+		return false;
+	}
 	return _userpicHasVideo != 0;
 }
 
@@ -1310,6 +1348,9 @@ ChannelData *PeerData::broadcastMonoforum() const {
 }
 
 const QString &PeerData::topBarNameText() const {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		return name();
+	}
 	if (const auto to = migrateTo()) {
 		return to->topBarNameText();
 	} else if (const auto user = asUser()) {
@@ -1325,6 +1366,10 @@ int PeerData::nameVersion() const {
 }
 
 const QString &PeerData::name() const {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		_maskedName = Novagram::Privacy::MaskedName(id.value, isUser(), isChannel());
+		return _maskedName;
+	}
 	if (const auto to = migrateTo()) {
 		return to->name();
 	} else if (const auto broadcast = monoforumBroadcast()) {
@@ -1334,6 +1379,9 @@ const QString &PeerData::name() const {
 }
 
 const QString &PeerData::shortName() const {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		return name();
+	}
 	if (const auto user = asUser()) {
 		return user->firstName.isEmpty() ? user->lastName : user->firstName;
 	} else if (const auto to = migrateTo()) {
@@ -1345,6 +1393,9 @@ const QString &PeerData::shortName() const {
 }
 
 QString PeerData::username() const {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		return Novagram::Privacy::MaskedUsername(id.value);
+	}
 	if (const auto user = asUser()) {
 		return user->username();
 	} else if (const auto channel = asChannel()) {
@@ -1354,6 +1405,9 @@ QString PeerData::username() const {
 }
 
 QString PeerData::editableUsername() const {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		return Novagram::Privacy::MaskedUsername(id.value);
+	}
 	if (const auto user = asUser()) {
 		return user->editableUsername();
 	} else if (const auto channel = asChannel()) {
@@ -1728,6 +1782,9 @@ void PeerData::processTopics(const MTPVector<MTPForumTopic> &topics) {
 }
 
 bool PeerData::allowsForwarding() const {
+	if (Novagram::OptionAllowCopyProtected.value()) {
+		return true;
+	}
 	if (const auto user = asUser()) {
 		return user->allowsForwarding();
 	} else if (const auto channel = asChannel()) {
@@ -2008,6 +2065,9 @@ bool PeerData::wallPaperOverriden() const {
 }
 
 const Data::WallPaper *PeerData::wallPaper() const {
+	if (Novagram::OptionDisableChannelWallpapers.value() && isChannel()) {
+		return nullptr;
+	}
 	return _wallPaper.get();
 }
 

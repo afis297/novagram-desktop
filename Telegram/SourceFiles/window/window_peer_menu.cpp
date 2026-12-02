@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_peer_menu.h"
 
+#include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_e2ee_box.h"
+#include "novagram/novagram_adblock.h"
+#include "novagram/novagram_tags_box.h"
+
 #include "base/call_delayed.h"
 #include "menu/menu_check_item.h"
 #include "menu/menu_mark_as_read.h"
@@ -348,6 +353,9 @@ private:
 	void addBoostChat();
 	void addToggleFee();
 	void addSetPersonalChannel();
+	void addNovagramE2ee();
+	void addNovagramAdBlock();
+	void addNovagramTags();
 
 	[[nodiscard]] bool skipCreateActions() const;
 	[[nodiscard]] SendMenu::Details createSendMenuDetails() const;
@@ -1903,6 +1911,8 @@ void Filler::fillContextMenuActions() {
 	if (ViewProfileInChatsListContextMenu.value()) {
 		addInfo();
 	}
+	addNovagramE2ee();
+	addNovagramAdBlock();
 	addToggleMuteSubmenu(false);
 	addToggleUnreadMark();
 	addToggleTopicClosed();
@@ -1923,6 +1933,9 @@ void Filler::fillHistoryActions() {
 	addToggleMuteSubmenu(true);
 	addCreateTopic();
 	addInfo();
+	addNovagramE2ee();
+	addNovagramAdBlock();
+	addNovagramTags();
 	addViewAsTopics();
 	addManageChat();
 	addStoryArchive();
@@ -1944,6 +1957,8 @@ void Filler::fillHistoryActions() {
 
 void Filler::fillProfileActions() {
 	addTTLSubmenu(true);
+	addNovagramE2ee();
+	addNovagramTags();
 	addSupportInfo();
 	addNewContact();
 	addShareContact();
@@ -2169,6 +2184,59 @@ void Filler::addSetPersonalChannel() {
 		UrlClickHandler::Open(u"internal:edit_personal_channel:"_q
 			+ QString::number(channel->id.value));
 	}, &st::menuIconProfile);
+}
+
+void Filler::addNovagramE2ee() {
+	if (!_peer || !_peer->isUser() || _peer->isSelf()) {
+		return;
+	}
+	const auto user = _peer->asUser();
+	if (!user || user->isBot() || user->isServiceUser()) {
+		return;
+	}
+	const auto session = &_controller->session();
+	const auto peerId = _peer->id;
+	const auto state = Novagram::E2ee::PeerState(session, peerId);
+	if (state == Novagram::E2ee::State::Ready) {
+		const auto enabled = Novagram::E2ee::IsEnabled(session, peerId);
+		_addAction(
+			enabled ? u"🔒 Отключить шифрование"_q : u"🔓 Включить шифрование"_q,
+			[=] {
+				Novagram::E2ee::SetEnabled(session, peerId, !enabled);
+				Ui::Toast::Show(enabled ? u"Шифрование отключено"_q : u"Шифрование включено"_q);
+			},
+			&st::menuIconLock);
+	}
+	_addAction(
+		Novagram::E2ee::MenuLabel(session, peerId),
+		[=] { Novagram::E2ee::ShowSetupBox(session, peerId); },
+		&st::menuIconLock);
+}
+
+void Filler::addNovagramAdBlock() {
+	if (!_peer || !_peer->isChannel()) {
+		return;
+	}
+	const auto peerBareId = _peer->id.value;
+	const auto whitelisted = Novagram::AdBlock::IsWhitelisted(peerBareId);
+	const auto text = whitelisted
+		? u"🛡️ Заблокировать рекламу в канале"_q
+		: u"📢 Разрешить рекламу (Вайтлист)"_q;
+	_addAction(
+		text,
+		[=] { Novagram::AdBlock::ToggleWhitelist(peerBareId); },
+		&st::menuIconManage);
+}
+
+void Filler::addNovagramTags() {
+	if (!_peer || !_peer->isSelf()) {
+		return;
+	}
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
+	_addAction(
+		isRu ? u"Локальные теги и синхронизация"_q : u"Local tags & sync"_q,
+		[=] { Novagram::Tags::ShowTagsBox(_controller); },
+		&st::menuIconTagFilter);
 }
 
 } // namespace

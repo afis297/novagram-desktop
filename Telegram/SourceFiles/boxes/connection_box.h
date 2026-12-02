@@ -77,12 +77,21 @@ public:
 		bool supportsCalls = false;
 		bool web = false;
 		bool canOpenBrowser = false;
+		bool pinned = false;
 		ItemState state = ItemState::Checking;
 
 	};
 
 	void deleteItem(int id);
 	void deleteItems();
+	void deleteItemsImmediately();
+	void deleteUnavailable();
+	void deleteUnavailableImmediately();
+	void deduplicateImmediately();
+	void togglePin(int id);
+	void recheckAll();
+	void sortByPing();
+	void resendViews();
 	void restoreItem(int id);
 	void shareItem(int id, bool qr);
 	void shareItems();
@@ -98,7 +107,7 @@ public:
 	rpl::producer<ProxyData::Settings> proxySettingsValue() const;
 
 	[[nodiscard]] bool contains(const ProxyData &proxy) const;
-	void addNewItem(const ProxyData &proxy);
+	void addNewItem(const ProxyData &proxy, bool apply = true);
 
 	rpl::producer<ItemView> views() const;
 

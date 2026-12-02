@@ -14,7 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_main_menu.h"
 #include "window/window_peer_menu.h"
 #include "window/window_filters_favorite.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
 #include "main/main_session.h"
+#include "mtproto/mtproto_config.h"
+#include "novagram/novagram_servers.h"
 #include "base/event_filter.h"
 #include "base/options.h"
 #include "core/application.h"
@@ -187,6 +191,24 @@ void FiltersMenu::setup() {
 	_menu.setClickedCallback([=] {
 		_session->widget()->showMainMenu();
 	});
+	// Quick account/server switch without opening the main menu:
+	// right-click (or middle-click) the hamburger button opens
+	// a popup with accounts grouped by server.
+	base::install_event_filter(&_outer, &_menu, [=](
+			not_null<QEvent*> e) {
+		if (e->type() == QEvent::ContextMenu) {
+			const auto m = static_cast<QContextMenuEvent*>(e.get());
+			showAccountsMenu(m->globalPos());
+			return base::EventFilterResult::Cancel;
+		} else if (e->type() == QEvent::MouseButtonPress) {
+			const auto m = static_cast<QMouseEvent*>(e.get());
+			if (m->button() == Qt::MiddleButton) {
+				showAccountsMenu(m->globalPos());
+				return base::EventFilterResult::Cancel;
+			}
+		}
+		return base::EventFilterResult::Continue;
+	});
 
 	Core::App().settings().chatFiltersTabsModeValue(
 	) | rpl::skip(1) | rpl::on_next([=] {
@@ -241,6 +263,93 @@ void FiltersMenu::setupMainMenuIcon() {
 			: &st::windowFiltersMainMenuUnreadMuted;
 		_menu.setIconOverride(icon, icon);
 	}, _outer.lifetime());
+}
+
+void FiltersMenu::showAccountsMenu(QPoint position) {
+	auto &domain = Core::App().domain();
+	const auto ordered = domain.orderedAccounts();
+	auto withServers = std::vector<
+		std::pair<not_null<Main::Account*>, Novagram::Server>>();
+	withServers.reserve(ordered.size());
+	for (const auto &account : ordered) {
+		if (account->sessionExists()) {
+			withServers.emplace_back(
+				account,
+				Novagram::CurrentServerForAccount(account));
+		}
+	}
+	if (withServers.empty()) {
+		return;
+	}
+	std::stable_sort(
+		withServers.begin(),
+		withServers.end(),
+		[](const auto &a, const auto &b) {
+			if (a.second.isTelegram != b.second.isTelegram) {
+				return a.second.isTelegram;
+			}
+			if (a.second.name != b.second.name) {
+				return a.second.name < b.second.name;
+			}
+			return a.first->session().user()->name()
+				< b.first->session().user()->name();
+		});
+	auto serverIds = std::vector<QString>();
+	serverIds.reserve(withServers.size());
+	for (const auto &pair : withServers) {
+		if (ranges::find(serverIds, pair.second.id) == end(serverIds)) {
+			serverIds.push_back(pair.second.id);
+		}
+	}
+	const auto multiServer = (serverIds.size() > 1);
+	const auto current = &_session->session().account();
+
+	_accountsMenu = base::make_unique_q<Ui::PopupMenu>(
+		&_outer,
+		st::popupMenuWithIcons);
+	const auto addAction = Ui::Menu::CreateAddActionCallback(
+		_accountsMenu.get());
+	auto lastServerId = QString();
+	auto first = true;
+	for (const auto &pair : withServers) {
+		const auto account = pair.first;
+		const auto &server = pair.second;
+		if (server.id != lastServerId) {
+			lastServerId = server.id;
+			if (!first) {
+				_accountsMenu->addSeparator();
+			}
+			first = false;
+		}
+		const auto user = account->session().user();
+		const auto active = (account.get() == current);
+		auto text = (active ? u"✓ "_q : QString()) + user->name();
+		if (multiServer) {
+			text += u" — "_q + server.name;
+		}
+		const auto weak = base::make_weak(account);
+		addAction(std::move(text), [=] {
+			const auto strong = weak.get();
+			if (!strong || !strong->sessionExists()) {
+				return;
+			}
+			if (strong == current) {
+				return;
+			}
+			if (const auto window = Core::App().separateWindowFor(not_null(strong))) {
+				window->activate();
+			} else {
+				Core::App().domain().maybeActivate(strong);
+			}
+		}, nullptr);
+	}
+	_accountsMenu->addSeparator();
+	addAction(tr::lng_menu_add_account(tr::now), [=] {
+		auto &domain = Core::App().domain();
+		domain.removeRedundantAccounts();
+		domain.addActivated(MTP::Environment::Production);
+	}, &st::menuIconAdd);
+	_accountsMenu->popup(position);
 }
 
 void FiltersMenu::scrollToButton(not_null<Ui::RpWidget*> widget) {

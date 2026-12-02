@@ -3,13 +3,13 @@
     <file alias="art/background.tgv">../../art/background.tgv</file>
     <file alias="art/bg_thumbnail.png">../../art/bg_thumbnail.png</file>
     <file alias="art/bg_initial.jpg">../../art/bg_initial.jpg</file>
-    <file alias="art/business_logo.png">../../OwpenGram/art/business_logo.png</file>
-    <file alias="art/affiliate_logo.png">../../OwpenGram/art/affiliate_logo.png</file>
-    <file alias="art/logo_256.png">../../OwpenGram/art/logo_256.png</file>
-    <file alias="art/logo_256_debug.png">../../OwpenGram/icons/logo_debug_1024.png</file>
-    <file alias="art/telegram_logo_256.png">../../OwpenGram/art/telegram_logo_256.png</file>
-    <file alias="art/logo_256_no_margin.png">../../OwpenGram/art/logo_256_no_margin.png</file>
-    <file alias="art/logo_qr_big.png">../../OwpenGram/icons/logo_1024_qr_white.png</file>
+    <file alias="art/business_logo.png">../../Novagram/art/business_logo.png</file>
+    <file alias="art/affiliate_logo.png">../../Novagram/art/affiliate_logo.png</file>
+    <file alias="art/logo_256.png">../../Novagram/art/logo_256.png</file>
+    <file alias="art/logo_256_debug.png">../../Novagram/icons/logo_debug_1024.png</file>
+    <file alias="art/telegram_logo_256.png">../../Novagram/art/telegram_logo_256.png</file>
+    <file alias="art/logo_256_no_margin.png">../../Novagram/art/logo_256_no_margin.png</file>
+    <file alias="art/logo_qr_big.png">../../Novagram/icons/logo_1024_qr_white.png</file>
     <file alias="art/themeimage.jpg">../../art/themeimage.jpg</file>
     <file alias="art/round_placeholder.jpg">../../art/round_placeholder.jpg</file>
     <file alias="art/cocoon.webp">../../art/cocoon.webp</file>
@@ -19,6 +19,8 @@
     <file alias="day-blue.tdesktop-theme">../../day-blue.tdesktop-theme</file>
     <file alias="night.tdesktop-theme">../../night.tdesktop-theme</file>
     <file alias="night-green.tdesktop-theme">../../night-green.tdesktop-theme</file>
+    <file alias="novagram-night.tdesktop-theme">../../novagram-night.tdesktop-theme</file>
+    <file alias="black-green.tdesktop-theme">../../black-green.tdesktop-theme</file>
     <file alias="day-custom-base.tdesktop-theme">../../day-custom-base.tdesktop-theme</file>
     <file alias="night-custom-base.tdesktop-theme">../../night-custom-base.tdesktop-theme</file>
     <file alias="icons/calls/hands.lottie">../../icons/calls/hands.lottie</file>
@@ -51,9 +53,9 @@
     <file alias="icons/premium/superscript.svg">../../icons/premium/superscript.svg</file>
     <file alias="icons/premium/bold.svg">../../icons/premium/bold.svg</file>
     <file alias="icons/premium/code.svg">../../icons/premium/code.svg</file>
-    <file alias="icons/tray/monochrome.svg">../../OwpenGram/icons/plane_white.svg</file>
-    <file alias="icons/tray/monochrome_attention.svg">../../OwpenGram/icons/tray_monochrome_attention.svg</file>
-    <file alias="icons/tray/monochrome_mute.svg">../../OwpenGram/icons/tray_monochrome_mute.svg</file>
+    <file alias="icons/tray/monochrome.svg">../../Novagram/icons/plane_white.svg</file>
+    <file alias="icons/tray/monochrome_attention.svg">../../Novagram/icons/tray_monochrome_attention.svg</file>
+    <file alias="icons/tray/monochrome_mute.svg">../../Novagram/icons/tray_monochrome_mute.svg</file>
     <file alias="topic_icons/blue.svg">../../art/topic_icons/blue.svg</file>
     <file alias="topic_icons/yellow.svg">../../art/topic_icons/yellow.svg</file>
     <file alias="topic_icons/violet.svg">../../art/topic_icons/violet.svg</file>
@@ -63,7 +65,7 @@
     <file alias="topic_icons/gray.svg">../../art/topic_icons/gray.svg</file>
     <file alias="topic_icons/general.svg">../../art/topic_icons/general.svg</file>
     <file alias="links_subscription.svg">../../icons/info/edit/links_subscription.svg</file>
-    <file alias="plane_white.svg">../../OwpenGram/icons/plane_white.svg</file>
+    <file alias="plane_white.svg">../../Novagram/icons/plane_white.svg</file>
     <file alias="passkey_qr_center.svg">../../icons/passkey_qr_center.svg</file>
     <file alias="dice/dice1.svg">../../art/dice/dice1.svg</file>
     <file alias="dice/dice2.svg">../../art/dice/dice2.svg</file>
@@ -90,6 +92,6 @@
   </qresource>
   <qresource prefix="/misc">
     <file alias="default_shortcuts-custom.json">../../default_shortcuts-custom.json</file>
-    <file alias="org.owpengram.desktop.desktop">../../../../lib/xdg/org.owpengram.desktop.desktop</file>
+    <file alias="org.novagram.desktop.desktop">../../../../lib/xdg/org.novagram.desktop.desktop</file>
   </qresource>
 </RCC>

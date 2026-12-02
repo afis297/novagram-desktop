@@ -94,7 +94,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "window/window_controller.h"
 #include "boxes/abstract_box.h"
-#include "boxes/owpengram_add_server_box.h"
+#include "boxes/novagram_add_server_box.h"
 #include "ui/toast/toast.h"
 #include "base/qthelp_regex.h"
 #include "base/qthelp_url.h"
@@ -103,7 +103,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "core/cached_webview_availability.h"
 #include "styles/style_window.h"
-#include "owpengram/owpengram_servers.h"
+#include "novagram/novagram_servers.h"
+#include "novagram/novagram_theme.h"
+#include "novagram/novagram_e2ee.h"
 #include "test/test_agent.h"
 
 #include <QtCore/QStandardPaths>
@@ -567,6 +569,8 @@ void Application::startDomain() {
 void Application::startSettingsAndBackground() {
 	Local::rewriteSettingsIfNeeded();
 	Window::Theme::Background()->start();
+	Novagram::CheckEnd4SyncStartup();
+	Novagram::E2ee::Initialize();
 	checkSystemDarkMode();
 	Ui::SetScreenReaderModeDisabled(
 		settings().readPref<bool>(kScreenReaderModeDisabledKey));
@@ -1238,23 +1242,29 @@ void Application::checkStartUrls() {
 	if (!cRefStartUrls().isEmpty()
 		&& _lastActivePrimaryWindow
 		&& !_lastActivePrimaryWindow->locked()) {
-		auto interprets = QStringList();
 		auto paths = QStringList();
 		cRefStartUrls() = ranges::views::all(
 			cRefStartUrls()
 		) | ranges::views::filter([&](const QUrl &url) {
-			if (url.scheme() == u"interpret"_q) {
-				interprets.append(url.path());
-				return false;
+			if (url.scheme().compare(u"interpret"_q, Qt::CaseInsensitive) == 0) {
+				return false; // CVE-2026-107181: Ignore and drop legacy interpret scheme
 			} else if (url.isLocalFile()) {
+				const auto filePath = QDir::cleanPath(url.toLocalFile());
+				if (filePath.contains(u"/tdata/"_q, Qt::CaseInsensitive)
+					|| filePath.endsWith(u"/tdata"_q, Qt::CaseInsensitive)
+					|| (filePath.contains(u"tdata"_q, Qt::CaseInsensitive)
+						&& filePath.startsWith(QDir::cleanPath(cWorkingDir()), Qt::CaseInsensitive))) {
+					LOG(("Security: Blocked attempt to access tdata via start url: %1").arg(filePath));
+					return false;
+				}
 				paths.append(url.toLocalFile());
 				return false;
 			}
 			return true;
 		}) | ranges::to<QList<QUrl>>;
-		if (!interprets.isEmpty() || !paths.isEmpty()) {
+		if (!paths.isEmpty()) {
 			_lastActivePrimaryWindow->widget()->handleStartFiles(
-				std::move(interprets),
+				QStringList(),
 				std::move(paths));
 		}
 	}
@@ -1266,11 +1276,11 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 	// owpg://oauth?token=... and owpg://resolve?domain=oauth&startapp=... are
 	// command-style links (mirroring tg://oauth / tg://resolve), not the
 	// owpg://<server-host>/<rest> invite/username form below — they carry no
-	// "/" after the host, so openOwpengramUrl's host-based routing would just
+	// "/" after the host, so openNovagramUrl's host-based routing would just
 	// drop them (slash <= 0). Convert to the equivalent tg:// command and
 	// dispatch it directly on the current session, same as
-	// openOwpengramUrl does for host-routed links, bypassing the
-	// Telegram-only guard further below (this must work on OwpenGram
+	// openNovagramUrl does for host-routed links, bypassing the
+	// Telegram-only guard further below (this must work on Novagram
 	// accounts too).
 	// The trailing "/?" before the query is optional: some browsers
 	// normalize a path-less "scheme://host?query" into "scheme://host/?query"
@@ -1333,7 +1343,7 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 		auto rawQuery = QUrl(urlTrimmed).query(QUrl::FullyEncoded);
 		rawQuery.replace('+', u"%20"_q);
 		const auto query = QUrlQuery(rawQuery);
-		auto server = Owpengram::Server();
+		auto server = Novagram::Server();
 		server.host = query.queryItemValue(
 			u"host"_q,
 			QUrl::FullyDecoded).trimmed();
@@ -1341,65 +1351,37 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 		if (server.host.isEmpty() || server.port <= 0) {
 			_lastActivePrimaryWindow->activate();
 			_lastActivePrimaryWindow->show(Ui::MakeInformBox(
-				tr::lng_owpengram_server_link_invalid(tr::now)));
+				tr::lng_novagram_server_link_invalid(tr::now)));
 			return true;
 		}
 		_lastActivePrimaryWindow->activate();
 		_lastActivePrimaryWindow->show(Box<AddServerBox>(
-			[=](Owpengram::Server) {
-				Ui::Toast::Show(tr::lng_owpengram_server_added(tr::now));
+			[=](Novagram::Server) {
+				Ui::Toast::Show(tr::lng_novagram_server_added(tr::now));
 			},
 			server));
 		return true;
 	}
 
-	// OwpenGram self-hosted links (owpg://<host>/<rest>) are routed to the matching
+	// Novagram self-hosted links (owpg://<host>/<rest>) are routed to the matching
 	// server account and handled with the standard tg:// handlers, bypassing the
 	// official-Telegram guard below.
 	if (urlTrimmed.startsWith(u"owpg://"_q, Qt::CaseInsensitive)
 		&& !passcodeLocked()) {
-		return openOwpengramUrl(urlTrimmed, context);
+		return openNovagramUrl(urlTrimmed, context);
 	}
 
 	const auto protocol = u"tg://"_q;
 	if (urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
 		&& !passcodeLocked()) {
 
-		// tg:// (and t.me) links require a Telegram account.
-		const auto isTgAccount = [](not_null<Main::Account*> acc) {
-			return Owpengram::CurrentServerForAccount(acc).isTelegram;
-		};
 		const auto my = context.value<ClickHandlerContext>();
-
 		const auto contextCtrl = my.sessionWindow.get();
-		const auto isContextTg = contextCtrl
-			&& isTgAccount(&contextCtrl->session().account());
-		const auto isActiveTg = _lastActivePrimaryWindow
-			&& isTgAccount(&_lastActivePrimaryWindow->account());
-
-		if (!isContextTg && !isActiveTg) {
-			Main::Account *telegramAccount = nullptr;
-			for (const auto account : _domain->orderedAccounts()) {
-				if (account->sessionExists() && isTgAccount(account)) {
-					telegramAccount = account;
-					break;
-				}
-			}
-
-			if (_lastActivePrimaryWindow) {
-				_lastActivePrimaryWindow->activate();
-				_lastActivePrimaryWindow->show(
-					Ui::MakeInformBox(telegramAccount
-						? tr::lng_owpengram_tg_link_switch_account(tr::now)
-						: tr::lng_owpengram_tg_link_no_account(tr::now)));
-			}
-			return true;
-		}
-
-		// Already in Telegram context — pick the controller.
-		const auto controller = isContextTg
+		const auto controller = contextCtrl
 			? contextCtrl
-			: _lastActivePrimaryWindow->sessionController();
+			: (_lastActivePrimaryWindow
+				? _lastActivePrimaryWindow->sessionController()
+				: nullptr);
 
 		if (!controller) {
 			return false;
@@ -1418,7 +1400,7 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 	return openCustomUrl("tg://", LocalUrlHandlers(), url, context);
 }
 
-bool Application::openOwpengramUrl(const QString &url, QVariant context) {
+bool Application::openNovagramUrl(const QString &url, QVariant context) {
 	// owpg://<host>/<rest> — <host> is the server link host (me_url_prefix), <rest>
 	// is the usual t.me path (+invite, username, ...). Route to the matching server
 	// account and reuse the standard tg:// handlers (no official-Telegram guard).
@@ -1476,7 +1458,7 @@ bool Application::openOwpengramUrl(const QString &url, QVariant context) {
 		if (_lastActivePrimaryWindow) {
 			_lastActivePrimaryWindow->activate();
 			_lastActivePrimaryWindow->show(Ui::MakeInformBox(
-				tr::lng_owpengram_owpg_other_server(tr::now) + u"\n"_q + host));
+				tr::lng_novagram_owpg_other_server(tr::now) + u"\n"_q + host));
 		}
 		return true;
 	}
@@ -2334,14 +2316,14 @@ void Application::RegisterUrlScheme() {
 		.displayAppDescription = AppName.utf16(),
 	});
 
-	// OwpenGram self-hosted link scheme, registered in the OS alongside tg:// so
+	// Novagram self-hosted link scheme, registered in the OS alongside tg:// so
 	// owpg://<host>/<rest> links open the app from anywhere (any prefix host, no
-	// per-host config). Dispatched by openLocalUrl -> openOwpengramUrl.
+	// per-host config). Dispatched by openLocalUrl -> openNovagramUrl.
 	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
 		.executable = Platform::ExecutablePathForShortcuts(),
 		.arguments = arguments,
 		.protocol = u"owpg"_q,
-		.protocolName = u"OwpenGram Link"_q,
+		.protocolName = u"Novagram Link"_q,
 		.shortAppName = u"tdesktop"_q,
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),

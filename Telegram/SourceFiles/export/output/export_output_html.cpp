@@ -4573,14 +4573,13 @@ auto HtmlWriter::Wrap::pushMessage(
 					+ (u"Type: "_q
 						+ HistoryMessageMarkupButton::TypeToString(button));
 				const auto link = (button.type == Type::Url)
-					? button.data
+					? SafeMessageHref(button.data).value_or(QByteArray())
 					: QByteArray();
+				const auto encodedContent = QUrl::toPercentEncoding(content);
 				const auto onclick = (button.type != Type::Url)
-					? ("return ShowTextCopied('"
-							+ QString(content)
-								.replace('\\', u"\\\\"_q)
-								.replace('\'', u"\\'"_q)
-							+ "');").toUtf8()
+					? ("return ShowTextCopied(decodeURIComponent('"
+							+ encodedContent
+							+ "'));")
 					: QByteArray();
 				block.append(pushTag("div", { { "class", "bot_button" } }));
 				block.append(pushTag("a", {

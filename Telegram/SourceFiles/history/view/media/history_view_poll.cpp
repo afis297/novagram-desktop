@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_poll.h"
 
+#include "novagram/novagram_options.h"
+
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h" // TextContext
 #include "data/data_cloud_file.h"
@@ -2240,6 +2242,9 @@ QSize Poll::countOptimalSize() {
 }
 
 bool Poll::showVotes() const {
+	if (Novagram::OptionShowPollVotes.value()) {
+		return true;
+	}
 	if (_adminShowResults) {
 		return true;
 	}
@@ -2325,7 +2330,7 @@ bool Poll::isAuthorNotVoted() const {
 }
 
 bool Poll::canVote() const {
-	return !showVotes()
+	return (Novagram::OptionShowPollVotes.value() || !showVotes())
 		&& !_voted
 		&& _parent->data()->isRegular()
 		&& (knownVoteRestriction() == PollData::VoteRestriction::None);

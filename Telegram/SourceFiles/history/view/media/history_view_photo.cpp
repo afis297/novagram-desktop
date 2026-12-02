@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_photo.h"
 
+#include "novagram/novagram_privacy.h"
+
 #include "boxes/send_credits_box.h"
 #include "history/history_item_components.h"
 #include "history/history_item.h"
@@ -114,7 +116,7 @@ Photo::Photo(
 , _storyId(realParent->media()
 	? realParent->media()->storyId()
 	: FullStoryId())
-, _spoiler((spoiler || realParent->isMediaSensitive())
+, _spoiler((spoiler || realParent->isMediaSensitive() || Novagram::Privacy::IsScreenshotMode())
 	? std::make_unique<MediaSpoiler>()
 	: nullptr)
 , _sensitiveSpoiler(realParent->isMediaSensitive() ? 1 : 0)

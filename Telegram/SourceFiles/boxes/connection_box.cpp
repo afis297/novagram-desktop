@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/connection_box.h"
 
+#include "base/unixtime.h"
+#include "novagram/novagram_scanner.h"
+#include "novagram/novagram_scanner_box.h"
+#include "novagram/novagram_adblock.h"
+
 #include "base/call_delayed.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/qthelp_regex.h"
@@ -87,14 +92,171 @@ using ProxyData = MTP::ProxyData;
 
 [[nodiscard]] std::vector<QString> ExtractLinkCandidates(const QString &input) {
 	auto urls = std::vector<QString>();
+	if (input.isEmpty()) {
+		return urls;
+	}
+
+	auto cleaned = input;
+	cleaned.replace(u"&amp;"_q, u"&"_q);
+	cleaned.replace(u"&#38;"_q, u"&"_q);
+
+	const auto addUnique = [&](const QString &url) {
+		if (!url.isEmpty() && !ranges::contains(urls, url)) {
+			urls.push_back(url);
+		}
+	};
+
+	// 1. Extract standard URLs: http(s)://, tg://, (t.me|telegram.me|telegram.dog)/, socks5?://
 	static const auto urlRegex = QRegularExpression(
-		R"((?:https?:\/\/[^\s]+|tg:\/\/[^\s]+|(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s]+))",
+		R"((?:https?:\/\/[^\s"'<>]+|tg:\/\/[^\s"'<>]+|(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s"'<>]+|socks5?:\/\/[^\s"'<>]+))",
 		QRegularExpression::CaseInsensitiveOption);
 
-	auto it = urlRegex.globalMatch(input);
+	auto it = urlRegex.globalMatch(cleaned);
 	while (it.hasNext()) {
-		urls.push_back(it.next().captured(0));
+		auto url = it.next().captured(0);
+		while (!url.isEmpty() && QString(u".,;:)]}>\"'/"_q).contains(url.back())) {
+			if (url.endsWith(u"/proxy/"_q) || url.endsWith(u"/socks/"_q)) break;
+			if (url.back() == '/' && !url.contains('?')) break;
+			url.chop(1);
+		}
+		if (url.startsWith(u"socks5://"_q, Qt::CaseInsensitive) || url.startsWith(u"socks://"_q, Qt::CaseInsensitive)) {
+			static const auto socksMatchRegex = QRegularExpression(
+				R"(socks5?:\/\/(?:([^:@\s]+):([^@\s]+)@)?([a-zA-Z0-9\.\-]+):([0-9]{1,5}))",
+				QRegularExpression::CaseInsensitiveOption);
+			const auto m = socksMatchRegex.match(url);
+			if (m.hasMatch()) {
+				const auto user = m.captured(1);
+				const auto pass = m.captured(2);
+				const auto host = m.captured(3);
+				const auto port = m.captured(4);
+				auto tgUrl = u"tg://socks?server="_q + host + u"&port="_q + port;
+				if (!user.isEmpty()) {
+					tgUrl += u"&user="_q + qthelp::url_encode(user) + u"&pass="_q + qthelp::url_encode(pass);
+				}
+				addUnique(tgUrl);
+				continue;
+			}
+		}
+		if (url.startsWith(u"t.me/"_q, Qt::CaseInsensitive)
+			|| url.startsWith(u"www.t.me/"_q, Qt::CaseInsensitive)
+			|| url.startsWith(u"telegram.me/"_q, Qt::CaseInsensitive)
+			|| url.startsWith(u"telegram.dog/"_q, Qt::CaseInsensitive)) {
+			url = u"https://"_q + url;
+		}
+		addUnique(url);
 	}
+
+	// 2. Parse line by line
+	const auto lines = cleaned.split(QRegularExpression(u"[\r\n]+"_q));
+
+	// Multi-line block parser (e.g. Server: ..., Port: ..., Secret: ...)
+	QString curHost, curPort, curSecret, curUser, curPass;
+	const auto commitBlock = [&] {
+		if (!curHost.isEmpty() && !curPort.isEmpty()) {
+			if (!curSecret.isEmpty()) {
+				addUnique(u"tg://proxy?server="_q + curHost + u"&port="_q + curPort + u"&secret="_q + curSecret);
+			} else {
+				auto tgUrl = u"tg://socks?server="_q + curHost + u"&port="_q + curPort;
+				if (!curUser.isEmpty()) {
+					tgUrl += u"&user="_q + qthelp::url_encode(curUser) + u"&pass="_q + qthelp::url_encode(curPass);
+				}
+				addUnique(tgUrl);
+			}
+		}
+		curHost.clear();
+		curPort.clear();
+		curSecret.clear();
+		curUser.clear();
+		curPass.clear();
+	};
+
+	static const auto kvServerRegex = QRegularExpression(
+		R"(^\s*(?:server|host|ip|адрес|сервер)\s*[:=]\s*([a-zA-Z0-9\.\-]+)\s*$)",
+		QRegularExpression::CaseInsensitiveOption);
+	static const auto kvPortRegex = QRegularExpression(
+		R"(^\s*(?:port|порт)\s*[:=]\s*([0-9]{1,5})\s*$)",
+		QRegularExpression::CaseInsensitiveOption);
+	static const auto kvSecretRegex = QRegularExpression(
+		R"(^\s*(?:secret|секрет|ключ|key)\s*[:=]\s*([a-zA-Z0-9_\-=]{22,128})\s*$)",
+		QRegularExpression::CaseInsensitiveOption);
+	static const auto kvUserRegex = QRegularExpression(
+		R"(^\s*(?:user|username|пользователь|логин)\s*[:=]\s*([^\s]+)\s*$)",
+		QRegularExpression::CaseInsensitiveOption);
+	static const auto kvPassRegex = QRegularExpression(
+		R"(^\s*(?:pass|password|пароль)\s*[:=]\s*([^\s]+)\s*$)",
+		QRegularExpression::CaseInsensitiveOption);
+
+	// Plain inline regexes:
+	// MTProto: host:port:secret (secret is hex 32+ or base64 22+)
+	static const auto plainMtprotoRegex = QRegularExpression(
+		R"((?:^|[\s\[\(•\->#])([a-zA-Z0-9\.\-]+):([0-9]{1,5}):([a-zA-Z0-9_\-=]{22,128}))");
+	// Socks5: host:port:user:pass
+	static const auto plainSocksAuthRegex = QRegularExpression(
+		R"((?:^|[\s\[\(•\->#])([a-zA-Z0-9\.\-]+):([0-9]{1,5}):([^:\s]+):([^:\s]+))");
+	// Plain Socks5 host:port
+	static const auto plainSocksRegex = QRegularExpression(
+		R"(^\s*(?:[0-9]+[\.\)]\s*)?(?:[•\->#]\s*)?([a-zA-Z0-9\.\-]+):([0-9]{1,5})\s*(?:[#;|\(//].*)?$)");
+
+	for (const auto &rawLine : lines) {
+		const auto line = rawLine.trimmed();
+		if (line.isEmpty() || line.contains(u"://"_q)) {
+			continue;
+		}
+
+		// Try key-value block line
+		if (const auto m = kvServerRegex.match(line); m.hasMatch()) {
+			if (!curHost.isEmpty() && (!curPort.isEmpty() || !curSecret.isEmpty())) {
+				commitBlock();
+			}
+			curHost = m.captured(1);
+			continue;
+		} else if (const auto m = kvPortRegex.match(line); m.hasMatch()) {
+			curPort = m.captured(1);
+			continue;
+		} else if (const auto m = kvSecretRegex.match(line); m.hasMatch()) {
+			curSecret = m.captured(1);
+			continue;
+		} else if (const auto m = kvUserRegex.match(line); m.hasMatch()) {
+			curUser = m.captured(1);
+			continue;
+		} else if (const auto m = kvPassRegex.match(line); m.hasMatch()) {
+			curPass = m.captured(1);
+			continue;
+		}
+
+		// Try inline MTProto
+		const auto mMt = plainMtprotoRegex.match(line);
+		if (mMt.hasMatch()) {
+			const auto host = mMt.captured(1);
+			const auto port = mMt.captured(2);
+			const auto secret = mMt.captured(3);
+			addUnique(u"tg://proxy?server="_q + host + u"&port="_q + port + u"&secret="_q + secret);
+			continue;
+		}
+
+		// Try inline Socks with Auth
+		const auto mSocksAuth = plainSocksAuthRegex.match(line);
+		if (mSocksAuth.hasMatch()) {
+			const auto host = mSocksAuth.captured(1);
+			const auto port = mSocksAuth.captured(2);
+			const auto user = mSocksAuth.captured(3);
+			const auto pass = mSocksAuth.captured(4);
+			auto tgUrl = u"tg://socks?server="_q + host + u"&port="_q + port;
+			tgUrl += u"&user="_q + qthelp::url_encode(user) + u"&pass="_q + qthelp::url_encode(pass);
+			addUnique(tgUrl);
+			continue;
+		}
+
+		// Try plain host:port
+		const auto mSocks = plainSocksRegex.match(line);
+		if (mSocks.hasMatch()) {
+			const auto host = mSocks.captured(1);
+			const auto port = mSocks.captured(2);
+			addUnique(u"tg://socks?server="_q + host + u"&port="_q + port);
+			continue;
+		}
+	}
+	commitBlock();
 
 	return urls;
 }
@@ -330,17 +492,22 @@ void ShareProxy(
 	auto proxy = ProxyData();
 	proxy.type = type;
 	const auto web = (type == ProxyData::Type::Web);
-	const auto server = fields.value(u"server"_q);
+	const auto rawServer = fields.value(u"server"_q);
+	const auto server = rawServer.isEmpty()
+		? (fields.value(u"host"_q).isEmpty() ? fields.value(u"ip"_q) : fields.value(u"host"_q))
+		: rawServer;
 	proxy.host = web
-		? MTP::NormalizeWebProxyHost(
-			server.isEmpty() ? fields.value(u"host"_q) : server)
-		: server;
+		? MTP::NormalizeWebProxyHost(server)
+		: server.trimmed();
 	proxy.port = web ? 443 : fields.value(u"port"_q).toUInt();
 	if (type == ProxyData::Type::Socks5) {
 		proxy.user = fields.value(u"user"_q);
 		proxy.password = fields.value(u"pass"_q);
 	} else if (type == ProxyData::Type::Mtproto || web) {
-		proxy.password = fields.value(u"secret"_q);
+		proxy.password = fields.value(u"secret"_q).isEmpty()
+			? fields.value(u"pass"_q)
+			: fields.value(u"secret"_q);
+		proxy.password = proxy.password.trimmed();
 		proxy.password.replace('+', '-').replace('/', '_');
 	}
 	return proxy;
@@ -404,9 +571,13 @@ void AddProxyFromClipboard(
 	const auto webproxyString = u"webproxy"_q;
 	const auto protocol = u"tg://"_q;
 
-	const auto maybeUrls = ExtractLinkCandidates(
-		QGuiApplication::clipboard()->text());
-	const auto isSingle = maybeUrls.size() == 1;
+	// Check both Clipboard and Selection buffers on Linux/X11
+	auto clipText = QGuiApplication::clipboard()->text(QClipboard::Clipboard);
+	if (clipText.trimmed().isEmpty()) {
+		clipText = QGuiApplication::clipboard()->text(QClipboard::Selection);
+	}
+
+	const auto maybeUrls = ExtractLinkCandidates(clipText);
 
 	enum class Result {
 		Success,
@@ -416,7 +587,10 @@ void AddProxyFromClipboard(
 		Invalid,
 	};
 
-	const auto proceedUrl = [=](const QString &local) {
+	int addedCount = 0;
+	int existingCount = 0;
+
+	const auto proceedUrl = [&](const QString &local) {
 		const auto isProxyLink
 			= local.startsWith(protocol + proxyString, Qt::CaseInsensitive)
 			|| local.startsWith(protocol + socksString, Qt::CaseInsensitive)
@@ -438,38 +612,50 @@ void AddProxyFromClipboard(
 				: Result::Invalid;
 		}
 		const auto contains = controller->contains(proxy);
-		const auto toast = (contains
-			? tr::lng_proxy_add_from_clipboard_existing_toast
-			: tr::lng_proxy_add_from_clipboard_good_toast)(tr::now);
-		if (isSingle) {
-			show->showToast(toast);
-		}
 		if (!contains) {
-			controller->addNewItem(proxy);
+			controller->addNewItem(proxy, false);
+			++addedCount;
+		} else {
+			++existingCount;
 		}
 		return Result::Success;
 	};
 
-	auto success = Result::Failed;
+	auto lastResult = Result::Failed;
 	for (const auto &maybeUrl : maybeUrls) {
 		const auto trimmed = maybeUrl.trimmed();
 		const auto local = Core::TryConvertUrlToLocal(trimmed);
 		const auto check = local.isEmpty() ? trimmed : local;
 		const auto result = proceedUrl(check);
-		if (success != Result::Success) {
-			success = result;
+		if (result == Result::Success) {
+			lastResult = Result::Success;
+		} else if (lastResult != Result::Success) {
+			lastResult = result;
 		}
 	}
 
-	if (success != Result::Success) {
-		if (success == Result::Failed) {
+	if (addedCount > 0) {
+		const auto isRu = (tr::lng_box_ok(tr::now) == u"OK"_q)
+			? true
+			: (tr::lng_proxy_settings(tr::now).contains(u"прокси"_q));
+		if (addedCount == 1) {
+			show->showToast(tr::lng_proxy_add_from_clipboard_good_toast(tr::now));
+		} else {
+			show->showToast(isRu
+				? u"Добавлено прокси: %1"_q.arg(addedCount)
+				: u"Added %1 proxies"_q.arg(addedCount));
+		}
+	} else if (existingCount > 0) {
+		show->showToast(tr::lng_proxy_add_from_clipboard_existing_toast(tr::now));
+	} else {
+		if (lastResult == Result::Failed) {
 			show->showToast(
 				tr::lng_proxy_add_from_clipboard_failed_toast(tr::now));
 		} else {
 			show->showBox(Ui::MakeInformBox(
-				((success == Result::IncorrectSecret)
+				((lastResult == Result::IncorrectSecret)
 					? tr::lng_proxy_incorrect_secret(tr::now, tr::rich)
-					: (success == Result::Unsupported)
+					: (lastResult == Result::Unsupported)
 					? tr::lng_proxy_unsupported(tr::now, tr::rich)
 					: tr::lng_proxy_invalid(tr::now, tr::rich))));
 		}
@@ -592,6 +778,7 @@ public:
 	rpl::producer<> shareClicks() const;
 	rpl::producer<> showQrClicks() const;
 	rpl::producer<> openBrowserClicks() const;
+	rpl::producer<> pinClicks() const;
 
 protected:
 	int resizeGetHeight(int newWidth) override;
@@ -615,6 +802,7 @@ private:
 	rpl::event_stream<> _shareClicks;
 	rpl::event_stream<> _showQrClicks;
 	rpl::event_stream<> _openBrowserClicks;
+	rpl::event_stream<> _pinClicks;
 	base::unique_qptr<Ui::DropdownMenu> _menu;
 
 	bool _set = false;
@@ -764,6 +952,10 @@ rpl::producer<> ProxyRow::openBrowserClicks() const {
 	return _openBrowserClicks.events();
 }
 
+rpl::producer<> ProxyRow::pinClicks() const {
+	return _pinClicks.events();
+}
+
 void ProxyRow::setupControls(View &&view) {
 	updateFields(std::move(view));
 	_toggled.stop();
@@ -791,6 +983,7 @@ void ProxyRow::updateFields(View &&view) {
 	_title.setMarkedText(
 		st::proxyRowTitleStyle,
 		TextWithEntities()
+			.append(_view.pinned ? u"📌 "_q : QString())
 			.append(_view.type)
 			.append(' ')
 			.append(tr::link(endpoint, QString())),
@@ -1012,6 +1205,9 @@ void ProxyRow::showMenu() {
 	addAction(tr::lng_proxy_menu_edit(tr::now), [=] {
 		_editClicks.fire({});
 	}, &st::menuIconEdit);
+	addAction(_view.pinned ? tr::lng_context_unpin_msg(tr::now) : tr::lng_context_pin_msg(tr::now), [=] {
+		_pinClicks.fire({});
+	}, &st::menuIconPin);
 	if (_view.canOpenBrowser) {
 		addAction(tr::lng_proxy_web_open(tr::now), [=] {
 			_openBrowserClicks.fire({});
@@ -1095,7 +1291,14 @@ void ProxiesBox::keyPressEvent(QKeyEvent *e) {
 void ProxiesBox::prepare() {
 	setTitle(tr::lng_proxy_settings());
 
+	Novagram::Scanner::PruneOldScannerProxies();
+
 	_addProxyButton = addButton(tr::lng_proxy_add(), [=] { addNewProxy(); });
+	const auto isRu = Lang::Id().startsWith(u"ru"_q)
+		|| (tr::lng_proxy_box_table_checking(tr::now) == u"проверка..."_q);
+	addButton(
+		rpl::single(isRu ? u"Сканер MTProto"_q : u"MTProto Scanner"_q),
+		[=] { Novagram::Scanner::ShowScannerBox(uiShow()); });
 	addButton(tr::lng_close(), [=] { closeBox(); });
 
 	setupTopButton();
@@ -1129,15 +1332,80 @@ void ProxiesBox::setupTopButton() {
 			st::popupMenuWithIcons);
 		const auto raw = menu->get();
 		const auto addAction = Ui::Menu::CreateAddActionCallback(raw);
-		addAction({
+		const auto isRu = Lang::Id().startsWith(u"ru"_q)
+			|| (tr::lng_proxy_box_table_checking(tr::now) == u"проверка..."_q);
+		using MenuArgs = Ui::Menu::MenuCallback::Args;
+		addAction(MenuArgs{
 			.text = tr::lng_proxy_add_from_clipboard(tr::now),
 			.handler = [=] { AddProxyFromClipboard(_controller, uiShow()); },
 			.icon = &st::menuIconImportTheme,
 		});
+		addAction(MenuArgs{
+			.text = (isRu
+				? u"Сканер MTProto прокси"_q
+				: u"MTProto proxy scanner"_q),
+			.handler = [=] { Novagram::Scanner::ShowScannerBox(uiShow()); },
+			.icon = &st::menuIconManage,
+		});
 		if (!_rows.empty()) {
-			addAction({
+			addAction(MenuArgs{
+				.text = (isRu
+					? u"Перепроверить все"_q
+					: u"Recheck all"_q),
+				.handler = [=] { _controller->recheckAll(); },
+				.icon = &st::menuIconRestore,
+			});
+			addAction(MenuArgs{
+				.text = (isRu
+					? u"Сортировать по задержке"_q
+					: u"Sort by ping"_q),
+				.handler = [=] {
+					_controller->sortByPing();
+				},
+				.icon = &st::menuIconShowInChat,
+			});
+			addAction(MenuArgs{
+				.text = (isRu
+					? u"Удалить дубликаты"_q
+					: u"Delete duplicates"_q),
+				.handler = [=] {
+					_controller->deduplicateImmediately();
+				},
+				.icon = &st::menuIconManage,
+			});
+			addAction(MenuArgs{
+				.text = (isRu
+					? u"Удалить нерабочие"_q
+					: u"Delete unavailable"_q),
+				.handler = [=] {
+					uiShow()->showBox(Ui::MakeConfirmBox(Ui::ConfirmBoxArgs{
+						.text = (isRu
+							? u"Удалить все нерабочие прокси?"_q
+							: u"Delete all unavailable proxies?"_q),
+						.confirmed = Fn<void(Fn<void()>)>{ [=](Fn<void()> &&close) {
+							_controller->deleteUnavailableImmediately();
+							close();
+						} },
+						.confirmText = tr::lng_box_delete(),
+					}));
+				},
+				.icon = &st::menuIconDeleteAttention,
+				.isAttention = true,
+			});
+			addAction(MenuArgs{
 				.text = tr::lng_group_invite_context_delete_all(tr::now),
-				.handler = [=] { _controller->deleteItems(); },
+				.handler = [=] {
+					uiShow()->showBox(Ui::MakeConfirmBox(Ui::ConfirmBoxArgs{
+						.text = (isRu
+							? u"Удалить все сохраненные прокси?"_q
+							: u"Delete all saved proxies?"_q),
+						.confirmed = Fn<void(Fn<void()>)>{ [=](Fn<void()> &&close) {
+							_controller->deleteItemsImmediately();
+							close();
+						} },
+						.confirmText = tr::lng_box_delete(),
+					}));
+				},
 				.icon = &st::menuIconDeleteAttention,
 				.isAttention = true,
 			});
@@ -1392,7 +1660,7 @@ void ProxiesBox::applyView(View &&view) {
 			: _initialWrap.data();
 		const auto &[i, ok] = _rows.emplace(id, nullptr);
 		i->second.reset(wrap->insert(
-			0,
+			wrap->count(),
 			object_ptr<ProxyRow>(
 				wrap,
 				std::move(view))));
@@ -1403,6 +1671,15 @@ void ProxiesBox::applyView(View &&view) {
 		wrap->resizeToWidth(width());
 	} else if (view.host.isEmpty()) {
 		_rows.erase(i);
+		if (_rows.empty() && !_noRows && _wrap) {
+			createNoRowsLabel();
+		}
+		const auto wrap = _wrap
+			? _wrap.data()
+			: _initialWrap.data();
+		if (wrap) {
+			wrap->resizeToWidth(width());
+		}
 	} else {
 		i->second->updateFields(std::move(view));
 	}
@@ -1440,6 +1717,11 @@ void ProxiesBox::setupButtons(int id, not_null<ProxyRow*> button) {
 	button->restoreClicks(
 	) | rpl::on_next([=] {
 		_controller->restoreItem(id);
+	}, button->lifetime());
+
+	button->pinClicks(
+	) | rpl::on_next([=] {
+		_controller->togglePin(id);
 	}, button->lifetime());
 
 	button->editClicks(
@@ -1781,7 +2063,7 @@ void ProxyBox::setupControls(const ProxyData &data) {
 		_webAddress->toggle(web, anim::type::instant);
 		_credentials->toggle(credentialsShown, anim::type::instant);
 		_mtprotoCredentials->toggle(mtprotoShown, anim::type::instant);
-		_aboutSponsored->toggle(mtprotoShown, anim::type::instant);
+		_aboutSponsored->toggle(mtprotoShown && !Novagram::AdBlock::ShouldHidePromoProxy(), anim::type::instant);
 		const auto credentialsPolicy = credentialsShown
 			? Qt::StrongFocus
 			: Qt::NoFocus;
@@ -1818,6 +2100,8 @@ ProxiesBoxController::ProxiesBoxController(not_null<Main::Account*> account)
 : _account(account)
 , _settings(Core::App().settings().proxy())
 , _saveTimer([] { Local::writeSettings(); }) {
+	Novagram::Scanner::PruneOldScannerProxies();
+
 	_list = ranges::views::all(
 		_settings.list()
 	) | ranges::views::transform([&](const ProxyData &proxy) {
@@ -2169,6 +2453,8 @@ void ProxiesBoxController::refreshChecker(Item &item) {
 			if (item->state == ItemState::Checking) {
 				item->state = ItemState::Available;
 				item->ping = pingTime;
+				item->data.lastPingMs = pingTime;
+				item->data.lastCheck = base::unixtime::now();
 				updateView(*item);
 			}
 		},
@@ -2184,6 +2470,8 @@ void ProxiesBoxController::refreshChecker(Item &item) {
 			if (!MTP::HasProxyCheckers(item->checker, item->checkerv6)
 				&& item->state == ItemState::Checking) {
 				item->state = ItemState::Unavailable;
+				item->data.lastPingMs = -1;
+				item->data.lastCheck = base::unixtime::now();
 				updateView(*item);
 			}
 		});
@@ -2235,6 +2523,204 @@ void ProxiesBoxController::deleteItem(int id) {
 void ProxiesBoxController::deleteItems() {
 	for (const auto &item : _list) {
 		setDeleted(item.id, true);
+	}
+}
+
+void ProxiesBoxController::deleteItemsImmediately() {
+	std::vector<int> toDeleteIds;
+	for (const auto &item : _list) {
+		toDeleteIds.push_back(item.id);
+	}
+	for (const auto id : toDeleteIds) {
+		const auto it = ranges::find(_list, id, [](const Item &item) { return item.id; });
+		if (it != end(_list)) {
+			(void)_settings.removeFromList(it->data);
+			_views.fire({ .id = id, .host = QString() });
+		}
+	}
+	_settings.setSelected(ProxyData());
+	_settings.setSettings(ProxyData::Settings::System);
+	Core::App().setCurrentProxy(ProxyData(), ProxyData::Settings::System);
+	_list.clear();
+	saveDelayed();
+}
+
+void ProxiesBoxController::deleteUnavailable() {
+	auto bestProxy = ProxyData();
+	auto minPing = std::numeric_limits<int>::max();
+	for (const auto &item : _list) {
+		if (!item.deleted && (item.state == ItemState::Available || item.state == ItemState::Online)) {
+			if (item.ping > 0 && item.ping < minPing) {
+				minPing = item.ping;
+				bestProxy = item.data;
+			}
+		}
+	}
+	for (const auto &item : _list) {
+		if (!item.deleted && item.state == ItemState::Unavailable) {
+			if (_settings.selected() == item.data) {
+				if (bestProxy) {
+					_settings.setSelected(bestProxy);
+				} else {
+					_settings.setSelected(ProxyData());
+					_settings.setSettings(ProxyData::Settings::System);
+				}
+			}
+			setDeleted(item.id, true);
+		}
+	}
+}
+
+void ProxiesBoxController::deleteUnavailableImmediately() {
+	auto bestProxy = ProxyData();
+	auto minPing = std::numeric_limits<int>::max();
+	for (const auto &item : _list) {
+		if (!item.deleted && (item.state == ItemState::Available || item.state == ItemState::Online)) {
+			if (item.ping > 0 && item.ping < minPing) {
+				minPing = item.ping;
+				bestProxy = item.data;
+			}
+		}
+	}
+	std::vector<int> toDeleteIds;
+	for (const auto &item : _list) {
+		if (!item.deleted && item.state == ItemState::Unavailable) {
+			toDeleteIds.push_back(item.id);
+		}
+	}
+	if (toDeleteIds.empty()) {
+		return;
+	}
+	for (const auto id : toDeleteIds) {
+		const auto it = ranges::find(_list, id, [](const Item &item) { return item.id; });
+		if (it != end(_list)) {
+			(void)_settings.removeFromList(it->data);
+			if (_settings.selected() == it->data) {
+				if (bestProxy) {
+					_settings.setSelected(bestProxy);
+					Core::App().setCurrentProxy(bestProxy, ProxyData::Settings::Enabled);
+				} else {
+					_settings.setSelected(ProxyData());
+					_settings.setSettings(ProxyData::Settings::System);
+					Core::App().setCurrentProxy(ProxyData(), ProxyData::Settings::System);
+				}
+			}
+			_views.fire({ .id = id, .host = QString() });
+		}
+	}
+	_list.erase(
+		std::remove_if(_list.begin(), _list.end(), [&](const Item &item) {
+			return ranges::contains(toDeleteIds, item.id);
+		}),
+		_list.end());
+	saveDelayed();
+}
+
+void ProxiesBoxController::deduplicateImmediately() {
+	if (_list.size() <= 1) {
+		return;
+	}
+	const auto selected = _settings.selected();
+	auto normalizeHost = [](QString host) {
+		host = host.trimmed().toLower();
+		while (host.endsWith('.')) {
+			host.chop(1);
+		}
+		return host;
+	};
+
+	base::flat_map<QString, int> seenPrimaryId;
+	std::vector<int> toDeleteIds;
+
+	for (const auto &item : _list) {
+		if (item.deleted) continue;
+		const auto norm = normalizeHost(item.data.host);
+		if (norm.isEmpty() || item.data.port == 0) {
+			toDeleteIds.push_back(item.id);
+			continue;
+		}
+		const auto key = norm + u':' + QString::number(item.data.port);
+		const auto it = seenPrimaryId.find(key);
+		if (it == seenPrimaryId.end()) {
+			seenPrimaryId[key] = item.id;
+		} else {
+			const auto existingId = it->second;
+			const auto existingIt = ranges::find(_list, existingId, [](const Item &i) { return i.id; });
+			if (existingIt != end(_list) && (item.data == selected || (item.data.source == 0 && existingIt->data.source != 0))) {
+				toDeleteIds.push_back(existingId);
+				seenPrimaryId[key] = item.id;
+			} else {
+				toDeleteIds.push_back(item.id);
+			}
+		}
+	}
+
+	for (const auto id : toDeleteIds) {
+		const auto it = ranges::find(_list, id, [](const Item &item) { return item.id; });
+		if (it != end(_list)) {
+			(void)_settings.removeFromList(it->data);
+			_views.fire({ .id = id, .host = QString() });
+		}
+	}
+	_list.erase(
+		std::remove_if(_list.begin(), _list.end(), [&](const Item &item) {
+			return ranges::contains(toDeleteIds, item.id);
+		}),
+		_list.end());
+	saveDelayed();
+}
+
+void ProxiesBoxController::recheckAll() {
+	for (auto &item : _list) {
+		if (!item.deleted) {
+			refreshChecker(item);
+		}
+	}
+}
+
+void ProxiesBoxController::togglePin(int id) {
+	const auto it = findById(id);
+	if (it != end(_list)) {
+		const auto was = it->data;
+		it->data.pinned = !it->data.pinned;
+		[[maybe_unused]] const auto replaced = _settings.replaceInList(
+			was,
+			it->data);
+		saveDelayed();
+		sortByPing();
+	}
+}
+
+void ProxiesBoxController::sortByPing() {
+	std::stable_sort(_list.begin(), _list.end(), [](const Item &a, const Item &b) {
+		if (a.data.pinned != b.data.pinned) {
+			return a.data.pinned > b.data.pinned;
+		}
+		const auto aGood = (a.state == ItemState::Available || a.state == ItemState::Online);
+		const auto bGood = (b.state == ItemState::Available || b.state == ItemState::Online);
+		if (aGood != bGood) {
+			return aGood > bGood;
+		}
+		if (aGood && bGood) {
+			return a.ping < b.ping;
+		}
+		return false;
+	});
+	auto newSettingsList = std::vector<ProxyData>();
+	newSettingsList.reserve(_list.size());
+	for (const auto &item : _list) {
+		if (!item.deleted) {
+			newSettingsList.push_back(item.data);
+		}
+	}
+	_settings.setList(std::move(newSettingsList));
+	saveDelayed();
+	resendViews();
+}
+
+void ProxiesBoxController::resendViews() {
+	for (const auto &item : _list) {
+		updateView(item);
 	}
 }
 
@@ -2438,15 +2924,34 @@ bool ProxiesBoxController::contains(const ProxyData &proxy) const {
 		_list,
 		proxy,
 		[](const Item &item) { return item.data; });
-	return (j != end(_list));
+	return (j != end(_list) && !j->deleted);
 }
 
-void ProxiesBoxController::addNewItem(const ProxyData &proxy) {
+void ProxiesBoxController::addNewItem(const ProxyData &proxy, bool apply) {
+	const auto j = ranges::find(
+		_list,
+		proxy,
+		[](const Item &item) { return item.data; });
+	if (j != end(_list)) {
+		if (j->deleted) {
+			setDeleted(j->id, false);
+		}
+		if (apply) {
+			applyItem(j->id);
+		}
+		return;
+	}
+
 	_settings.addToList(proxy);
 
 	_list.push_back({ ++_idCounter, proxy });
 	refreshChecker(_list.back());
-	applyItem(_list.back().id);
+	if (apply) {
+		applyItem(_list.back().id);
+	} else {
+		saveDelayed();
+		updateView(_list.back());
+	}
 }
 
 bool ProxiesBoxController::setProxySettings(ProxyData::Settings value) {
@@ -2578,6 +3083,7 @@ void ProxiesBoxController::updateView(const Item &item) {
 			&& item.data.type == Type::Web
 			&& (state == ItemState::WaitingForBrowser
 				|| state == ItemState::Unavailable),
+		item.data.pinned,
 		state,
 	});
 }

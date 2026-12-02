@@ -116,7 +116,7 @@ void ConfigLoader::enumerate() {
 }
 
 void ConfigLoader::refreshSpecialLoader() {
-	// For owpengram accounts (locked DC options), bootstrapping via Telegram's
+	// For novagram accounts (locked DC options), bootstrapping via Telegram's
 	// special CDN/DNS endpoints makes no sense — we use a fixed static server.
 	// For Telegram accounts, keep the special loader enabled so the client can
 	// discover alternative DC addresses (important in regions where standard

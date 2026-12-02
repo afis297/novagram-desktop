@@ -116,11 +116,11 @@ void LogPosition(const WindowPosition &position, const QString &name) {
 	return RecentEmojiDocument{ id, (test == '1') };
 }
 
-// Owpengram: per-server recent custom emoji, kept in a small standalone JSON file
-// (tdata/owpengram_recent_emoji.json) instead of the versioned serialize() blob above,
+// Novagram: per-server recent custom emoji, kept in a small standalone JSON file
+// (tdata/novagram_recent_emoji.json) instead of the versioned serialize() blob above,
 // so a document id cached on one backend never persists into another's recent list.
 [[nodiscard]] QString RecentEmojiScopeFilePath() {
-	return cWorkingDir() + u"tdata/owpengram_recent_emoji.json"_q;
+	return cWorkingDir() + u"tdata/novagram_recent_emoji.json"_q;
 }
 
 [[nodiscard]] std::vector<RecentEmoji> ReadRecentEmojiScopeFile(
@@ -1821,7 +1821,7 @@ void Settings::setLegacyEmojiVariants(QMap<QString, int> data) {
 }
 
 void Settings::resetOnLastLogout() {
-	_adaptiveForWide = true;
+	_adaptiveForWide = false;
 	_moderateModeEnabled = false;
 
 	_songVolume = kDefaultVolume;

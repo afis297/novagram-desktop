@@ -438,6 +438,7 @@ public:
 			forceCircle);
 	}
 	void loadUserpic();
+	void invalidateForPrivacy();
 	[[nodiscard]] bool hasUserpic() const;
 	[[nodiscard]] Ui::PeerUserpicView activeUserpicView();
 	[[nodiscard]] Ui::PeerUserpicView createUserpicView();
@@ -651,6 +652,7 @@ private:
 	crl::time _lastFullUpdate = 0;
 
 	QString _name;
+	mutable QString _maskedName;
 	uint32 _nameVersion : 16 = 1;
 	uint32 _sensitiveContent : 1 = 0;
 	uint32 _wallPaperOverriden : 1 = 0;

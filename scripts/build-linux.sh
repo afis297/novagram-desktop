@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Linux build for OwpenGram Desktop.
+# Linux build for Novagram Desktop.
 #
 # Two modes:
 #   (default)  Native build against system libraries (DESKTOP_APP_USE_PACKAGED),
@@ -50,7 +50,7 @@ Usage: $(basename "$0") [--docker] [--debug|--release]
               against this machine's system libraries. Output: out-docker/.
 
 Env overrides:
-  OWPENGRAM_DEPS_PREFIX   Install prefix for tde2e, native mode only (default: \$HOME/.local)
+  NOVAGRAM_DEPS_PREFIX   Install prefix for tde2e, native mode only (default: \$HOME/.local)
 EOF
             exit 0
             ;;
@@ -67,7 +67,7 @@ echo "Repo root: $REPO_ROOT"
 if [ "$USE_DOCKER" -eq 1 ]; then
     build_via_docker "$CONFIGURATION"
 else
-    DEPS_PREFIX="${OWPENGRAM_DEPS_PREFIX:-$HOME/.local}"
+    DEPS_PREFIX="${NOVAGRAM_DEPS_PREFIX:-$HOME/.local}"
     echo "Deps prefix: $DEPS_PREFIX"
     install_system_deps
     ensure_submodules

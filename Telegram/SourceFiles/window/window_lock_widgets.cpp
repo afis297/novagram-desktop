@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "base/call_delayed.h"
 #include "base/system_unlock.h"
+#include "crl/crl_on_main.h"
 #include "lang/lang_keys.h"
 #include "storage/storage_domain.h"
 #include "mainwindow.h"
@@ -27,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_slide_animation.h"
 #include "window/window_session_controller.h"
 #include "main/main_domain.h"
+#include "novagram/novagram_passcode.h"
 #include "styles/style_layers.h"
 #include "styles/style_passcode_box.h"
 #include "styles/style_window_lock_widgets.h"
@@ -45,13 +47,26 @@ PasscodeAttempt TryPasscode(const QString &passcode) {
 		return PasscodeAttempt::Flood;
 	}
 	const auto utf8 = passcode.toUtf8();
+	const auto duress = Novagram::PasscodeManager::Verify(passcode);
+	if (duress != Novagram::PasscodeManager::Kind::None) {
+		// A duress code must be indistinguishable from a wrong passcode: same
+		// counter, same delay, same "wrong passcode" answer, same lock screen
+		// left standing. Only what happens below the screen differs.
+		CountPasscodeBadTry();
+		// Erasing the storage takes long enough to be noticeable, and doing it
+		// here would make this input answer slower than a real wrong passcode.
+		// The wipe runs once this handler has returned and the error is up.
+		crl::on_main(&Core::App(), [=] {
+			Novagram::PasscodeManager::Trigger(duress);
+		});
+		return PasscodeAttempt::Wrong;
+	}
 	auto &domain = Core::App().domain();
 	const auto correct = domain.started()
 		? domain.local().checkPasscode(utf8)
 		: (domain.start(utf8) == Storage::StartResult::Success);
 	if (!correct) {
-		cSetPasscodeBadTries(cPasscodeBadTries() + 1);
-		cSetPasscodeLastTry(crl::now());
+		CountPasscodeBadTry();
 		return PasscodeAttempt::Wrong;
 	}
 	return PasscodeAttempt::Correct;

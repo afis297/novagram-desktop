@@ -42,6 +42,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_chat.h"
 #include "settings/settings_experimental.h"
+#include "ui/widgets/scroll_area.h"
+#include "base/options.h"
 #include "settings/settings_power_saving.h"
 #include "settings/sections/settings_privacy_security.h"
 #include "storage/localstorage.h"
@@ -1277,6 +1279,9 @@ void BuildExportSection(SectionBuilder &builder) {
 		.onClick = [showOther] { showOther(Experimental::Id()); },
 		.keywords = { u"experimental"_q, u"beta"_q, u"features"_q },
 	});
+
+	// Ad blocking and screenshot mode moved to Settings > NovaGram > Privacy & Protection, next to
+	// the other NovaGram switches instead of sitting at the end of the export section.
 }
 
 void BuildScreenReaderSection(SectionBuilder &builder) {
@@ -1952,6 +1957,30 @@ void SetupAnimations(
 	))->setClickedCallback([=] {
 		window->show(Box(PowerSavingBox, PowerSaving::Flags()));
 	});
+
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
+	const auto &smoothOpt = base::options::lookup<bool>(Ui::kOptionSmoothScroll);
+	const auto &juicyOpt = base::options::lookup<bool>(Ui::kOptionSmoothScrollJuicy);
+
+	const auto button = container->add(object_ptr<Button>(
+		container,
+		rpl::single(isRu ? u"Сочный плавный скролл"_q : u"Juicy smooth scrolling"_q),
+		st::settingsButtonNoIcon
+	));
+	button->toggleOn(rpl::single(smoothOpt.value()) | rpl::then(smoothOpt.changes() | rpl::map([&] { return smoothOpt.value(); })));
+	button->toggledChanges() | rpl::on_next([&](bool toggled) {
+		base::options::lookup<bool>(Ui::kOptionSmoothScroll).set(toggled);
+	}, container->lifetime());
+
+	const auto juicyBtn = container->add(object_ptr<Button>(
+		container,
+		rpl::single(isRu ? u"Ультра-плавность (Juicy)"_q : u"Ultra-juicy mode"_q),
+		st::settingsButtonNoIcon
+	));
+	juicyBtn->toggleOn(rpl::single(juicyOpt.value()) | rpl::then(juicyOpt.changes() | rpl::map([&] { return juicyOpt.value(); })));
+	juicyBtn->toggledChanges() | rpl::on_next([&](bool toggled) {
+		base::options::lookup<bool>(Ui::kOptionSmoothScrollJuicy).set(toggled);
+	}, container->lifetime());
 }
 
 void ArchiveSettingsBox(

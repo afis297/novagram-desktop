@@ -420,6 +420,7 @@ public:
 	void requestItemShowHighlight(not_null<HistoryItem*> item);
 	[[nodiscard]] rpl::producer<not_null<HistoryItem*>> itemShowHighlightRequest() const;
 	void requestItemViewRefresh(not_null<const HistoryItem*> item);
+	void invalidatePrivacyViews();
 	[[nodiscard]] rpl::producer<not_null<const HistoryItem*>> itemViewRefreshRequest() const;
 	void requestItemTextRefresh(not_null<HistoryItem*> item);
 	void requestUnreadReactionsAnimation(not_null<HistoryItem*> item);
@@ -622,6 +623,13 @@ public:
 	[[nodiscard]] HistoryItem *message(FullMsgId itemId) const;
 
 	[[nodiscard]] HistoryItem *nonChannelMessage(MsgId itemId) const;
+
+	void markLocallyDeleted(MsgId itemId) {
+		_locallyDeletedMessages.emplace(itemId);
+	}
+	[[nodiscard]] bool isLocallyDeleted(MsgId itemId) const {
+		return _locallyDeletedMessages.contains(itemId);
+	}
 
 	void updateDependentMessages(not_null<HistoryItem*> item);
 	void registerDependentMessage(
@@ -1281,6 +1289,7 @@ private:
 	base::Timer _formattedDateTimer;
 
 	std::unordered_map<MsgId, not_null<HistoryItem*>> _nonChannelMessages;
+	base::flat_set<MsgId> _locallyDeletedMessages;
 
 	base::flat_map<uint64, FullMsgId> _messageByRandomId;
 	base::flat_map<uint64, SentData> _sentMessagesData;

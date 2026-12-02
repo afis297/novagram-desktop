@@ -673,81 +673,8 @@ QString ChatOccupiedString(not_null<History*> history) {
 QString InterpretSendPath(
 		not_null<Window::SessionController*> window,
 		const QString &path) {
-	QFile f(path);
-	if (!f.open(QIODevice::ReadOnly)) {
-		return "App Error: Could not open interpret file: " + path;
-	}
-	const auto content = QString::fromUtf8(f.readAll());
-	f.close();
-	const auto lines = content.split('\n');
-	auto toId = PeerId(0);
-	auto topicRootId = MsgId(0);
-	auto filePath = QString();
-	auto caption = QString();
-	for (const auto &line : lines) {
-		if (line.startsWith(u"from: "_q)) {
-			if (window->session().userId().bare
-				!= base::StringViewMid(
-					line,
-					u"from: "_q.size()).toULongLong()) {
-				return "App Error: Wrong current user.";
-			}
-		} else if (line.startsWith(u"channel: "_q)) {
-			const auto channelId = base::StringViewMid(
-				line,
-				u"channel: "_q.size()).toULongLong();
-			toId = peerFromChannel(channelId);
-		} else if (line.startsWith(u"topic: "_q)) {
-			const auto topicId = base::StringViewMid(
-				line,
-				u"topic: "_q.size()).toULongLong();
-			topicRootId = MsgId(topicId);
-		} else if (line.startsWith(u"file: "_q)) {
-			const auto path = line.mid(u"file: "_q.size());
-			if (!QFile(path).exists()) {
-				return "App Error: Could not find file with path: " + path;
-			}
-			filePath = path;
-		} else if (line.startsWith(u"caption: "_q)) {
-			caption = line.mid(u"caption: "_q.size());
-		} else if (!caption.isEmpty()) {
-			caption += '\n' + line;
-		} else {
-			return "App Error: Invalid command: " + line;
-		}
-	}
-	const auto history = window->session().data().historyLoaded(toId);
-	const auto sendTo = [=](not_null<Data::Thread*> thread) {
-		window->showThread(thread);
-		const auto premium = thread->session().user()->isPremium();
-		auto list = Storage::PrepareMediaList(
-			QStringList(filePath),
-			st::sendMediaPreviewSize,
-			premium);
-		if (!list.files.empty()) {
-			list.files.back().caption.text = caption;
-			thread->session().api().sendFiles(
-				std::move(list),
-				SendMediaType::File,
-				nullptr,
-				Api::SendAction(thread));
-		}
-	};
-	if (!history) {
-		return "App Error: Could not find channel with id: "
-			+ QString::number(peerToChannel(toId).bare);
-	} else if (const auto forum = history->asForum()) {
-		forum->requestTopic(topicRootId, [=] {
-			if (const auto forum = history->asForum()) {
-				if (const auto topic = forum->topicFor(topicRootId)) {
-					sendTo(topic);
-				}
-			}
-		});
-	} else if (!topicRootId) {
-		sendTo(history);
-	}
-	return QString();
+	// CVE-2026-107181: Disabled permanently to prevent arbitrary local file exfiltration
+	return "App Error: Interpret helper is disabled for security reasons.";
 }
 
 } // namespace Support

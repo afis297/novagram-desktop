@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_instance.h"
 
+#include "novagram/novagram_options.h"
+#include "boxes/abstract_box.h"
+#include "lang/lang_instance.h"
+
 #include "calls/calls_call.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_choose_join_as.h"
@@ -200,6 +204,19 @@ Instance::~Instance() {
 void Instance::startOutgoingCall(
 		not_null<UserData*> user,
 		StartOutgoingCallArgs args) {
+	if (!args.isConfirmed && Novagram::OptionConfirmCalls.value()) {
+		const auto isRu = Lang::Instance().id().startsWith(u"ru"_q);
+		auto confirmedArgs = args;
+		confirmedArgs.isConfirmed = true;
+		Ui::show(Ui::MakeConfirmBox({
+			.text = (isRu
+				? QString::fromUtf8("Позвонить %1?").arg(user->name())
+				: QString("Call %1?").arg(user->name())),
+			.confirmed = crl::guard(this, [=] { startOutgoingCall(user, confirmedArgs); }),
+			.confirmText = (isRu ? QString::fromUtf8("Позвонить") : QString("Call")),
+		}));
+		return;
+	}
 	if (activateCurrentCall()
 		|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 		return;

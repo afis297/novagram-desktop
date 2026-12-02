@@ -19,6 +19,7 @@ enum class EmbeddedType {
 	Default,
 	Night,
 	NightGreen,
+	Novagram,
 };
 
 struct EmbeddedScheme {

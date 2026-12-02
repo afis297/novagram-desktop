@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_widget.h"
 
+#include "novagram/novagram_tags.h"
+
 #include "base/call_delayed.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/options.h"
@@ -3651,6 +3653,34 @@ void Widget::searchReceived(
 		process->full = true;
 		return std::vector<not_null<HistoryItem*>>();
 	});
+	if (type.start && !_searchQuery.isEmpty()) {
+		const auto tagMsgIds = Novagram::Tags::GetMessagesByTag(_searchQuery);
+		for (const auto &msgId : tagMsgIds) {
+			auto item = session().data().message(session().userPeerId(), msgId);
+			if (!item) {
+				item = session().data().nonChannelMessage(msgId);
+			}
+			if (item) {
+				const auto filterPeer = searchInPeer();
+				if (!filterPeer || item->history()->peer == filterPeer) {
+					if (std::find(messages.begin(), messages.end(), not_null{ item }) == messages.end()) {
+						messages.insert(messages.begin(), not_null{ item });
+						++fullCount;
+					}
+				}
+			} else {
+				const auto query = _searchQuery;
+				session().api().requestMessageData(
+					session().user(),
+					msgId,
+					[=] {
+						if (_searchQuery == query) {
+							searchRequested(SearchRequestDelay::Instant);
+						}
+					});
+			}
+		}
+	}
 	_inner->searchReceived(messages, inject, type, fullCount);
 
 	process->requestId = 0;

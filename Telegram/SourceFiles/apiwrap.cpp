@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
+#include "novagram/novagram_e2ee.h"
+#include "ui/toast/toast.h"
+
 #include "api/api_authorizations.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_blocked_peers.h"
@@ -4714,7 +4717,25 @@ void ApiWrap::sendMessage(
 	if (Api::SendDice(message)) {
 		return;
 	}
-	local().saveRecentSentHashtags(textWithTags.text);
+	const auto isE2ee = peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()
+		&& (Novagram::E2ee::PeerState(_session, peer->id) == Novagram::E2ee::State::Ready)
+		&& Novagram::E2ee::IsEnabled(_session, peer->id);
+	if (isE2ee) {
+		const auto encrypted = Novagram::E2ee::Encrypt(_session, peer->id, message.textWithTags.text);
+		if (encrypted.isEmpty()) {
+			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			return;
+		}
+		const auto limit = Data::PremiumLimits(_session).messageLengthCurrent();
+		if (encrypted.size() > limit) {
+			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			return;
+		}
+		message.textWithTags.text = encrypted;
+		message.textWithTags.tags.clear();
+	} else {
+		local().saveRecentSentHashtags(textWithTags.text);
+	}
 
 	auto sending = TextWithEntities();
 	auto left = TextWithEntities {

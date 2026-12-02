@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_video_userpic.h"
 
+#include "novagram/novagram_privacy.h"
+
 #include "core/file_location.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
@@ -165,6 +167,10 @@ void PaintUserpic(
 		int outerWidth,
 		int size,
 		bool paused) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		peer->paintUserpicLeft(p, view, x, y, outerWidth, size);
+		return;
+	}
 	if (videoUserpic) {
 		videoUserpic->paintLeft(p, view, x, y, outerWidth, size, paused);
 	} else {

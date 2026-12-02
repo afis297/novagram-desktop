@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Паттерн для диагональной штриховки -->
+    <pattern id="hatch" width="16" height="16" patternTransform="rotate(28)" patternUnits="userSpaceOnUse">
+      <rect width="7" height="16" fill="#000000" />
+    </pattern>
+    <!-- Паттерн для сетки -->
+    <pattern id="grid" width="26" height="26" patternTransform="rotate(-35)" patternUnits="userSpaceOnUse">
+      <path d="M 26 0 L 0 0 0 26" fill="none" stroke="#000000" stroke-width="4.5" />
+    </pattern>
+    <!-- Клипы для левой и правой половины (со смещением по вертикали) -->
+    <clipPath id="left-clip">
+      <rect x="0" y="0" width="496" height="1024" />
+    </clipPath>
+    <clipPath id="right-clip">
+      <rect x="528" y="0" width="496" height="1024" />
+    </clipPath>
+  </defs>
+
+  <!-- Желтый фон -->
+  <rect width="1024" height="1024" fill="#F9C80E" />
+
+  <!-- Центральная ось разреза -->
+  <g stroke="#000000" stroke-width="5">
+    <line x1="496" y1="150" x2="496" y2="870" stroke-dasharray="16 12" />
+    <line x1="512" y1="120" x2="512" y2="900" />
+    <line x1="528" y1="140" x2="528" y2="880" stroke-dasharray="40 12 6 12" />
+  </g>
+
+  <!-- ЛЕВАЯ ПОЛОВИНА (смещена вниз на 55px) -->
+  <g clip-path="url(#left-clip)" transform="translate(0, 55)">
+    <!-- Конструктивистские лучи на фоне -->
+    <line x1="160" y1="220" x2="496" y2="556" stroke="#000000" stroke-width="5" />
+    <line x1="120" y1="260" x2="496" y2="636" stroke="#000000" stroke-width="5" />
+    <polygon points="220,390 250,360 360,470 330,500" fill="#000000" />
+    <polygon points="105,710 496,319 514,337 123,728" fill="#000000" />
+    <line x1="170" y1="740" x2="360" y2="550" stroke="#000000" stroke-width="4" />
+    <line x1="190" y1="760" x2="380" y2="570" stroke="#000000" stroke-width="4" />
+    <polygon points="260,820 496,584 516,604 280,840" fill="#000000" />
+
+    <!-- Основной контур самолетика -->
+    <!-- Верхнее крыло -->
+    <polygon points="85,550 855,205 265,650" fill="#F9C80E" stroke="#000000" stroke-width="8" stroke-linejoin="miter" />
+    <!-- Сетка внутри верхнего крыла -->
+    <polygon points="360,425 496,365 496,475 415,535" fill="url(#grid)" stroke="#000000" stroke-width="5" />
+    <!-- Глитч-зубцы на верхнем крыле -->
+    <polygon points="85,550 280,462 310,490 250,515 340,485 370,510 290,545 390,515 415,540 265,650" fill="#000000" />
+    <polygon points="210,420 270,410 245,440" fill="#000000" />
+    <polygon points="280,385 330,375 310,400" fill="#000000" />
+
+    <!-- Центральный сгиб (штриховка) -->
+    <polygon points="265,650 855,205 345,715" fill="url(#hatch)" stroke="#000000" stroke-width="7" />
+    <polygon points="265,650 496,475 496,535 310,680" fill="#000000" />
+
+    <!-- Нижний киль -->
+    <polygon points="345,715 496,600 496,760 345,845" fill="#F9C80E" stroke="#000000" stroke-width="7" />
+    <line x1="345" y1="715" x2="496" y2="670" stroke="#000000" stroke-width="6" />
+    <polygon points="345,745 415,725 345,845" fill="url(#hatch)" />
+  </g>
+
+  <!-- ПРАВАЯ ПОЛОВИНА (смещена вверх на 55px) -->
+  <g clip-path="url(#right-clip)" transform="translate(0, -55)">
+    <!-- Конструктивистские лучи на фоне -->
+    <polygon points="528,260 660,128 680,148 528,300" fill="#000000" />
+    <polygon points="528,690 820,398 842,420 528,734" fill="#000000" />
+    <polyline points="528,640 730,842 840,842 910,912" fill="none" stroke="#000000" stroke-width="5" />
+    <line x1="528" y1="670" x2="710" y2="852" stroke="#000000" stroke-width="4" />
+
+    <!-- Основной контур самолетика -->
+    <!-- Верхнее крыло (нос) -->
+    <polygon points="85,550 855,205 265,650" fill="#F9C80E" stroke="#000000" stroke-width="8" stroke-linejoin="miter" />
+    <line x1="575" y1="330" x2="575" y2="415" stroke="#000000" stroke-width="4" stroke-dasharray="12 8" />
+
+    <!-- Центральный сгиб (штриховка) -->
+    <polygon points="265,650 855,205 345,715" fill="url(#hatch)" stroke="#000000" stroke-width="7" />
+    <polygon points="528,452 670,345 528,530" fill="#000000" />
+
+    <!-- Нижнее крыло и глитч-осколки -->
+    <polygon points="345,715 855,205 565,795" fill="#F9C80E" stroke="#000000" stroke-width="8" stroke-linejoin="miter" />
+    <!-- Сетка в нижней части -->
+    <polygon points="528,620 620,545 675,660 565,795 528,750" fill="url(#grid)" stroke="#000000" stroke-width="5" />
+    <!-- Глитч-разрывы справа -->
+    <polygon points="528,530 740,320 710,390 770,360 720,450 660,470 690,520 590,580" fill="#000000" />
+    <polygon points="750,480 810,430 795,495 745,515" fill="#000000" />
+    <polygon points="690,560 760,515 735,585 675,605" fill="#000000" />
+    <polygon points="645,635 715,595 695,665 640,675" fill="#000000" />
+  </g>
+</svg>

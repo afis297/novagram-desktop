@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_messages_search.h"
 
+#include "novagram/novagram_tags.h"
+
 #include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
@@ -209,6 +211,18 @@ void MessagesSearch::searchReceived(
 	}, [](const MTPDmessages_messagesNotModified &data) {
 		return FoundMessages{};
 	});
+	if (!_offsetId && !_request.query.isEmpty() && _history->peer->isSelf()) {
+		const auto tagMsgIds = Novagram::Tags::GetMessagesByTag(_request.query);
+		for (const auto &msgId : tagMsgIds) {
+			if (const auto item = _history->owner().message(_history->peer->id, msgId)) {
+				const auto fullId = item->fullId();
+				if (std::find(found.messages.begin(), found.messages.end(), fullId) == found.messages.end()) {
+					found.messages.insert(found.messages.begin(), fullId);
+					++found.total;
+				}
+			}
+		}
+	}
 	if (!_offsetId) {
 		_cacheOfStartByToken.emplace(nextToken, result);
 	}

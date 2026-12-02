@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_download_manager.h"
 #include "data/data_forum_topic.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_types.h"
 #include "history/view/media/history_view_save_document_action.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_service_message.h"
@@ -1592,6 +1593,19 @@ void ListWidget::showContextMenu(
 					forwardSelected();
 				}),
 				&st::menuIconForward);
+			const auto selectedWithoutAuthor = [] {
+				const auto base = tr::lng_context_forward_selected(tr::now);
+				if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+					return u"Копировать без автора"_q;
+				}
+				return tr::lng_context_forward_selected_without_author(tr::now);
+			};
+			_contextMenu->addAction(
+				selectedWithoutAuthor(),
+				crl::guard(this, [this] {
+					forwardSelectedWithoutAuthor();
+				}),
+				&st::menuIconCopy);
 		}
 		if (canDeleteAll()) {
 			_contextMenu->addAction(
@@ -1778,6 +1792,25 @@ void ListWidget::forwardItems(MessageIdsList &&items) {
 			std::move(items),
 			std::move(callback)));
 	}
+}
+
+void ListWidget::forwardSelectedWithoutAuthor() {
+	auto items = collectSelectedIds();
+	if (items.empty()) {
+		return;
+	}
+	const auto callback = [weak = base::make_weak(this)] {
+		if (const auto strong = weak.get()) {
+			strong->clearSelected();
+		}
+	};
+	setActionBoxWeak(Window::ShowForwardMessagesBox(
+		_controller,
+		Data::ForwardDraft{
+			.ids = std::move(items),
+			.options = Data::ForwardOptions::NoSenderNames,
+		},
+		std::move(callback)));
 }
 
 void ListWidget::deleteSelected() {

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_layout.h"
 
+#include "novagram/novagram_privacy.h"
+
 #include "base/options.h"
 #include "base/unixtime.h"
 #include "core/ui_integration.h"
@@ -596,11 +598,13 @@ void PaintRow(
 		const auto skip = rowBadge.drawVerified(p, position, st);
 		rectForName.setLeft(position.x() + skip + st::dialogsChatTypeSkip);
 	} else if (from) {
-		if (const auto chatTypeIcon = ChatTypeIcon(from, context)) {
-			chatTypeIcon->paint(p, rectForName.topLeft(), context.width);
-			rectForName.setLeft(rectForName.left()
-				+ chatTypeIcon->width()
-				+ st::dialogsChatTypeSkip);
+		if (!Novagram::Privacy::IsScreenshotMode()) {
+			if (const auto chatTypeIcon = ChatTypeIcon(from, context)) {
+				chatTypeIcon->paint(p, rectForName.topLeft(), context.width);
+				rectForName.setLeft(rectForName.left()
+					+ chatTypeIcon->width()
+					+ st::dialogsChatTypeSkip);
+			}
 		}
 	}
 	auto texttop = context.st->textTop;
@@ -700,14 +704,17 @@ void PaintRow(
 				color,
 				context.paused)) {
 			auto &cache = thread->cloudDraftTextCache();
-			if (cache.isEmpty()) {
+			const auto isPrivacyDraft = (cache.toTextWithEntities().text == u"••••••••••••"_q);
+			if (cache.isEmpty() || (Novagram::Privacy::IsScreenshotMode() != isPrivacyDraft)) {
 				using namespace TextUtilities;
 				auto draftWrapped = Text::Colorized(
 					tr::lng_dialogs_text_from_wrapped(
 						tr::now,
 						lt_from,
 						tr::lng_from_draft(tr::now)));
-				auto draftText = supportMode
+				auto draftText = Novagram::Privacy::IsScreenshotMode()
+					? TextWithEntities{ u"••••••••••••"_q, {} }
+					: supportMode
 					? Text::Colorized(
 						Support::ChatOccupiedString(history))
 					: tr::lng_dialogs_text_with_from(
@@ -723,7 +730,7 @@ void PaintRow(
 									draft->textWithTags.tags),
 							})),
 						tr::marked);
-				if (draft && draft->reply) {
+				if (!Novagram::Privacy::IsScreenshotMode() && draft && draft->reply) {
 					draftText = Ui::Text::Colorized(
 						Ui::Text::IconEmoji(&st::dialogsMiniReplyIcon)
 					).append(std::move(draftText));
@@ -863,6 +870,9 @@ void PaintRow(
 
 	p.setFont(st::semiboldFont);
 	const auto paintPeerBadge = [&](int rowNameWidth) {
+		if (Novagram::Privacy::IsScreenshotMode()) {
+			return;
+		}
 		const auto badgeWidth = rowBadge.drawGetWidth(p, {
 			.peer = from,
 			.rectForName = rectForName,
@@ -904,15 +914,17 @@ void PaintRow(
 			| Flag::VerifyCodes
 			| Flag::HiddenAuthor
 			| Flag::MyNotes)) {
-		auto text = (flags & Flag::SavedMessages)
-			? tr::lng_saved_messages(tr::now)
-			: (flags & Flag::RepliesMessages)
-			? tr::lng_replies_messages(tr::now)
-			: (flags & Flag::VerifyCodes)
-			? tr::lng_verification_codes(tr::now)
-			: (flags & Flag::MyNotes)
-			? tr::lng_my_notes(tr::now)
-			: tr::lng_hidden_author_messages(tr::now);
+		auto text = Novagram::Privacy::IsScreenshotMode()
+			? u"Chat #%1"_q.arg(entry->asHistory() ? (entry->asHistory()->peer->id.value % 1000) : 0)
+			: ((flags & Flag::SavedMessages)
+				? tr::lng_saved_messages(tr::now)
+				: (flags & Flag::RepliesMessages)
+				? tr::lng_replies_messages(tr::now)
+				: (flags & Flag::VerifyCodes)
+				? tr::lng_verification_codes(tr::now)
+				: (flags & Flag::MyNotes)
+				? tr::lng_my_notes(tr::now)
+				: tr::lng_hidden_author_messages(tr::now));
 		const auto textWidth = st::semiboldFont->width(text);
 		if (!context.search && (flags & Flag::VerifyCodes)) {
 			paintPeerBadge(textWidth);

@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "base/call_delayed.h"
 #include "data/business/data_shortcut_messages.h"
+#include "data/data_types.h"
 #include "data/components/credits.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/recent_inline_bots.h"
@@ -1335,7 +1336,25 @@ void HistoryWidget::initVoiceRecordBar() {
 
 	_voiceRecordBar->sendVoiceRequests(
 	) | rpl::on_next([=](const VoiceToSend &data) {
-		sendVoice(data);
+		const auto isVideo = data.video;
+		const auto isRu = Lang::Id().startsWith(u"ru"_q)
+			|| (tr::lng_proxy_box_table_checking(tr::now) == u"проверка..."_q);
+		const auto text = isVideo
+			? (isRu
+				? u"Отправить видеосообщение (кружочек)?"_q
+				: u"Send video message?"_q)
+			: (isRu
+				? u"Отправить голосовое сообщение?"_q
+				: u"Send voice message?"_q);
+		controller()->show(Ui::MakeConfirmBox({
+			.text = rpl::single(text),
+			.confirmed = [=](Fn<void()> close) {
+				sendVoice(data);
+				close();
+			},
+			.confirmText = tr::lng_send_button(),
+			.cancelText = tr::lng_cancel(),
+		}));
 	}, lifetime());
 
 	_voiceRecordBar->cancelRequests(
@@ -10740,6 +10759,24 @@ void HistoryWidget::forwardSelected() {
 	Window::ShowForwardMessagesBox(
 		controller(),
 		_list->getSelectedForwardItems(),
+		[=] {
+			if (const auto strong = weak.get()) {
+				strong->clearSelected();
+			}
+		});
+}
+
+void HistoryWidget::forwardSelectedWithoutAuthor() {
+	if (!_list) {
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	Window::ShowForwardMessagesBox(
+		controller(),
+		Data::ForwardDraft{
+			.ids = _list->getSelectedForwardItems(),
+			.options = Data::ForwardOptions::NoSenderNames,
+		},
 		[=] {
 			if (const auto strong = weak.get()) {
 				strong->clearSelected();

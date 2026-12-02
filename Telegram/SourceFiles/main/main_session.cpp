@@ -17,7 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/session/send_as_peers.h"
 #include "mtproto/mtproto_config.h"
-#include "owpengram/owpengram_servers.h"
+#include "novagram/novagram_servers.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "chat_helpers/stickers_dice_pack.h"
 #include "chat_helpers/stickers_gift_box_pack.h"
@@ -411,7 +411,7 @@ uint64 Session::uniqueId() const {
 	// different servers. Bits 40-55 are unused by both the bare user id
 	// (Telegram ids fit well under 2^40) and the test-mode bit (56), so this
 	// can't collide with either.
-	const auto scopeKey = Owpengram::ServerScopeKeyForAccount(&account());
+	const auto scopeKey = Novagram::ServerScopeKeyForAccount(&account());
 	if (!scopeKey.isEmpty()) {
 		const auto hash = Fnv1aHash(scopeKey.toUtf8());
 		result ^= (uint64(hash) & 0xFFFFULL) << 40;

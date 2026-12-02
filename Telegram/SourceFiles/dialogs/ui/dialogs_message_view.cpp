@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lang/lang_text_entity.h"
 #include "styles/style_dialogs.h"
+#include "novagram/novagram_privacy.h"
 
 namespace {
 
@@ -144,6 +145,7 @@ bool MessageView::prepared(
 		Data::Forum *forum,
 		Data::SavedMessages *monoforum) const {
 	return (_textCachedFor == item.get())
+		&& (_screenshotMode == Novagram::Privacy::IsScreenshotMode())
 		&& (_unreadMedia == item->isUnreadMedia())
 		&& ((!forum && !monoforum)
 			|| (_topics
@@ -176,10 +178,12 @@ void MessageView::prepare(
 			_topics->prepare(item->sublistPeerId(), customEmojiRepaint);
 		}
 	}
-	if (_textCachedFor == item.get()) {
+	const auto screenshotMode = Novagram::Privacy::IsScreenshotMode();
+	if (_textCachedFor == item.get() && _screenshotMode == screenshotMode) {
 		_unreadMedia = item->isUnreadMedia();
 		return;
 	}
+	_screenshotMode = screenshotMode;
 	options.existing = &_imagesCache;
 	options.ignoreTopic = true;
 	options.spoilerLoginCode = true;
@@ -212,6 +216,13 @@ void MessageView::prepare(
 	}
 	TextUtilities::Trim(preview.text);
 	auto textToCache = DialogsPreviewText(std::move(preview.text));
+
+	if (_screenshotMode) {
+		_imagesCache.clear();
+		_leftIcon = nullptr;
+		_senderCache = { st::dialogsTextWidthMin };
+		textToCache = { u"••••••••••••"_q, {} };
+	}
 
 	if (!options.searchLowerText.isEmpty()) {
 		static constexpr auto kLeftShift = 15;
@@ -593,6 +604,13 @@ HistoryView::ItemPreview PreviewWithSender(
 		HistoryView::ItemPreview &&preview,
 		const QString &sender,
 		TextWithEntities topic) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		preview.text = { u"••••••••••••"_q, {} };
+		preview.images.clear();
+		preview.arrowInTextPosition = -1;
+		preview.imagesInTextPosition = 0;
+		return std::move(preview);
+	}
 	const auto wrappedSender = st::wrap_rtl(sender);
 	auto senderWithOffset = topic.empty()
 		? TextWithTagOffset<lt_from>::FromString(wrappedSender)

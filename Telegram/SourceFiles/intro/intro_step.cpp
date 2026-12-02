@@ -195,12 +195,12 @@ void Step::finish(const MTPUser &user, QImage &&photo) {
 	}
 
 	// Check if such account is authorized already.
-	// userId is NOT unique across servers: two independent OwpenGram instances
+	// userId is NOT unique across servers: two independent Novagram instances
 	// can hand out the same userId to different people. Identify a server by its
 	// real endpoint (id + host:port), so "same userId on a different server" is
 	// treated as a different account instead of redirecting to the existing one.
 	const auto serverKey = [](Main::Account &acc) -> QString {
-		if (const auto sel = acc.local().readOwpengramServer()) {
+		if (const auto sel = acc.local().readNovagramServer()) {
 			return sel->id
 				+ u"|"_q + sel->host.toLower()
 				+ u":"_q + QString::number(sel->port);

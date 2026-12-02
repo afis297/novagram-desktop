@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_element.h"
 
+#include "novagram/novagram_e2ee.h"
+
 #include "apiwrap.h"
 #include "api/api_transcribes.h"
 #include "history/view/history_view_service_message.h"
@@ -1598,8 +1600,7 @@ not_null<PurchasedTag*> Element::enforcePurchasedTag() {
 int Element::AdditionalSpaceForSelectionCheckbox(
 		not_null<const Element*> view,
 		QRect countedGeometry) {
-	if (!view->hasOutLayout()
-		|| view->delegate()->elementChatMode() == ElementChatMode::Wide) {
+	if (!view->hasRightLayout()) {
 		return 0;
 	}
 	if (countedGeometry.isEmpty()) {
@@ -2156,7 +2157,11 @@ void Element::validateText() {
 		if (!unavailable.isEmpty()) {
 			setTextWithLinks(tr::italic(unavailable));
 		} else {
-			setTextWithLinks(_textItem->translatedTextWithLocalEntities());
+			auto text = _textItem->translatedTextWithLocalEntities();
+			if (_textItem->isE2eeEncrypted()) {
+				text.text = u"🔒 "_q + text.text;
+			}
+			setTextWithLinks(text);
 			richPage = _textItem->translatedRichPage();
 		}
 	}
@@ -2745,8 +2750,7 @@ bool Element::hasOutLayout() const {
 }
 
 bool Element::hasRightLayout() const {
-	return hasOutLayout()
-		&& (_delegate->elementChatMode() != ElementChatMode::Wide);
+	return hasOutLayout();
 }
 
 bool Element::drawBubble() const {

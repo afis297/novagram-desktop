@@ -230,13 +230,13 @@ void PhoneWidget::submit() {
 
 	// Check if such account is authorized already.
 	const auto phoneDigits = DigitsOnly(phone);
-	// Two OwpenGram instances can share the same profile id (e.g. "official")
+	// Two Novagram instances can share the same profile id (e.g. "official")
 	// yet point at different hosts (local vs VPS). Identify a server by its
 	// real endpoint, not just the id, so the same phone number on a different
 	// host is treated as a different account instead of redirecting to the
 	// already-authorized local one.
 	const auto serverKey = [](Main::Account &acc) -> QString {
-		if (const auto sel = acc.local().readOwpengramServer()) {
+		if (const auto sel = acc.local().readNovagramServer()) {
 			return sel->id
 				+ u"|"_q + sel->host.toLower()
 				+ u":"_q + QString::number(sel->port);
@@ -252,7 +252,7 @@ void PhoneWidget::submit() {
 				// Only redirect when the existing account is on the same
 				// server endpoint. A different host:port means the user
 				// intentionally wants to log in to a different server with the
-				// same phone number (e.g. local vs remote OwpenGram instance).
+				// same phone number (e.g. local vs remote Novagram instance).
 				if (serverKey(*raw) != currentServerKey) {
 					continue;
 				}

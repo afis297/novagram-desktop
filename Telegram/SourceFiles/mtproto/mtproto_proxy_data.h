@@ -36,6 +36,11 @@ struct ProxyData {
 	uint32 port = 0;
 	QString user, password;
 
+	bool pinned = false;
+	int lastPingMs = 0;
+	TimeId lastCheck = 0;
+	int source = 0;
+
 	std::vector<QString> resolvedIPs;
 	crl::time resolvedExpireAt = 0;
 

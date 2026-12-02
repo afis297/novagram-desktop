@@ -122,6 +122,13 @@ inline bool passcodeCanTry() {
 	return dt >= 30000;
 }
 
+// Every rejected passcode input goes through here, so that the growing delay
+// applies to all of them and none of them answers faster than another.
+inline void CountPasscodeBadTry() {
+	cSetPasscodeBadTries(cPasscodeBadTries() + 1);
+	cSetPasscodeLastTry(crl::now());
+}
+
 inline int cEvalScale(int scale) {
 	return (scale == style::kScaleAuto) ? cScreenScale() : scale;
 }

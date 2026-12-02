@@ -198,14 +198,14 @@ bool Sticker::readyToDrawAnimationFrame() {
 }
 
 QSize Sticker::Size() {
-	const auto side = std::min(st::maxStickerSize, kMaxSizeFixed);
 	if (OptionStickerSize.value() > 0) [[unlikely]] {
 		const auto scaled = std::clamp(
 			style::ConvertScale(OptionStickerSize.value()),
 			style::ConvertScale(50),
-			side);
+			style::ConvertScale(kMaxSizeFixed));
 		return { scaled, scaled };
 	}
+	const auto side = std::min(st::maxStickerSize, kMaxSizeFixed);
 	return { side, side };
 }
 

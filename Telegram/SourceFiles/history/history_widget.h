@@ -305,6 +305,7 @@ public:
 	QPixmap grabForShowAnimation(const Window::SectionSlideParams &params);
 
 	void forwardSelected();
+	void forwardSelectedWithoutAuthor();
 	void confirmDeleteSelected();
 	void clearSelected();
 

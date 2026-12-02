@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
 
+#include "novagram/novagram_privacy.h"
+#include "novagram/novagram_options.h"
+
 #include "api/api_suggest_post.h"
 #include "api/api_transcribes.h"
 #include "base/options.h"
@@ -2239,8 +2242,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 		constexpr auto kMaxHeightRatio = 3.5;
 		constexpr auto kStrokeWidth = 2.;
 		constexpr auto kWaveWidth = 10.;
-		const auto isLeftSize = !context.outbg
-			|| (delegate()->elementChatMode() == ElementChatMode::Wide);
+		const auto isLeftSize = !context.outbg;
 		const auto ratio = std::min(context.gestureHorizontal.ratio, 1.);
 		const auto reachRatio = context.gestureHorizontal.reachRatio;
 		const auto size = st::historyFastShareSize;
@@ -2326,16 +2328,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 				}
 				const auto o = ScopedPainterOpacity(p, progress);
 				const auto &st = st::msgSelectionCheck;
-				const auto right = (delegate()->elementChatMode()
-					== ElementChatMode::Wide)
-					? std::min(
-						int(_bubbleWidthLimit
-							+ st::msgPhotoSkip
-							+ st::msgSelectionOffset
-							+ st::msgPadding.left()
-							+ st.size),
-						width())
-					: width();
+				const auto right = width();
 				const auto pos = QPoint(
 					(right
 						- (st::msgSelectionOffset * progress - st.size) / 2
@@ -2520,7 +2513,7 @@ void Message::paintFromName(
 		}
 		return &info->nameText();
 	}();
-	const auto statusWidth = _fromNameStatus
+	const auto statusWidth = (_fromNameStatus && !Novagram::Privacy::IsScreenshotMode())
 		? st::dialogsPremiumIcon.icon.width()
 		: 0;
 	const auto nameAvailableWidth = (statusWidth && availableWidth > statusWidth)
@@ -3857,10 +3850,7 @@ bool Message::hasFromPhoto() const {
 				return channel->signatureProfiles();
 			}
 		}
-		const auto mode = delegate()->elementChatMode();
-		if (mode != ElementChatMode::Default) {
-			return (mode == ElementChatMode::Wide);
-		} else if (item->history()->peer->isVerifyCodes()) {
+		if (item->history()->peer->isVerifyCodes()) {
 			return !hasOutLayout();
 		} else if (item->Has<HistoryMessageForwarded>()) {
 			const auto peer = item->history()->peer;
@@ -5472,10 +5462,12 @@ void Message::validateFromNameText(PeerData *from) const {
 			from->name(),
 			Ui::NameTextOptions());
 	}
-	if (from->isPremium()
+	if ((from->isPremium()
 		|| (from->isChannel()
 			&& from->emojiStatusId()
-			&& from != history()->peer)) {
+			&& from != history()->peer))
+		&& !Novagram::OptionHidePremiumStar.value()
+		&& !Novagram::Privacy::IsScreenshotMode()) {
 		if (!_fromNameStatus) {
 			_fromNameStatus = std::make_unique<FromNameStatus>();
 			const auto size = st::emojiSize;
@@ -6494,17 +6486,12 @@ QRect Message::countGeometry() const {
 			accumulate_min(contentWidth, shrunk);
 		}
 	}
-	if (contentWidth < availableWidth
-		&& delegate()->elementChatMode() != ElementChatMode::Wide) {
+	if (contentWidth < availableWidth) {
 		if (outbg) {
 			contentLeft += availableWidth - contentWidth;
 		} else if (centeredView) {
 			contentLeft += (availableWidth - contentWidth) / 2;
 		}
-	} else if (contentWidth < availableWidth && centeredView) {
-		contentLeft += std::max(
-			((st::msgMaxWidth + 2 * st::msgPhotoSkip) - contentWidth) / 2,
-			0);
 	}
 
 	const auto contentTop = marginTop();

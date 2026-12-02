@@ -64,6 +64,7 @@ private:
 		bool toBeginning = false);
 	void setupMainMenuIcon();
 	void showMenu(QPoint position, FilterId id);
+	void showAccountsMenu(QPoint position);
 	void scrollToButton(not_null<Ui::RpWidget*> widget);
 	void applyFilterAt(int start, int delta);
 	void moveToFilter(int delta);
@@ -94,6 +95,7 @@ private:
 	Api::RemoveComplexChatFilter _removeApi;
 
 	base::unique_qptr<Ui::PopupMenu> _popupMenu;
+	base::unique_qptr<Ui::PopupMenu> _accountsMenu;
 	struct {
 		base::Timer timer;
 		FilterId filterId = FilterId(-1);

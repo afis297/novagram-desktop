@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/unread_badge.h"
 
+#include "novagram/novagram_options.h"
+
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
 #include "data/data_user.h"
@@ -248,7 +250,8 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 	}
 	const auto verifyCheck = descriptor.verified && peer->isVerified();
 	const auto premiumMark = descriptor.premium
-		&& peer->session().premiumBadgesShown();
+		&& peer->session().premiumBadgesShown()
+		&& !Novagram::OptionHidePremiumStar.value();
 	const auto emojiStatus = premiumMark
 		&& peer->emojiStatusId()
 		&& (peer->isPremium() || peer->isChannel());

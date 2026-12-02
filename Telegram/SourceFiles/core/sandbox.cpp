@@ -360,7 +360,9 @@ void Sandbox::socketConnected() {
 		commands += u"XDG_ACTIVATION_TOKEN:"_q + qgetenv("XDG_ACTIVATION_TOKEN").toBase64() + ';';
 	}
 	for (const auto &url : cRefStartUrls()) {
-		commands += u"OPEN:"_q + url.toString(QUrl::FullyEncoded) + ';';
+		auto encoded = url.toString(QUrl::FullyEncoded);
+		encoded.replace(';', "%3B");
+		commands += u"OPEN:"_q + encoded + ';';
 	}
 	if (cQuit()) {
 		commands += u"CMD:quit;"_q;
@@ -527,9 +529,27 @@ void Sandbox::readClients() {
 				} else if (cmd.startsWith(u"XDG_ACTIVATION_TOKEN:"_q)) {
 					qputenv("XDG_ACTIVATION_TOKEN", QByteArray::fromBase64(cmds.mid(from + 21, to - from - 21).toLatin1()));
 				} else if (cmd.startsWith(u"OPEN:"_q)) {
-					startUrls.append(cmds.mid(from + 5, to - from - 5).mid(0, 8192));
-					if (!activationRequired) {
-						activationRequired = StartUrlRequiresActivate(startUrls.back().toString());
+					const auto raw = cmds.mid(from + 5, to - from - 5).mid(0, 8192);
+					const auto parsed = QUrl(raw);
+					const auto scheme = parsed.scheme().toLower();
+					const auto isInterpret = (scheme == u"interpret"_q)
+						|| raw.contains(u"interpret"_q, Qt::CaseInsensitive);
+					auto isTdataAccess = false;
+					if (parsed.isLocalFile()) {
+						const auto filePath = QDir::cleanPath(parsed.toLocalFile());
+						if (filePath.contains(u"/tdata/"_q, Qt::CaseInsensitive)
+							|| filePath.endsWith(u"/tdata"_q, Qt::CaseInsensitive)
+							|| (filePath.contains(u"tdata"_q, Qt::CaseInsensitive)
+								&& filePath.startsWith(QDir::cleanPath(cWorkingDir()), Qt::CaseInsensitive))) {
+							isTdataAccess = true;
+							LOG(("Security: Blocked IPC attempt to access tdata: %1").arg(filePath));
+						}
+					}
+					if (parsed.isValid() && !isInterpret && !isTdataAccess) {
+						startUrls.append(parsed);
+						if (!activationRequired) {
+							activationRequired = StartUrlRequiresActivate(startUrls.back().toString());
+						}
 					}
 				} else if (cmd.startsWith(u"CTRL:"_q)) {
 					const auto payload = HandleExternalControl(

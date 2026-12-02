@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item.h"
 
+#include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_privacy.h"
+#include "novagram/novagram_tags.h"
+#include "novagram/novagram_options.h"
+
 #include "api/api_premium.h"
 #include "api/api_sensitive_content.h"
 #include "api/api_transcribes.h"
@@ -1920,6 +1925,17 @@ bool HistoryItem::markContentsRead(bool fromThisClient) {
 	return result;
 }
 
+void HistoryItem::markDeleted() {
+	if (_isDeleted) {
+		return;
+	}
+	_isDeleted = true;
+	_history->owner().notifyItemDataChange(this);
+	_history->session().changes().messageUpdated(
+		this,
+		Data::MessageUpdate::Flag::Edited);
+}
+
 void HistoryItem::setIsPinned(bool pinned) {
 	const auto changed = (isPinned() != pinned);
 	const auto guard = gsl::finally([&] {
@@ -2434,6 +2450,22 @@ void HistoryItem::applyEdition(HistoryMessageEdition &&edition) {
 		: checkedMedia
 		? edition.textWithEntities
 		: EnsureNonEmpty(edition.textWithEntities);
+	if (Novagram::OptionSaveEditedMessages.value() && !out() && !updatingSavedLocalEdit) {
+		const auto old = originalText();
+		if (!old.text.isEmpty() && old.text != updatedText.text) {
+			const auto marker = u"\n\n✏️ [Было: "_q;
+			if (!updatedText.text.contains(marker)) {
+				if (old.text.contains(marker)) {
+					const auto idx = old.text.indexOf(marker);
+					const auto prevText = old.text.mid(0, idx);
+					const auto existingHistory = old.text.mid(idx);
+					updatedText.text.append(existingHistory + u"\n✏️ [Было: "_q + prevText + u']');
+				} else {
+					updatedText.text.append(marker + old.text + u']');
+				}
+			}
+		}
+	}
 	auto serviceText = (!edition.richPage
 		&& !checkedMedia
 		&& edition.textWithEntities.empty()
@@ -3278,10 +3310,16 @@ bool HistoryItem::canStopPoll() const {
 }
 
 bool HistoryItem::forbidsForward() const {
+	if (Novagram::OptionAllowCopyProtected.value()) {
+		return false;
+	}
 	return (_flags & MessageFlag::NoForwards);
 }
 
 bool HistoryItem::forbidsSaving() const {
+	if (Novagram::OptionAllowCopyProtected.value()) {
+		return false;
+	}
 	if (forbidsForward()) {
 		return true;
 	} else if (_media && _media->ttlSeconds()) {
@@ -3950,9 +3988,37 @@ MsgId HistoryItem::originalId() const {
 	return id;
 }
 
+bool HistoryItem::isE2eeEncrypted() const {
+	return Novagram::E2ee::LooksEncrypted(_text.text);
+}
+
+bool HistoryItem::hasTags() const {
+	return Novagram::Tags::HasAnyTags(id);
+}
+
 const TextWithEntities &HistoryItem::originalText() const {
 	static const auto kEmpty = TextWithEntities();
-	return isService() ? kEmpty : _text;
+	if (isService()) {
+		return kEmpty;
+	}
+	const auto &baseText = [&]() -> const TextWithEntities& {
+		if (Novagram::E2ee::LooksEncrypted(_text.text)) {
+			if (_e2eeDecryptedText.text.isEmpty()) {
+				const auto decrypted = Novagram::E2ee::DecryptForDisplay(
+					&history()->session(),
+					history()->peer->id,
+					_text.text);
+				_e2eeDecryptedText = { decrypted, {} };
+			}
+			return _e2eeDecryptedText;
+		}
+		return _text;
+	}();
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		_maskedText = Novagram::Privacy::MaskText(baseText);
+		return _maskedText;
+	}
+	return baseText;
 }
 
 const TextWithEntities &HistoryItem::translatedText() const {
@@ -3973,6 +4039,9 @@ TextWithEntities HistoryItem::translatedTextWithLocalEntities() const {
 	if (isService()) {
 		return {};
 	}
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		return translatedText();
+	}
 	auto result = withLocalEntities(translatedText());
 
 	if (hideLinks()) {
@@ -3988,6 +4057,28 @@ TextWithEntities HistoryItem::translatedTextWithLocalEntities() const {
 		if (from != result.entities.end()) {
 			result.entities.erase(from, result.entities.end());
 			setHasHiddenLinks(true);
+		}
+	}
+
+	if (Novagram::Tags::HasAnyTags(id)) {
+		const auto tags = Novagram::Tags::GetMessageTags(id);
+		if (!tags.isEmpty()) {
+			QString tagSuffix;
+			if (!result.text.isEmpty()) {
+				tagSuffix += '\n';
+			}
+			tagSuffix += u"🏷"_q;
+			for (const auto &tag : tags) {
+				const auto name = tag.startsWith('#') ? tag.mid(1) : tag;
+				const auto entityOffset = int(result.text.size() + tagSuffix.size() + 1);
+				const auto entityLength = int(name.size() + 1);
+				tagSuffix += u" #"_q + name;
+				result.entities.push_back(EntityInText(
+					EntityType::Hashtag,
+					entityOffset,
+					entityLength));
+			}
+			result.text.append(tagSuffix);
 		}
 	}
 
@@ -4795,11 +4886,14 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 		if (_media) {
 			return _media->toPreview(options);
 		} else if (!emptyText()) {
+			auto textToPreview = (options.translated ? translatedText() : originalText());
+			if (Novagram::E2ee::LooksEncrypted(_text.text)) {
+				textToPreview = { u"🔒 "_q + textToPreview.text, {} };
+			}
 			return {
 				// wrap_rtl "adds" a newline in case text starts with quote.
 				// So we remove those by DialogsPreviewText call.
-				.text = st::wrap_rtl(Dialogs::Ui::DialogsPreviewText(
-					options.translated ? translatedText() : _text))
+				.text = st::wrap_rtl(Dialogs::Ui::DialogsPreviewText(textToPreview))
 			};
 		}
 		return {};
@@ -4812,6 +4906,11 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 				kMinLoginCode);
 		} else if (peer->isVerifyCodes()) {
 			result.text = SpoilerLoginCode(std::move(result.text));
+		}
+	}
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		if (!result.text.text.isEmpty()) {
+			result.text = { u"••••••••••••"_q, {} };
 		}
 	}
 	const auto fromSender = [](not_null<PeerData*> sender) {
@@ -4835,9 +4934,11 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 				: forwarded->originalSender;
 			return sender
 				? fromSender(sender)
-				: forwarded->savedFromHiddenSenderInfo
-				? forwarded->savedFromHiddenSenderInfo->name
-				: forwarded->originalHiddenSenderInfo->name;
+				: (Novagram::Privacy::IsScreenshotMode()
+					? u"User #000"_q
+					: forwarded->savedFromHiddenSenderInfo
+					? forwarded->savedFromHiddenSenderInfo->name
+					: forwarded->originalHiddenSenderInfo->name);
 		}
 		return {};
 	};

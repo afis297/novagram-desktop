@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "lang/lang_keys.h"
+#include "novagram/novagram_theme.h"
 #include "storage/serialize_common.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -161,6 +162,11 @@ style::colorizer ColorizerFrom(
 		} };
 		result.lightnessMin = 64;
 		break;
+	case EmbeddedType::Novagram:
+		// The Novagram theme ships fully resolved colors, the colorizer
+		// only runs when the user picks a custom accent afterwards.
+		result.lightnessMin = 64;
+		break;
 	}
 	const auto nowLightness = color.lightness();
 	const auto limitedLightness = std::clamp(
@@ -281,6 +287,17 @@ std::vector<EmbeddedScheme> EmbeddedThemes() {
 			":/gui/night-green.tdesktop-theme",
 			qColor("3fc1b0")
 		},
+		EmbeddedScheme{
+			EmbeddedType::Novagram,
+			qColor("0B0E14"),
+			qColor("2A1F4D"),
+			qColor("1A2030"),
+			qColor("5A6478"),
+			qColor("7C5CFF"),
+			name(tr::lng_settings_theme_novagram),
+			Novagram::NightThemePath(),
+			qColor("7C5CFF")
+		},
 	};
 }
 
@@ -332,6 +349,17 @@ std::vector<QColor> DefaultAccentColors(EmbeddedType type) {
 			qColor("d27570"),
 			qColor("7b8799"),
 			qColor("cbac67"),
+		};
+	case EmbeddedType::Novagram:
+		return {
+			qColor("7C5CFF"),
+			qColor("22D3EE"),
+			qColor("F472B6"),
+			qColor("34D399"),
+			qColor("60A5FA"),
+			qColor("FB7185"),
+			qColor("8B94A7"),
+			qColor("dea922"),
 		};
 	}
 	Unexpected("Type in Window::Theme::AccentColors.");
@@ -421,6 +449,7 @@ bool AccentColors::setFromSerialized(const QByteArray &serialized) {
 		case EmbeddedType::DayBlue:
 		case EmbeddedType::Night:
 		case EmbeddedType::NightGreen:
+		case EmbeddedType::Novagram:
 			data.emplace(uncheckedType, color);
 			break;
 		default:

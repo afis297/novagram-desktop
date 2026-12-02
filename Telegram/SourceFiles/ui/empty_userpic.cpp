@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/empty_userpic.h"
 
+#include "novagram/novagram_privacy.h"
+
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/animation_value.h"
@@ -322,6 +324,14 @@ void EmptyUserpic::paint(
 			y,
 			size,
 			st::historyPeerUserpicFg);
+	} else if (Novagram::Privacy::IsScreenshotMode()) {
+		p.setFont(font);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(st::historyPeerUserpicFg);
+		p.drawText(
+			QRect(x, y, size, size),
+			u"?"_q,
+			QTextOption(style::al_center));
 	} else {
 		p.setFont(font);
 		p.setBrush(Qt::NoBrush);
@@ -401,6 +411,15 @@ void EmptyUserpic::PaintSavedMessages(
 		int size,
 		QBrush bg,
 		const style::color &fg) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			0x73617665,
+			QPoint(style::RightToLeft() ? (outerWidth - x - size) : x, y),
+			size,
+			true);
+		return;
+	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
 	PainterHighQualityEnabler hq(p);
@@ -440,6 +459,15 @@ void EmptyUserpic::PaintRepliesMessages(
 		int size,
 		QBrush bg,
 		const style::color &fg) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			0x7265706c,
+			QPoint(style::RightToLeft() ? (outerWidth - x - size) : x, y),
+			size,
+			true);
+		return;
+	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
 	PainterHighQualityEnabler hq(p);
@@ -479,6 +507,15 @@ void EmptyUserpic::PaintHiddenAuthor(
 		int size,
 		QBrush bg,
 		const style::color &fg) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			0x68696464,
+			QPoint(style::RightToLeft() ? (outerWidth - x - size) : x, y),
+			size,
+			true);
+		return;
+	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
 	PainterHighQualityEnabler hq(p);
@@ -518,6 +555,15 @@ void EmptyUserpic::PaintMyNotes(
 		int size,
 		QBrush bg,
 		const style::color &fg) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			0x6e6f7465,
+			QPoint(style::RightToLeft() ? (outerWidth - x - size) : x, y),
+			size,
+			true);
+		return;
+	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
 	PainterHighQualityEnabler hq(p);

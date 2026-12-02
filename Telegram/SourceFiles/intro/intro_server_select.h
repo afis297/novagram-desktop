@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "intro/intro_step.h"
-#include "owpengram/owpengram_servers.h"
+#include "novagram/novagram_servers.h"
 
 namespace Ui {
 class RoundButton;
@@ -43,8 +43,8 @@ public:
 
 private:
 	void rebuildList();
-	void joinServer(const Owpengram::Server &server);
-	void proceedJoin(const Owpengram::Server &server);
+	void joinServer(const Novagram::Server &server);
+	void proceedJoin(const Novagram::Server &server);
 	void updateListGeometry();
 	void updateRowsGeometry();
 	[[nodiscard]] int listWidth() const;

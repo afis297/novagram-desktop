@@ -52,6 +52,12 @@ void StartProxyCheck(
 	if (proxy.type == ProxyData::Type::Web) {
 		return;
 	}
+	if (!proxy.valid()) {
+		if (fail) {
+			fail(nullptr);
+		}
+		return;
+	}
 	const auto connType = (proxy.type == ProxyData::Type::Http)
 		? Variants::Http
 		: Variants::Tcp;
@@ -79,6 +85,12 @@ void StartProxyCheck(
 	};
 	if (proxy.type == ProxyData::Type::Mtproto) {
 		const auto secret = proxy.secretFromMtprotoPassword();
+		if (!DcOptions::ValidateSecret(secret)) {
+			if (fail) {
+				fail(nullptr);
+			}
+			return;
+		}
 		setup(v4, secret);
 		v4->connectToServer(
 			proxy.host,

@@ -283,7 +283,7 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"map1",
 		"maps",
 		"configs",
-		"owpengram_servers",
+		"novagram_servers",
 	};
 	const auto push = [&](FileKey key) {
 		if (!key) {
@@ -1221,32 +1221,32 @@ std::unique_ptr<MTP::Config> Account::readMtpConfig() {
 	return MTP::Config::FromSerialized(serialized);
 }
 
-void Account::writeOwpengramServer(
+void Account::writeNovagramServer(
 		const QString &id,
 		const QString &host,
 		int port) {
-	writeOwpengramServerFallback(id, host, port);
+	writeNovagramServerFallback(id, host, port);
 	if (!_localKey) {
 		return;
 	}
 	const auto size = Serialize::stringSize(id)
 		+ Serialize::stringSize(host)
 		+ sizeof(qint32);
-	FileWriteDescriptor file(u"owpengram_server"_q, _basePath, true);
+	FileWriteDescriptor file(u"novagram_server"_q, _basePath, true);
 	EncryptedDescriptor data(size);
 	data.stream << id << host << qint32(port);
 	file.writeEncrypted(data, _localKey);
 }
 
-QString Account::owpengramServerFallbackPath() const {
-	return _basePath + u"owpengram_server.json"_q;
+QString Account::novagramServerFallbackPath() const {
+	return _basePath + u"novagram_server.json"_q;
 }
 
-void Account::writeOwpengramServerFallback(
+void Account::writeNovagramServerFallback(
 		const QString &id,
 		const QString &host,
 		int port) {
-	const auto path = owpengramServerFallbackPath();
+	const auto path = novagramServerFallbackPath();
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	QFile file(path);
 	if (!file.open(QIODevice::WriteOnly)) {
@@ -1259,9 +1259,9 @@ void Account::writeOwpengramServerFallback(
 	file.write(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
-std::optional<OwpengramServerSelection>
-Account::readOwpengramServerFallback() const {
-	QFile file(owpengramServerFallbackPath());
+std::optional<NovagramServerSelection>
+Account::readNovagramServerFallback() const {
+	QFile file(novagramServerFallbackPath());
 	if (!file.open(QIODevice::ReadOnly)) {
 		return std::nullopt;
 	}
@@ -1276,17 +1276,17 @@ Account::readOwpengramServerFallback() const {
 	if (id.isEmpty() || host.isEmpty() || port <= 0) {
 		return std::nullopt;
 	}
-	return OwpengramServerSelection{
+	return NovagramServerSelection{
 		.id = id,
 		.host = host,
 		.port = port,
 	};
 }
 
-std::optional<OwpengramServerSelection> Account::readOwpengramServer() const {
+std::optional<NovagramServerSelection> Account::readNovagramServer() const {
 	if (_localKey) {
 		FileReadDescriptor file;
-		if (ReadEncryptedFile(file, "owpengram_server", _basePath, _localKey)) {
+		if (ReadEncryptedFile(file, "novagram_server", _basePath, _localKey)) {
 			auto id = QString();
 			auto host = QString();
 			auto port = qint32(0);
@@ -1295,7 +1295,7 @@ std::optional<OwpengramServerSelection> Account::readOwpengramServer() const {
 				&& !id.isEmpty()
 				&& !host.isEmpty()
 				&& port > 0) {
-				return OwpengramServerSelection{
+				return NovagramServerSelection{
 					.id = id,
 					.host = host,
 					.port = int(port),
@@ -1303,7 +1303,7 @@ std::optional<OwpengramServerSelection> Account::readOwpengramServer() const {
 			}
 		}
 	}
-	return readOwpengramServerFallback();
+	return readNovagramServerFallback();
 }
 
 template <typename Callback>

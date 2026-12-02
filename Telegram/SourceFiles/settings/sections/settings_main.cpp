@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_main.h"
 
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_settings_box.h"
+
 #include "settings/settings_common_session.h"
 
 #include "api/api_cloud_password.h"
@@ -40,6 +43,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_checked_action.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
+#include "novagram/novagram_theme.h"
+#include "window/themes/window_theme.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
@@ -73,6 +78,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_item_base.h"
@@ -454,6 +460,16 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	});
 
 	builder.addButton({
+		.id = u"main/novagram"_q,
+		.title = rpl::single(u"NovaGram"_q),
+		.icon = { &st::menuIconManage },
+		.onClick = [=] {
+			controller->show(Box(Novagram::NovaGramSettingsBox, controller));
+		},
+		.keywords = { u"novagram"_q, u"novagram"_q, u"settings"_q, u"mods"_q },
+	});
+
+	builder.addButton({
 		.id = u"main/language"_q,
 		.title = tr::lng_settings_language(),
 		.icon = { &st::menuIconTranslate },
@@ -495,6 +511,9 @@ void BuildInterfaceScale(SectionBuilder &builder) {
 }
 
 void BuildPremiumSection(SectionBuilder &builder) {
+	if (Novagram::OptionHidePremium.value()) {
+		return;
+	}
 	const auto session = builder.session();
 	const auto controller = builder.controller();
 	const auto showOther = builder.showOther();
@@ -560,7 +579,7 @@ void BuildPremiumSection(SectionBuilder &builder) {
 		.keywords = { u"work"_q, u"company"_q },
 	});
 
-	if (session->premiumCanBuy()) {
+	if (session->premiumCanBuy() && !Novagram::OptionHidePremium.value()) {
 		builder.addButton({
 			.id = u"main/send-gift"_q,
 			.title = tr::lng_settings_gift_premium(),
@@ -571,6 +590,9 @@ void BuildPremiumSection(SectionBuilder &builder) {
 	}
 
 	builder.addSkip();
+}
+
+void BuildNovagramSection(SectionBuilder &builder) {
 }
 
 void BuildHelpSection(SectionBuilder &builder) {
@@ -612,16 +634,16 @@ void BuildHelpSection(SectionBuilder &builder) {
 		builder.addSkip();
 	}
 
-	// Separate block: a link to the OwpenGram project on GitHub.
+	// Separate block: a link to the Novagram project on GitHub.
 	builder.addDivider();
 	builder.addSkip();
 	builder.addButton({
-		.id = u"main/owpengram-github"_q,
-		.title = rpl::single(u"OwpenGram"_q),
+		.id = u"main/novagram-github"_q,
+		.title = rpl::single(u"Novagram"_q),
 		.icon = { &st::menuIconGithub },
 		.onClick = [] {
 			UrlClickHandler::Open(
-				u"https://github.com/owpengram/owpengram-server"_q);
+				u"https://github.com/novagram/novagram-server"_q);
 		},
 		.keywords = { u"github"_q, u"source"_q, u"project"_q },
 	});
@@ -743,6 +765,7 @@ void Main::setupContent() {
 		builder.addSkip();
 		BuildInterfaceScale(builder);
 		BuildPremiumSection(builder);
+		BuildNovagramSection(builder);
 		BuildHelpSection(builder);
 
 		std::move(showFinished) | rpl::on_next([=] {
@@ -818,6 +841,7 @@ const auto kMeta = BuildHelper({
 
 	BuildInterfaceScale(builder);
 	BuildPremiumSection(builder);
+	BuildNovagramSection(builder);
 	BuildHelpSection(builder);
 });
 

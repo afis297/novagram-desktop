@@ -29,7 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "ui/unread_badge_paint.h"
 #include "ui/ui_utility.h"
-#include "owpengram/owpengram_servers.h"
+#include "novagram/novagram_servers.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
@@ -1133,13 +1133,13 @@ void AccountsList::rebuild() {
 
 	// Pair each authorized account with its server, then group by server.
 	auto withServers = std::vector<
-		std::pair<not_null<::Main::Account*>, Owpengram::Server>>();
+		std::pair<not_null<::Main::Account*>, Novagram::Server>>();
 	withServers.reserve(list.size());
 	for (const auto &account : list) {
 		if (account->sessionExists()) {
 			withServers.emplace_back(
 				account,
-				Owpengram::CurrentServerForAccount(account));
+				Novagram::CurrentServerForAccount(account));
 		}
 	}
 	// Show the grouped list only when there's more than one account.
@@ -1153,13 +1153,25 @@ void AccountsList::rebuild() {
 				}
 				return a.second.name < b.second.name;
 			});
+		auto counts = base::flat_map<QString, int>();
+		for (const auto &pair : withServers) {
+			++counts[pair.second.id];
+		}
 		auto lastServerId = QString();
 		for (const auto &pair : withServers) {
 			const auto account = pair.first;
 			const auto &server = pair.second;
 			if (server.id != lastServerId) {
 				lastServerId = server.id;
-				Ui::AddSubsectionTitle(inner, rpl::single(server.name));
+				auto title = server.name
+					+ u" · "_q
+					+ server.host
+					+ u":"_q
+					+ QString::number(server.port);
+				if (const auto count = counts[server.id]; count > 1) {
+					title += u" · %1"_q.arg(count);
+				}
+				Ui::AddSubsectionTitle(inner, rpl::single(title));
 			}
 			auto callback = [=](Qt::KeyboardModifiers modifiers) {
 				if (account == &_controller->session().account()) {

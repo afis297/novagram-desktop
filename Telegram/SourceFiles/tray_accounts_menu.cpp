@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "novagram/novagram_servers.h"
 #include "styles/style_window.h"
 #include "ui/dynamic_thumbnails.h"
 
@@ -52,18 +53,41 @@ void Fill(Platform::Tray &tray) {
 	if (accounts.size() <= 1) {
 		return;
 	}
+	auto withServers = std::vector<
+		std::pair<not_null<Main::Account*>, Novagram::Server>>();
+	withServers.reserve(accounts.size());
+	for (const auto account : accounts) {
+		withServers.emplace_back(
+			account,
+			Novagram::CurrentServerForAccount(account));
+	}
+	std::stable_sort(
+		withServers.begin(),
+		withServers.end(),
+		[](const auto &a, const auto &b) {
+			if (a.second.isTelegram != b.second.isTelegram) {
+				return a.second.isTelegram;
+			}
+			return a.second.name < b.second.name;
+		});
+	const auto multiServer = ranges::find_if(
+		withServers,
+		[&](const auto &pair) { return pair.second.id != withServers[0].second.id; }
+	) != end(withServers);
 	tray.addSeparator();
 	constexpr auto kMaxLength = 30;
-	for (const auto account : accounts) {
+	for (const auto &[account, server] : withServers) {
 		const auto user = account->session().user();
 		const auto weak = base::make_weak(account);
+		const auto prefix = multiServer ? (server.name + u" — "_q) : QString();
 		tray.addAction(
 			Info::Profile::NameValue(
 				user
 			) | rpl::map([=](const QString &name) {
-				return (name.size() > kMaxLength)
+				const auto shortName = (name.size() > kMaxLength)
 					? (name.mid(0, kMaxLength) + Ui::kQEllipsis)
 					: name;
+				return prefix + shortName;
 			}),
 			[weak] {
 				const auto strong = weak.get();

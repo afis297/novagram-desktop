@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_editing.h"
 
+#include "novagram/novagram_e2ee.h"
+
 #include "apiwrap.h"
 #include "api/api_media.h"
 #include "api/api_text_entities.h"
@@ -167,10 +169,23 @@ mtpRequestId SuggestMedia(
 	const auto session = &item->history()->session();
 	const auto api = &session->api();
 
-	const auto text = textWithEntities.text;
+	auto text = textWithEntities.text;
+	auto entities = textWithEntities.entities;
+	const auto peer = item->history()->peer;
+	if (peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()) {
+		if (Novagram::E2ee::PeerState(session, peer->id) == Novagram::E2ee::State::Ready
+			&& Novagram::E2ee::IsEnabled(session, peer->id)) {
+			const auto encrypted = Novagram::E2ee::Encrypt(session, peer->id, text);
+			if (!encrypted.isEmpty()) {
+				text = encrypted;
+				entities.clear();
+			}
+		}
+	}
+
 	const auto sentEntities = EntitiesToMTP(
 		session,
-		textWithEntities.entities,
+		entities,
 		ConvertOption::SkipLocal);
 
 	const auto updateRecentStickers = inputMedia
@@ -316,10 +331,23 @@ mtpRequestId EditMessage(
 	const auto session = &item->history()->session();
 	const auto api = &session->api();
 
-	const auto text = textWithEntities.text;
+	auto text = textWithEntities.text;
+	auto entities = textWithEntities.entities;
+	const auto peer = item->history()->peer;
+	if (peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()) {
+		if (Novagram::E2ee::PeerState(session, peer->id) == Novagram::E2ee::State::Ready
+			&& Novagram::E2ee::IsEnabled(session, peer->id)) {
+			const auto encrypted = Novagram::E2ee::Encrypt(session, peer->id, text);
+			if (!encrypted.isEmpty()) {
+				text = encrypted;
+				entities.clear();
+			}
+		}
+	}
+
 	const auto sentEntities = EntitiesToMTP(
 		session,
-		textWithEntities.entities,
+		entities,
 		ConvertOption::SkipLocal);
 	const auto media = item->media();
 

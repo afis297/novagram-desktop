@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/phone_click_handler.h"
 #include "data/data_chat_participant_status.h"
+#include "data/data_types.h"
+#include "novagram/novagram_tags_box.h"
 #include "history/history_item_helpers.h"
 #include "history/view/controls/history_view_forward_panel.h"
 #include "history/view/controls/history_view_draft_options.h"
@@ -2927,6 +2929,20 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		return;
 	}
 	const auto controller = _controller;
+	const auto forwardWithoutAuthor = [] {
+		const auto base = tr::lng_context_forward_msg(tr::now);
+		if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+			return u"Копировать без автора"_q;
+		}
+		return tr::lng_context_forward_without_author(tr::now);
+	};
+	const auto selectedWithoutAuthor = [] {
+		const auto base = tr::lng_context_forward_selected(tr::now);
+		if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+			return u"Копировать без автора"_q;
+		}
+		return tr::lng_context_forward_selected_without_author(tr::now);
+	};
 	const auto canViewMessageStats = [&](HistoryItem *item) {
 		if (!item
 			|| item->isService()
@@ -3040,6 +3056,16 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				tr::lng_stats_title(tr::now),
 				std::move(callback),
 				&st::menuIconStats);
+		}
+		if (item->history()->peer->isSelf()) {
+			const auto isRu = Lang::Id().startsWith(u"ru"_q);
+			const auto id = item->id;
+			_menu->addAction(
+				isRu ? u"Метки сообщения..."_q : u"Message tags..."_q,
+				crl::guard(controller, [=] {
+					Novagram::Tags::ShowEditMessageTagsBox(controller, id);
+				}),
+				&st::menuIconTagEdit);
 		}
 	};
 	const auto addPhotoActions = [&](not_null<PhotoData*> photo, HistoryItem *item) {
@@ -3400,6 +3426,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				_menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
 					_widget->forwardSelected();
 				}, &st::menuIconForward);
+				_menu->addAction(selectedWithoutAuthor(), [=] {
+					_widget->forwardSelectedWithoutAuthor();
+				}, &st::menuIconCopy);
 			}
 			if (selectedState.count > 0 && selectedState.canDeleteCount == selectedState.count) {
 				_menu->addAction(tr::lng_context_delete_selected(tr::now), [=] {
@@ -3430,6 +3459,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					_menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
 						forwardItem(itemId);
 					}, &st::menuIconForward);
+					_menu->addAction(forwardWithoutAuthor(), [=] {
+						forwardItemWithoutAuthor(itemId);
+					}, &st::menuIconCopy);
 				}
 				if (HistoryView::CanAddOfferToMessage(item)) {
 					_menu->addAction(tr::lng_context_add_offer(tr::now), [=] {
@@ -3714,6 +3746,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				_menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
 					_widget->forwardSelected();
 				}, &st::menuIconForward);
+				_menu->addAction(selectedWithoutAuthor(), [=] {
+					_widget->forwardSelectedWithoutAuthor();
+				}, &st::menuIconCopy);
 			}
 			if (selectedState.count > 0 && selectedState.count == selectedState.canDeleteCount) {
 				_menu->addAction(tr::lng_context_delete_selected(tr::now), [=] {
@@ -3745,6 +3780,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					_menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
 						forwardAsGroup(itemId);
 					}, &st::menuIconForward);
+					_menu->addAction(forwardWithoutAuthor(), [=] {
+						forwardAsGroupWithoutAuthor(itemId);
+					}, &st::menuIconCopy);
 				}
 				if (HistoryView::CanAddOfferToMessage(item)) {
 					_menu->addAction(tr::lng_context_add_offer(tr::now), [=] {
@@ -6192,11 +6230,31 @@ void HistoryInner::forwardItem(FullMsgId itemId) {
 	Window::ShowForwardMessagesBox(_controller, { 1, itemId });
 }
 
+void HistoryInner::forwardItemWithoutAuthor(FullMsgId itemId) {
+	Window::ShowForwardMessagesBox(
+		_controller,
+		Data::ForwardDraft{
+			.ids = { 1, itemId },
+			.options = Data::ForwardOptions::NoSenderNames,
+		});
+}
+
 void HistoryInner::forwardAsGroup(FullMsgId itemId) {
 	if (const auto item = session().data().message(itemId)) {
 		Window::ShowForwardMessagesBox(
 			_controller,
 			session().data().itemOrItsGroup(item));
+	}
+}
+
+void HistoryInner::forwardAsGroupWithoutAuthor(FullMsgId itemId) {
+	if (const auto item = session().data().message(itemId)) {
+		Window::ShowForwardMessagesBox(
+			_controller,
+			Data::ForwardDraft{
+				.ids = session().data().itemOrItsGroup(item),
+				.options = Data::ForwardOptions::NoSenderNames,
+			});
 	}
 }
 

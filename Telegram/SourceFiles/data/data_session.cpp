@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_session.h"
 
+#include "novagram/novagram_options.h"
+
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "main/main_app_config.h"
@@ -2296,6 +2298,27 @@ void Session::requestItemViewRefresh(not_null<const HistoryItem*> item) {
 	_itemViewRefreshRequest.fire_copy(item);
 }
 
+void Session::invalidatePrivacyViews() {
+	histories().unloadAll();
+	for (const auto &[peerId, messages] : _messages) {
+		for (const auto &[msgId, item] : messages) {
+			if (item) {
+				requestItemTextRefresh(item.get());
+				requestItemRepaint(item.get());
+			}
+		}
+	}
+	for (const auto &[peerId, peer] : _peers) {
+		if (peer) {
+			peer->invalidateForPrivacy();
+			session().changes().peerUpdated(
+				peer.get(),
+				Data::PeerUpdate::Flag::Name
+				| Data::PeerUpdate::Flag::Photo);
+		}
+	}
+}
+
 rpl::producer<not_null<const HistoryItem*>> Session::itemViewRefreshRequest() const {
 	return _itemViewRefreshRequest.events();
 }
@@ -3356,7 +3379,11 @@ void Session::processMessagesDeleted(
 		const auto i = list ? list->find(messageId.v) : Messages::iterator();
 		if (list && i != list->end()) {
 			const auto history = i->second->history();
-			toDestroy.push_back(i->second);
+			if (Novagram::OptionSaveDeletedMessages.value() && !isLocallyDeleted(messageId.v)) {
+				i->second->markDeleted();
+			} else {
+				toDestroy.push_back(i->second);
+			}
 			historiesToCheck.emplace(history);
 		} else if (affected) {
 			affected->unknownMessageDeleted(messageId.v);
@@ -3381,7 +3408,11 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 	for (const auto &messageId : data) {
 		if (const auto item = nonChannelMessage(messageId.v)) {
 			const auto history = item->history();
-			toDestroy.push_back(item);
+			if (Novagram::OptionSaveDeletedMessages.value() && !isLocallyDeleted(messageId.v)) {
+				item->markDeleted();
+			} else {
+				toDestroy.push_back(item);
+			}
 			historiesToCheck.emplace(history);
 		}
 	}

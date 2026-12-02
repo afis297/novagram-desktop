@@ -225,6 +225,14 @@ publication at a construction seam).
   under `tasks/<task-id>.md` only when useful. Do not copy commit hashes into
   that note or any AI task artifact; the task id is the cross-repository link.
 
+## Changelog
+
+Keep `Changelog.md` in the repository root up to date. After every change to
+code, build system, or project config, add a short entry: what changed and the
+one-line reason/mechanism. One bullet per change, no prose, no restating the
+diff; newest on top. Keep the file lean — for a recurring topic extend its
+existing bullet instead of adding a new one.
+
 ## Local Storage Serialization
 
 Both app-level (`Core::Settings`) and session-level (`Main::SessionSettings`) use sequential binary serialization via `QDataStream`. Key rules:

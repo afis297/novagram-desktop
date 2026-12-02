@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_rich_message_html_export.h"
+#include "novagram/novagram_tags_box.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/menu/menu_action.h"
@@ -584,6 +585,29 @@ bool AddForwardSelectedAction(
 			ExtractIdsList(request.selectedItems),
 			callback);
 	}, &st::menuIconForward);
+
+	const auto selectedWithoutAuthor = [] {
+		const auto base = tr::lng_context_forward_selected(tr::now);
+		if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+			return u"Копировать без автора"_q;
+		}
+		return tr::lng_context_forward_selected_without_author(tr::now);
+	};
+	menu->addAction(selectedWithoutAuthor(), [=] {
+		const auto weak = base::make_weak(list);
+		const auto callback = [=] {
+			if (const auto strong = weak.get()) {
+				strong->cancelSelection();
+			}
+		};
+		Window::ShowForwardMessagesBox(
+			request.navigation,
+			Data::ForwardDraft{
+				.ids = ExtractIdsList(request.selectedItems),
+				.options = Data::ForwardOptions::NoSenderNames,
+			},
+			callback);
+	}, &st::menuIconCopy);
 	return true;
 }
 
@@ -618,6 +642,26 @@ bool AddForwardMessageAction(
 					: MessageIdsList{ 1, itemId }));
 		}
 	}, &st::menuIconForward);
+
+	const auto forwardWithoutAuthor = [] {
+		const auto base = tr::lng_context_forward_msg(tr::now);
+		if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+			return u"Копировать без автора"_q;
+		}
+		return tr::lng_context_forward_without_author(tr::now);
+	};
+	menu->addAction(forwardWithoutAuthor(), [=] {
+		if (const auto item = owner->message(itemId)) {
+			Window::ShowForwardMessagesBox(
+				request.navigation,
+				Data::ForwardDraft{
+					.ids = (asGroup
+						? owner->itemOrItsGroup(item)
+						: MessageIdsList{ 1, itemId }),
+					.options = Data::ForwardOptions::NoSenderNames,
+				});
+		}
+	}, &st::menuIconCopy);
 	return true;
 }
 
@@ -1396,6 +1440,17 @@ void AddTopMessageActions(
 	AddFactcheckAction(menu, request, list);
 	AddPinMessageAction(menu, request, list);
 	AddViewStatisticsAction(menu, request, list);
+	if (request.item && request.item->history()->peer->isSelf()) {
+		const auto isRu = Lang::Id().startsWith(u"ru"_q);
+		const auto controller = list->controller();
+		const auto itemId = request.item->id;
+		menu->addAction(
+			isRu ? u"Метки сообщения..."_q : u"Message tags..."_q,
+			crl::guard(controller, [=] {
+				Novagram::Tags::ShowEditMessageTagsBox(controller, itemId);
+			}),
+			&st::menuIconTagEdit);
+	}
 }
 
 void AddMessageActions(

@@ -28,7 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_domain.h"
 #include "main/main_session_settings.h"
-#include "owpengram/owpengram_servers.h"
+#include "novagram/novagram_servers.h"
 
 namespace Main {
 namespace {
@@ -150,7 +150,7 @@ uint64 Account::willHaveSessionUniqueId(MTP::Config *config) const {
 	}
 	auto result = _sessionUserId.bare
 		| (config && config->isTestMode() ? 0x0100'0000'0000'0000ULL : 0ULL);
-	const auto scopeKey = Owpengram::ServerScopeKeyForAccount(
+	const auto scopeKey = Novagram::ServerScopeKeyForAccount(
 		const_cast<Account*>(this));
 	if (!scopeKey.isEmpty()) {
 		const auto hash = Fnv1aHash(scopeKey.toUtf8());
@@ -454,7 +454,7 @@ void Account::startMtp(std::unique_ptr<MTP::Config> config) {
 	Expects(!_mtp);
 
 	if (config) {
-		Owpengram::RestoreServerToConfig(this, config.get());
+		Novagram::RestoreServerToConfig(this, config.get());
 	}
 
 	auto fields = base::take(_mtpFields);
@@ -465,7 +465,7 @@ void Account::startMtp(std::unique_ptr<MTP::Config> config) {
 		MTP::Instance::Mode::Normal,
 		std::move(fields));
 
-	Owpengram::RestoreServerToAccount(this);
+	Novagram::RestoreServerToAccount(this);
 
 	const auto writingKeys = _mtp->lifetime().make_state<bool>(false);
 	_mtp->writeKeysRequests(

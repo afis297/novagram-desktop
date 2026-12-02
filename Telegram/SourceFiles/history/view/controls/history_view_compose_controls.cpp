@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
 
+#include "novagram/novagram_e2ee.h"
+
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "base/options.h"
@@ -3306,6 +3308,12 @@ void ComposeControls::updateFieldPlaceholder() {
 			} else {
 				return tr::lng_message_ph();
 			}
+		} else if (peer && peer->isUser() && !peer->isSelf() && !peer->isBot()) {
+			if (Novagram::E2ee::PeerState(&session(), peer->id) == Novagram::E2ee::State::Ready) {
+				const auto lock = Novagram::E2ee::IsEnabled(&session(), peer->id) ? u"🔒 "_q : u"🔓 "_q;
+				return rpl::single(lock + tr::lng_message_ph(tr::now));
+			}
+			return tr::lng_message_ph();
 		} else {
 			return tr::lng_message_ph();
 		}

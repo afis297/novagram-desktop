@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 #include "data/data_chat_filters.h"
 #include "data/data_folder.h"
+#include "data/data_photo.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_peer_values.h"
@@ -1849,6 +1850,25 @@ Section DetailsFiller::makeInfo() {
 			addTranslateToMenu(about.text, AboutWithAdvancedValue(_peer));
 			SetupAboutPeerIdDrag(about.text, _peer);
 		}
+
+		const auto bareId = (_peer->id.value & PeerId::kChatTypeMask);
+		int dcId = 0;
+		if (const auto photo = _peer->owner().photo(_peer->userpicPhotoId())) {
+			const auto &loc = photo->location(Data::PhotoSize::Small);
+			if (const auto storage = std::get_if<StorageFileLocation>(&loc.file().data)) {
+				dcId = storage->dcId();
+			}
+		}
+		if (!dcId) {
+			dcId = _peer->session().mainDcId();
+		}
+		const auto idText = QString::number(bareId)
+			+ (dcId > 0 ? u" (DC %1)"_q.arg(dcId) : QString());
+		const auto idLine = addInfoOneLine(
+			u"ID"_q,
+			rpl::single(TextWithEntities{ idText }),
+			QString::number(bareId));
+		idLine.text->setContextMenuHook(lnkHook);
 	}
 	raw->toggleOn(tracker.atLeastOneShownValue());
 	raw->finishAnimating();

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "settings/settings_common_session.h"
 
+#include "base/options.h"
 #include "base/timer_rpl.h"
 #include "settings/settings_builder.h"
 #include "settings/sections/settings_advanced.h"
@@ -1574,6 +1575,58 @@ void SetupStickersEmoji(
 		} });
 	}
 
+	const auto stickerSize = container->lifetime().make_state<rpl::variable<int>>(
+		base::options::lookup<int>("sticker-size").value());
+	const auto stickerLabel = stickerSize->value() | rpl::map([](int size) {
+		if (size <= 0) return QString("Default (100%)");
+		if (size <= 150) return QString("Small (%1px)").arg(size);
+		if (size <= 220) return QString("Medium (%1px)").arg(size);
+		if (size <= 320) return QString("Large (%1px)").arg(size);
+		return QString("Huge (%1px)").arg(size);
+	});
+	const auto stickerButton = AddButtonWithLabel(
+		container,
+		rpl::single(u"Sticker size"_q),
+		std::move(stickerLabel),
+		st::settingsButton,
+		{ &st::menuIconStickers });
+	stickerButton->setClickedCallback([=] {
+		const auto current = stickerSize->current();
+		const auto next = (current <= 0) ? 150
+			: (current <= 150) ? 220
+			: (current <= 220) ? 320
+			: (current <= 320) ? 420
+			: 0;
+		*stickerSize = next;
+		base::options::lookup<int>("sticker-size").set(next);
+	});
+
+	const auto gifSize = container->lifetime().make_state<rpl::variable<int>>(
+		base::options::lookup<int>("gif-size").value());
+	const auto gifLabel = gifSize->value() | rpl::map([](int size) {
+		if (size <= 0) return QString("Default (100%)");
+		if (size <= 200) return QString("Small (%1px)").arg(size);
+		if (size <= 320) return QString("Medium (%1px)").arg(size);
+		if (size <= 420) return QString("Large (%1px)").arg(size);
+		return QString("Huge (%1px)").arg(size);
+	});
+	const auto gifButton = AddButtonWithLabel(
+		container,
+		rpl::single(u"GIF size"_q),
+		std::move(gifLabel),
+		st::settingsButton,
+		{ &st::menuIconGif });
+	gifButton->setClickedCallback([=] {
+		const auto current = gifSize->current();
+		const auto next = (current <= 0) ? 200
+			: (current <= 200) ? 320
+			: (current <= 320) ? 420
+			: (current <= 420) ? 520
+			: 0;
+		*gifSize = next;
+		base::options::lookup<int>("gif-size").set(next);
+	});
+
 	Ui::AddSkip(container, st::settingsCheckboxesSkip);
 }
 
@@ -1842,34 +1895,6 @@ void SetupArchive(
 		{ &st::menuIconArchive }
 	)->addClickHandler([=] {
 		controller->show(Box(Settings::ArchiveSettingsBox, controller));
-	});
-}
-
-void SetupExport(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container,
-		Fn<void(Type)> showOther) {
-	AddButtonWithIcon(
-		container,
-		tr::lng_settings_export_data(),
-		st::settingsButton,
-		{ &st::menuIconExport }
-	)->addClickHandler([=] {
-		const auto session = &controller->session();
-		controller->window().hideSettingsAndLayer();
-		base::call_delayed(
-			st::boxDuration,
-			session,
-			[=] { Core::App().exportManager().start(session); });
-	});
-
-	AddButtonWithIcon(
-		container,
-		tr::lng_settings_experimental(),
-		st::settingsButton,
-		{ &st::menuIconExperimental }
-	)->addClickHandler([=] {
-		showOther(Experimental::Id());
 	});
 }
 

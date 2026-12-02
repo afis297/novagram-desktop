@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/tabs/adapters/info_profile_tab_media.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_instance.h"
 #include "mainwindow.h"
 #include "mainwidget.h"
 #include "media/player/media_player_instance.h"
@@ -110,11 +111,328 @@ struct DecodeOptionsResult {
 	return result;
 }
 
+struct TranslatedOption {
+	QString name;
+	QString description;
+};
+
+std::optional<TranslatedOption> TranslateOptionRu(const QString &id) {
+	static const auto map = std::unordered_map<QString, TranslatedOption>{
+		{
+			u"smooth-scroll"_q,
+			{
+				u"Плавный скролл колесиком"_q,
+				u"Включает кинетическую сглаженную прокрутку списков и чатов вместо резких ступенчатых скачков."_q,
+			},
+		},
+		{
+			u"smooth-scroll-juicy"_q,
+			{
+				u"Сочный ультра-плавный режим"_q,
+				u"Увеличивает инерцию и мягкость затухания для максимальной шелковистости скролла."_q,
+			},
+		},
+		{
+			u"smooth-scroll-fast"_q,
+			{
+				u"Увеличенный шаг скролла"_q,
+				u"Увеличивает дистанцию прокрутки за один щелчок колесика мыши на 30%."_q,
+			},
+		},
+		{
+			u"forum-hide-chats-list"_q,
+			{
+				u"Скрывать список чатов в форумах"_q,
+				u"Скрывать список диалогов при открытой теме форума."_q,
+			},
+		},
+		{
+			u"dialogs-unread-on-top"_q,
+			{
+				u"Непрочитанные чаты сверху"_q,
+				u"Закреплять чаты с новыми сообщениями без заглушения сразу под закрепленными до их прочтения."_q,
+			},
+		},
+		{
+			u"dialogs-mute-icon"_q,
+			{
+				u"Значок без звука в списке чатов"_q,
+				u"Отображать иконку заглушенных уведомлений у чатов в списке диалогов."_q,
+			},
+		},
+		{
+			u"use-new-chat-view"_q,
+			{
+				u"Новый вид чата"_q,
+				u"Использовать обновленный движок отрисовки истории сообщений."_q,
+			},
+		},
+		{
+			u"auto-scroll-inactive-chat"_q,
+			{
+				u"Автопрокрутка неактивного чата"_q,
+				u"Автоматически прокручивать вниз неактивный чат при поступлении новых сообщений."_q,
+			},
+		},
+		{
+			u"moderate-common-groups"_q,
+			{
+				u"Модерация общих групп"_q,
+				u"Разрешить модерирование общих групп прямо из карточки профиля пользователя."_q,
+			},
+		},
+		{
+			u"classic-profile-scroll"_q,
+			{
+				u"Классическая прокрутка профиля"_q,
+				u"Прокручивать всю карточку профиля целиком, как в старых версиях приложения."_q,
+			},
+		},
+		{
+			u"small-msg-bubble-radius"_q,
+			{
+				u"Малый радиус скругления пузырей"_q,
+				u"Уменьшить радиус скругления углов у блоков сообщений."_q,
+			},
+		},
+		{
+			u"unlimited-message-width"_q,
+			{
+				u"Неограниченная ширина сообщений"_q,
+				u"Растягивать текст сообщений на всю ширину окна чата."_q,
+			},
+		},
+		{
+			u"mac-cmd-reply-immediately"_q,
+			{
+				u"Быстрый ответ по Cmd+клик"_q,
+				u"Мгновенно отвечать на сообщение при клике с зажатой клавишей Cmd."_q,
+			},
+		},
+		{
+			u"hide-ai-button"_q,
+			{
+				u"Скрыть кнопку ИИ"_q,
+				u"Скрыть кнопку генерации и помощи ИИ в поле ввода текста."_q,
+			},
+		},
+		{
+			u"force-compose-search-one-column"_q,
+			{
+				u"Одноколоночный поиск при вводе"_q,
+				u"Отображать результаты поиска в одну колонку при вводе текста."_q,
+			},
+		},
+		{
+			u"view-profile-in-chats-list-context-menu"_q,
+			{
+				u"Пункт «Открыть профиль» в контекстном меню"_q,
+				u"Показывать пункт «Открыть профиль» при клике правой кнопкой мыши по чату в списке."_q,
+			},
+		},
+		{
+			u"show-peer-id-below-about"_q,
+			{
+				u"Показывать ID под описанием"_q,
+				u"Отображать числовой ID пользователя, канала или группы под строкой «О себе»."_q,
+			},
+		},
+		{
+			u"show-channel-joined-below-about"_q,
+			{
+				u"Показывать дату подписки на канал"_q,
+				u"Отображать дату вашей подписки на канал под его описанием."_q,
+			},
+		},
+		{
+			u"profile-media-tabs"_q,
+			{
+				u"Вкладки медиа в профиле"_q,
+				u"Использовать обновленный дизайн с вкладками для разделов медиа в профиле."_q,
+			},
+		},
+		{
+			u"profile-media-tabs-expanded"_q,
+			{
+				u"Вкладки медиа развернуты по умолчанию"_q,
+				u"Держать вкладки медиафайлов в профиле открытыми по умолчанию."_q,
+			},
+		},
+		{
+			u"tabbed-panel-show-on-click"_q,
+			{
+				u"Открывать панель стикеров по клику"_q,
+				u"Открывать панель стикеров и эмодзи только по клику, а не при наведении курсора."_q,
+			},
+		},
+		{
+			u"unlimited-recent-stickers"_q,
+			{
+				u"Неограниченное число недавних стикеров"_q,
+				u"Не ограничивать количество недавно использованных стикеров."_q,
+			},
+		},
+		{
+			u"disable-autoplay-next"_q,
+			{
+				u"Отключить автовоспроизведение следующего медиа"_q,
+				u"Не воспроизводить автоматически следующий аудио- или видеофайл."_q,
+			},
+		},
+		{
+			u"external-media-viewer"_q,
+			{
+				u"Внешний просмотрщик медиа"_q,
+				u"Открывать фото и видео во внешнем системном приложении вместо встроенного просмотрщика."_q,
+			},
+		},
+		{
+			u"ffmpeg-multithread"_q,
+			{
+				u"Многопоточное декодирование FFmpeg"_q,
+				u"Использовать несколько потоков процессора для декодирования видео."_q,
+			},
+		},
+		{
+			u"hide-reply-button"_q,
+			{
+				u"Скрыть кнопку ответа"_q,
+				u"Скрыть кнопку «Ответить» в системных всплывающих уведомлениях."_q,
+			},
+		},
+		{
+			u"custom-notification"_q,
+			{
+				u"Встроенные уведомления"_q,
+				u"Использовать собственные всплывающие уведомления Telegram вместо системных уведомлений ОС."_q,
+			},
+		},
+		{
+			u"gnotification"_q,
+			{
+				u"Использовать GNotification"_q,
+				u"Интеграция со службой системных уведомлений GNOME/GLib в Linux."_q,
+			},
+		},
+		{
+			u"mac-modern-notifications"_q,
+			{
+				u"Современные уведомления macOS"_q,
+				u"Использовать нативный фреймворк UserNotifications в macOS."_q,
+			},
+		},
+		{
+			u"fractional-scaling-enabled"_q,
+			{
+				u"Дробное масштабирование"_q,
+				u"Поддержка дробных коэффициентов масштабирования интерфейса (125%, 150% и др.) без размытия."_q,
+			},
+		},
+		{
+			u"high-dpi-downscale"_q,
+			{
+				u"Повышение четкости High-DPI"_q,
+				u"Рендеринг в более высоком разрешении с последующим уменьшением для идеальной резкости."_q,
+			},
+		},
+		{
+			u"use-qt-rhi"_q,
+			{
+				u"Использовать Qt RHI"_q,
+				u"Использовать аппаратный интерфейс рендеринга Qt RHI."_q,
+			},
+		},
+		{
+			u"enable-vulkan-rhi"_q,
+			{
+				u"Включить Vulkan RHI"_q,
+				u"Использовать графический API Vulkan для аппаратного рендеринга."_q,
+			},
+		},
+		{
+			u"freetype"_q,
+			{
+				u"Движок шрифтов FreeType"_q,
+				u"Использовать библиотеку FreeType для растеризации и сглаживания шрифтов."_q,
+			},
+		},
+		{
+			u"qscroller"_q,
+			{
+				u"Кинетическая прокрутка"_q,
+				u"Включить плавную кинетическую прокрутку жестами."_q,
+			},
+		},
+		{
+			u"disable-touchbar"_q,
+			{
+				u"Отключить Touch Bar"_q,
+				u"Не выводить элементы управления на панель Touch Bar в MacBook."_q,
+			},
+		},
+		{
+			u"new-windows-size-as-first"_q,
+			{
+				u"Размер новых окон как у основного"_q,
+				u"Открывать новые отдельные окна с тем же размером, что и у главного окна."_q,
+			},
+		},
+		{
+			u"prefer-ipv6"_q,
+			{
+				u"Предпочитать IPv6"_q,
+				u"Отдавать приоритет подключению по протоколу IPv6 к серверам Telegram."_q,
+			},
+		},
+		{
+			u"skip-url-scheme-register"_q,
+			{
+				u"Не регистрировать схему URL"_q,
+				u"Не регистрировать обработчик ссылок tg:// в операционной системе."_q,
+			},
+		},
+		{
+			u"deadlock-detector"_q,
+			{
+				u"Детектор взаимных блокировок"_q,
+				u"Отслеживать синхронизацию потоков и обнаруживать взаимные блокировки."_q,
+			},
+		},
+		{
+			u"webview-debug-enabled"_q,
+			{
+				u"Инспектор WebView"_q,
+				u"Включить инструменты разработчика и отладку для встроенных веб-приложений и ботов."_q,
+			},
+		},
+		{
+			u"webview-legacy-edge"_q,
+			{
+				u"Использовать устаревший Edge WebView"_q,
+				u"Использовать движок EdgeHTML вместо современного WebView2 (Windows)."_q,
+			},
+		},
+		{
+			u"fast-buttons-mode"_q,
+			{
+				u"Режим быстрых кнопок"_q,
+				u"Режим быстрого доступа к действиям над сообщениями."_q,
+			},
+		},
+	};
+	const auto it = map.find(id);
+	if (it != map.end()) {
+		return it->second;
+	}
+	return std::nullopt;
+}
+
 void SetupCopyDeepLink(
 		not_null<Window::Controller*> window,
 		not_null<Button*> button,
 		const QString &id) {
 	const auto link = u"tg://settings/experimental/"_q + id;
+	const auto isRussian = Lang::GetInstance().id().startsWith(u"ru"_q);
 	const auto menu
 		= button->lifetime().make_state<base::unique_qptr<Ui::PopupMenu>>();
 	button->events(
@@ -124,10 +442,10 @@ void SetupCopyDeepLink(
 		*menu = base::make_unique_q<Ui::PopupMenu>(
 			button,
 			st::popupMenuWithIcons);
-		(*menu)->addAction(u"Copy deep link"_q, [=] {
+		(*menu)->addAction(isRussian ? u"Скопировать ссылку"_q : u"Copy deep link"_q, [=] {
 			TextUtilities::SetClipboardText({ link });
 			window->showToast({
-				.text = { u"Deep link copied to clipboard."_q },
+				.text = { isRussian ? u"Ссылка скопирована в буфер обмена."_q : u"Deep link copied to clipboard."_q },
 				.iconLottie = u"toast/voip_invite"_q,
 				.iconLottieSize = st::toastLottieIconSize,
 			});
@@ -196,8 +514,15 @@ QString AddOption(
 		rpl::producer<> reloadOptionsRequests,
 		rpl::producer<QString> query,
 		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
-	const auto name = option.name().isEmpty() ? option.id() : option.name();
-	const auto &description = option.description();
+	const auto isRussian = Lang::GetInstance().id().startsWith(u"ru"_q);
+	auto name = option.name().isEmpty() ? option.id() : option.name();
+	auto description = option.description();
+	if (isRussian) {
+		if (const auto translated = TranslateOptionRu(option.id())) {
+			name = translated->name;
+			description = translated->description;
+		}
+	}
 
 	const auto wrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -278,12 +603,17 @@ QString AddFavoriteLinkButton(
 		not_null<Ui::VerticalLayout*> container,
 		rpl::producer<QString> query,
 		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
+	const auto isRussian = Lang::GetInstance().id().startsWith(u"ru"_q);
 	const auto option = &base::options::lookup<QString>(
 		Window::kOptionFolderFavoriteLink);
-	const auto name = option->name().isEmpty()
+	auto name = option->name().isEmpty()
 		? option->id()
 		: option->name();
-	const auto &description = option->description();
+	auto description = option->description();
+	if (isRussian) {
+		name = u"Ссылка на избранную папку"_q;
+		description = u"Быстрая ссылка на папку на боковой панели."_q;
+	}
 
 	const auto wrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -381,9 +711,10 @@ void SetupExperimental(
 		QString title;
 		std::vector<const char*> options;
 	};
+	const auto isRussian = Lang::GetInstance().id().startsWith(u"ru"_q);
 	const auto categories = std::vector<Category>{
 		{
-			u"Chats"_q,
+			isRussian ? u"Чаты"_q : u"Chats"_q,
 			{
 				Dialogs::kOptionForumHideChatsList,
 				Dialogs::kOptionDialogsUnreadOnTop,
@@ -395,7 +726,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Messages"_q,
+			isRussian ? u"Сообщения"_q : u"Messages"_q,
 			{
 				Ui::kOptionUseSmallMsgBubbleRadius,
 				HistoryView::kOptionUnlimitedMessageWidth,
@@ -405,7 +736,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Profile"_q,
+			isRussian ? u"Профиль"_q : u"Profile"_q,
 			{
 				Window::kOptionViewProfileInChatsListContextMenu,
 				Info::Profile::kOptionShowPeerIdBelowAbout,
@@ -415,14 +746,14 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Stickers and emoji"_q,
+			isRussian ? u"Стикеры и эмодзи"_q : u"Stickers and emoji"_q,
 			{
 				ChatHelpers::kOptionTabbedPanelShowOnClick,
 				ChatHelpers::kOptionUnlimitedRecentStickers,
 			}
 		},
 		{
-			u"Media"_q,
+			isRussian ? u"Медиа"_q : u"Media"_q,
 			{
 				Media::Player::kOptionDisableAutoplayNext,
 				Window::kOptionExternalMediaViewer,
@@ -430,7 +761,7 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Notifications"_q,
+			isRussian ? u"Уведомления"_q : u"Notifications"_q,
 			{
 				Window::Notifications::kOptionHideReplyButton,
 				Window::Notifications::kOptionCustomNotification,
@@ -439,20 +770,23 @@ void SetupExperimental(
 			}
 		},
 		{
-			u"Interface"_q,
+			isRussian ? u"Интерфейс"_q : u"Interface"_q,
 			{
 				Core::kOptionFractionalScalingEnabled,
 				Core::kOptionHighDpiDownscale,
 				Ui::GL::kOptionUseQtRhi,
 				Ui::GL::kOptionEnableVulkanRhi,
 				Core::kOptionFreeType,
+				Ui::kOptionSmoothScroll,
+				Ui::kOptionSmoothScrollJuicy,
+				Ui::kOptionSmoothScrollFast,
 				Ui::kOptionQScroller,
 				Window::kOptionDisableTouchbar,
 				Window::kOptionNewWindowsSizeAsFirst,
 			}
 		},
 		{
-			u"System"_q,
+			isRussian ? u"Система"_q : u"System"_q,
 			{
 				MTP::details::kOptionPreferIPv6,
 				Core::kOptionSkipUrlSchemeRegister,
@@ -518,7 +852,7 @@ void SetupExperimental(
 		});
 	}
 
-	addCategory(u"Other"_q, [&](
+	addCategory(isRussian ? u"Другое"_q : u"Other"_q, [&](
 			not_null<Ui::VerticalLayout*> inner,
 			std::vector<QString> &searchable) {
 		if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
@@ -549,13 +883,14 @@ rpl::producer<QString> Experimental::title() {
 
 void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 	const auto window = &controller()->window();
+	const auto isRussian = Lang::GetInstance().id().startsWith(u"ru"_q);
 	addAction(
-		u"Export"_q,
+		isRussian ? u"Экспорт"_q : u"Export"_q,
 		[=] {
 			TextUtilities::SetClipboardText(
 				{ EncodeOptionsToText(base::options::serialize()) });
 			window->showToast({
-				.text = { u"Experimental settings code copied to clipboard."_q },
+				.text = { isRussian ? u"Код настроек скопирован в буфер обмена."_q : u"Experimental settings code copied to clipboard."_q },
 				.iconLottie = u"toast/copy"_q,
 				.iconLottieSize = st::toastLottieIconSize,
 			});
@@ -565,23 +900,26 @@ void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 		return;
 	}
 	addAction(
-		u"Import"_q,
+		isRussian ? u"Импорт"_q : u"Import"_q,
 		[=] {
 			const auto decoded = DecodeOptionsFromText(
 				QGuiApplication::clipboard()->text());
 			if (!decoded.ok) {
-				window->showToast(u"Clipboard does not contain "
-					"a valid experimental settings code."_q);
+				window->showToast(isRussian
+					? u"Буфер обмена не содержит корректного кода настроек."_q
+					: u"Clipboard does not contain a valid experimental settings code."_q);
 				return;
 			}
 			if (!base::options::deserialize(decoded.json)) {
-				window->showToast(u"Experimental settings code is valid"
-					", but data format is not supported."_q);
+				window->showToast(isRussian
+					? u"Код настроек корректен, но формат данных не поддерживается."_q
+					: u"Experimental settings code is valid, but data format is not supported."_q);
 				return;
 			}
 			_reloadOptionsRequests.fire({});
-			window->showToast(u"Experimental settings imported "
-				"from code in clipboard."_q);
+			window->showToast(isRussian
+				? u"Экспериментальные настройки успешно импортированы."_q
+				: u"Experimental settings imported from code in clipboard."_q);
 		},
 		&st::menuIconImportTheme);
 }

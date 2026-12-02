@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/top_peers_strip.h"
 
+#include "novagram/novagram_privacy.h"
+
 #include "base/event_filter.h"
 #include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
@@ -770,13 +772,20 @@ void TopPeersStrip::paintStrip(QRect clip) {
 			paintUserpic(p, x, y, i, selected);
 
 			p.setPen(st::dialogsNameFg);
-			entry.name.drawElided(
-				p,
-				x + st.nameLeft,
-				y + st.nameTop,
-				layout.single - 2 * st.nameLeft,
-				1,
-				style::al_top);
+			if (Novagram::Privacy::IsScreenshotMode()) {
+				p.drawText(
+					QRect(x + st.nameLeft, y + st.nameTop, layout.single - 2 * st.nameLeft, st::semiboldFont->height),
+					Novagram::Privacy::MaskedName(entry.id, true, false),
+					QTextOption(style::al_top));
+			} else {
+				entry.name.drawElided(
+					p,
+					x + st.nameLeft,
+					y + st.nameTop,
+					layout.single - 2 * st.nameLeft,
+					1,
+					style::al_top);
+			}
 			x += fsingle;
 		}
 	}
@@ -794,6 +803,16 @@ void TopPeersStrip::paintUserpic(
 	const auto &st = st::topPeers;
 	const auto size = st.photo;
 	const auto rect = QRect(x + st.photoLeft, y + st.photoTop, size, size);
+
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		Novagram::Privacy::PaintMaskedUserpic(
+			p,
+			entry.id,
+			rect.topLeft(),
+			size,
+			true);
+		return;
+	}
 
 	const auto online = entry.onlineShown.value(entry.online ? 1. : 0.);
 	const auto useFrame = !entry.userpicFrame.isNull()

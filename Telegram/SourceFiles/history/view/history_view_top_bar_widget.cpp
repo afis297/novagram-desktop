@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_top_bar_widget.h"
 
+#include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_privacy.h"
+
 #include "history/history.h"
 #include "history/view/history_view_send_action.h"
 #include "boxes/add_contact_box.h"
@@ -94,7 +97,14 @@ QString TopBarNameText(
 			return tr::lng_hidden_author_messages(tr::now);
 		}
 	}
-	return peer->topBarNameText();
+	const auto name = peer->topBarNameText();
+	if (peer->isUser() && !peer->isSelf() && !peer->isBot()) {
+		if (Novagram::E2ee::PeerState(&peer->session(), peer->id) == Novagram::E2ee::State::Ready) {
+			const auto lock = Novagram::E2ee::IsEnabled(&peer->session(), peer->id) ? u"🔒 "_q : u"🔓 "_q;
+			return lock + name;
+		}
+	}
+	return name;
 }
 
 } // namespace
@@ -645,40 +655,42 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				TopBarNameText(namePeer, _activeChat),
 				Ui::NameTextOptions());
 		}
-		if (const auto info = namePeer->botVerifyDetails()) {
-			if (!_titleBadge.ready(info)) {
-				_titleBadge.set(
-					info,
-					namePeer->owner().customEmojiManager().factory(
-						Data::CustomEmojiSizeTag::Isolated),
-					[=] { update(); });
+		if (!Novagram::Privacy::IsScreenshotMode()) {
+			if (const auto info = namePeer->botVerifyDetails()) {
+				if (!_titleBadge.ready(info)) {
+					_titleBadge.set(
+						info,
+						namePeer->owner().customEmojiManager().factory(
+							Data::CustomEmojiSizeTag::Isolated),
+						[=] { update(); });
+				}
+				const auto position = QPoint{ nameleft, nametop };
+				const auto skip = _titleBadge.drawVerified(p, position, st::dialogsVerifiedColors);
+				nameleft += skip + st::dialogsChatTypeSkip;
+				namewidth -= skip + st::dialogsChatTypeSkip;
 			}
-			const auto position = QPoint{ nameleft, nametop };
-			const auto skip = _titleBadge.drawVerified(p, position, st::dialogsVerifiedColors);
-			nameleft += skip + st::dialogsChatTypeSkip;
-			namewidth -= skip + st::dialogsChatTypeSkip;
+			const auto badgeWidth = _titleBadge.drawGetWidth(p, {
+				.peer = namePeer,
+				.rectForName = QRect(
+					nameleft,
+					nametop,
+					namewidth,
+					st::msgNameStyle.font->height),
+				.nameWidth = _title.maxWidth(),
+				.outerWidth = width(),
+				.verified = &st::dialogsVerifiedIcon,
+				.premium = &st::dialogsPremiumIcon.icon,
+				.scam = &st::attentionButtonFg,
+				.direct = &st::windowSubTextFg,
+				.premiumFg = &st::dialogsVerifiedIconBg,
+				.customEmojiRepaint = [=] { update(); },
+				.now = now,
+				.bothVerifyAndStatus = true,
+				.paused = _controller->isGifPausedAtLeastFor(
+					Window::GifPauseReason::Any),
+			});
+			namewidth -= badgeWidth;
 		}
-		const auto badgeWidth = _titleBadge.drawGetWidth(p, {
-			.peer = namePeer,
-			.rectForName = QRect(
-				nameleft,
-				nametop,
-				namewidth,
-				st::msgNameStyle.font->height),
-			.nameWidth = _title.maxWidth(),
-			.outerWidth = width(),
-			.verified = &st::dialogsVerifiedIcon,
-			.premium = &st::dialogsPremiumIcon.icon,
-			.scam = &st::attentionButtonFg,
-			.direct = &st::windowSubTextFg,
-			.premiumFg = &st::dialogsVerifiedIconBg,
-			.customEmojiRepaint = [=] { update(); },
-			.now = now,
-			.bothVerifyAndStatus = true,
-			.paused = _controller->isGifPausedAtLeastFor(
-				Window::GifPauseReason::Any),
-		});
-		namewidth -= badgeWidth;
 
 		p.setPen(st::dialogsNameFg);
 		_title.draw(p, {
@@ -778,6 +790,9 @@ void TopBarWidget::paintStatus(
 		int top,
 		int availableWidth,
 		int outerWidth) {
+	if (Novagram::Privacy::IsScreenshotMode()) {
+		return;
+	}
 	using Section = Dialogs::EntryState::Section;
 	const auto section = _activeChat.section;
 	if (section == Section::Replies || section == Section::SavedSublist) {

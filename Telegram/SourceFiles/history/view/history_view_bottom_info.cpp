@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bottom_info.h"
 
+#include "novagram/novagram_options.h"
+
+#include <QtSvg/QSvgRenderer>
+
 #include "ui/chat/message_bubble.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/reaction_fly_animation.h"
@@ -38,6 +42,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 namespace {
+
+constexpr auto kBottomInfoIconSize = 13;
+constexpr auto kBottomInfoIconSpace = 16;
+
+[[nodiscard]] QByteArray ThemedTrashIconSvg(const QColor &c) {
+	const auto color = u"rgb(%1,%2,%3)"_q
+		.arg(c.red())
+		.arg(c.green())
+		.arg(c.blue())
+		.toUtf8();
+	return QByteArray(R"(<svg width="13" height="13" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4 1.5H10M1.5 3H12.5M11.2 3L10.5 12.2C10.45 12.7 10 13 9.5 13H4.5C4 13 3.55 12.7 3.5 12.2L2.8 3M5.5 5.5V10.5M8.5 5.5V10.5" stroke=")"
+		+ color
+		+ R"(" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>)");
+}
+
+[[nodiscard]] QByteArray ThemedPencilIconSvg(const QColor &c) {
+	const auto color = u"rgb(%1,%2,%3)"_q
+		.arg(c.red())
+		.arg(c.green())
+		.arg(c.blue())
+		.toUtf8();
+	return QByteArray(R"(<svg width="13" height="13" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M10.2 1.8C10.7 1.3 11.5 1.3 12 1.8C12.5 2.3 12.5 3.1 12 3.6L4.5 11.1L1.8 11.8L2.5 9.1L10.2 1.8Z" stroke=")"
+		+ color
+		+ R"(" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M8.8 3.2L10.8 5.2" stroke=")"
+		+ color
+		+ R"(" stroke-width="1.35" stroke-linecap="round"/>
+</svg>)");
+}
 
 [[nodiscard]] QString SchedulePeriodText(TimeId period) {
 	struct Entry {
@@ -71,7 +107,7 @@ namespace {
 
 [[nodiscard]] QString FormatEditedDate(QDateTime sent, QDateTime edited) {
 	const auto today = QDateTime::currentDateTime().date();
-	const auto time = QLocale().toString(edited.time(), QLocale::ShortFormat);
+	const auto time = edited.time().toString(u"hh:mm:ss"_q);
 	if (sent.date() == today && edited.date() == today) {
 		return tr::lng_edited_at(tr::now, lt_time, time);
 	}
@@ -152,6 +188,7 @@ int BottomInfo::firstLineWidth() const {
 
 bool BottomInfo::isWide() const {
 	return (_data.flags & Data::Flag::Edited)
+		|| (_data.flags & Data::Flag::Deleted)
 		|| _data.scheduleRepeatPeriod
 		|| !_data.author.isEmpty()
 		|| !_views.isEmpty()
@@ -301,6 +338,20 @@ void BottomInfo::paint(
 		position.y(),
 		authorEditedWidth,
 		outerWidth);
+
+	const auto &fg = inverted ? st->msgDateImgFg() : stm->msgDateFg;
+	const auto iconY = firstLineBottom - st::msgDateFont->height + (st::msgDateFont->height - kBottomInfoIconSize) / 2;
+
+	if (_data.flags & Data::Flag::Edited) {
+		right -= kBottomInfoIconSpace;
+		auto svg = QSvgRenderer(ThemedPencilIconSvg(fg->c));
+		svg.render(&p, QRect(right + 1, iconY, kBottomInfoIconSize, kBottomInfoIconSize));
+	}
+	if (_data.flags & Data::Flag::Deleted) {
+		right -= kBottomInfoIconSpace;
+		auto svg = QSvgRenderer(ThemedTrashIconSvg(fg->c));
+		svg.render(&p, QRect(right + 1, iconY, kBottomInfoIconSize, kBottomInfoIconSize));
+	}
 
 	if (_data.flags & Data::Flag::Silent) {
 		const auto &icon = inverted
@@ -491,8 +542,6 @@ void BottomInfo::layoutDateText() {
 		? QString()
 		: updated
 		? (tr::lng_ephemeral_updated(tr::now) + ' ')
-		: (_data.flags & Data::Flag::Edited)
-		? (tr::lng_edited(tr::now) + ' ')
 		: (_data.flags & Data::Flag::EstimateDate)
 		? (tr::lng_approximate(tr::now) + ' ')
 		: _data.scheduleRepeatPeriod
@@ -504,7 +553,7 @@ void BottomInfo::layoutDateText() {
 		? FormatEditedDate(_data.date, _data.editedDate)
 		: edited + ((_data.flags & Data::Flag::ForwardedDate)
 		? Ui::FormatDateTimeSavedFrom(_data.date)
-		: QLocale().toString(_data.date.time(), QLocale::ShortFormat));
+		: _data.date.time().toString(u"hh:mm:ss"_q));
 	const auto afterAuthor = prefix + date;
 	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
 	const auto authorWidth = st::msgDateFont->width(author);
@@ -555,9 +604,13 @@ void BottomInfo::layoutViewsText() {
 		_views.clear();
 		return;
 	}
+	auto text = Lang::FormatCountToShort(std::max(*_data.views, 1)).string;
+	if (Novagram::OptionShowForwardsCount.value() && _data.forwardsCount && *_data.forwardsCount > 0) {
+		text += u" ("_q + Lang::FormatCountToShort(*_data.forwardsCount).string + u")"_q;
+	}
 	_views.setText(
 		st::msgDateTextStyle,
-		Lang::FormatCountToShort(std::max(*_data.views, 1)).string,
+		text,
 		Ui::NameTextOptions());
 }
 
@@ -612,6 +665,12 @@ QSize BottomInfo::countOptimalSize() {
 	if (_data.flags & Data::Flag::Ephemeral) {
 		width += st::historyEphemeralStateWidth;
 	}
+	if (_data.flags & Data::Flag::Edited) {
+		width += kBottomInfoIconSpace;
+	}
+	if (_data.flags & Data::Flag::Deleted) {
+		width += kBottomInfoIconSpace;
+	}
 	_effectMaxWidth = countEffectMaxWidth();
 	width += _effectMaxWidth;
 	const auto dateHeight = (_data.flags & Data::Flag::Sponsored)
@@ -664,6 +723,9 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 	auto result = BottomInfo::Data();
 	result.date = message->dateTime();
 	result.effectId = item->effectId();
+	if (item->isDeleted()) {
+		result.flags |= Flag::Deleted;
+	}
 	if (message->hasOutLayout()) {
 		result.flags |= Flag::OutLayout;
 	}

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/attach/attach_bot_webview.h"
 
+#include "base/options.h"
 #include "ui/chat/attach/attach_bot_downloads.h"
 #include "ui/chat/attach/attach_bot_webview_linux_shell.h"
 #include "ui/effects/radial_animation.h"
@@ -1580,6 +1581,14 @@ void Panel::hideWebviewProgress() {
 }
 
 bool Panel::showWebview(Args &&args, const Webview::ThemeParams &params) {
+	static const auto &OptionBlockBotWebApps = base::options::lookup<bool>("block-bot-webapps");
+	if (OptionBlockBotWebApps.value()) {
+		LOG(("Security: Blocked bot webview execution due to user security setting"));
+		showWebviewError(
+			{ u"Запуск Web-виджетов и Mini Apps ботов заблокирован в настройках безопасности NovaGram."_q },
+			{});
+		return false;
+	}
 	_bottomText = std::move(args.bottom);
 	_externalUrl = args.url;
 	_sameOrigin = args.sameOrigin;

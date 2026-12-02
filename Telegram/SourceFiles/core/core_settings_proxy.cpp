@@ -45,6 +45,14 @@ namespace {
 		>> port
 		>> proxy.user
 		>> proxy.password;
+	if (!stream.atEnd()) {
+		qint32 pinned = 0, lastPing = 0, lastCheck = 0, source = 0;
+		stream >> pinned >> lastPing >> lastCheck >> source;
+		proxy.pinned = (pinned != 0);
+		proxy.lastPingMs = lastPing;
+		proxy.lastCheck = lastCheck;
+		proxy.source = source;
+	}
 	proxy.port = port;
 	proxy.type = [&] {
 		switch(proxyType) {
@@ -65,7 +73,8 @@ namespace {
 		+ Serialize::stringSize(proxy.host)
 		+ 1 * sizeof(qint32)
 		+ Serialize::stringSize(proxy.user)
-		+ Serialize::stringSize(proxy.password);
+		+ Serialize::stringSize(proxy.password)
+		+ 4 * sizeof(qint32);
 
 	result.reserve(size);
 	{
@@ -87,7 +96,11 @@ namespace {
 			<< proxy.host
 			<< qint32(proxy.port)
 			<< proxy.user
-			<< proxy.password;
+			<< proxy.password
+			<< qint32(proxy.pinned ? 1 : 0)
+			<< qint32(proxy.lastPingMs)
+			<< qint32(proxy.lastCheck)
+			<< qint32(proxy.source);
 	}
 	return result;
 }

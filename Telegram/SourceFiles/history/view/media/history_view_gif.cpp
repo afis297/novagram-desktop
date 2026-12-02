@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_gif.h"
 
+#include "novagram/novagram_privacy.h"
+
 #include "apiwrap.h"
 #include "api/api_transcribes.h"
 #include "lang/lang_keys.h"
@@ -65,12 +67,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
+#include "base/options.h"
 
 #include <QSvgRenderer>
 #include <QtWidgets/QApplication>
 
 namespace HistoryView {
 namespace {
+
+base::options::option<int> OptionGifSize({
+	.id = "gif-size",
+	.name = "GIF size",
+});
 
 constexpr auto kMaxGifForwardedBarLines = 4;
 constexpr auto kUseNonBlurredThreshold = 240;
@@ -189,7 +197,8 @@ Gif::Gif(
 	: FullStoryId())
 , _spoiler((spoiler
 	|| IsHiddenRoundMessage(_parent)
-	|| realParent->isMediaSensitive())
+	|| realParent->isMediaSensitive()
+	|| Novagram::Privacy::IsScreenshotMode())
 	? std::make_unique<MediaSpoiler>()
 	: nullptr)
 , _downloadSize(Ui::FormatSizeText(_data->size))
@@ -360,6 +369,8 @@ QSize Gif::countThumbSize(int &inOutWidthMax) const {
 			return st::maxMediaSize;
 		} else if (_data->isVideoMessage()) {
 			return st::maxVideoMessageSize;
+		} else if (OptionGifSize.value() > 0) {
+			return style::ConvertScale(std::clamp(OptionGifSize.value(), 80, 540));
 		}
 		return st::maxGifSize;
 	}();
@@ -385,16 +396,18 @@ QSize Gif::countOptimalSize() {
 		return forced;
 	}
 	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
+	const auto gifCustom = (OptionGifSize.value() > 0 && !_data->isVideoFile() && !_data->isVideoMessage());
+	const auto customGifSize = gifCustom ? style::ConvertScale(std::clamp(OptionGifSize.value(), 80, 540)) : 0;
 	const auto maxMediaWidth = hostedInstantView
 		? std::max(st::msgMaxWidth, st::maxMediaSize)
-		: st::maxMediaSize;
+		: (gifCustom ? customGifSize : st::maxMediaSize);
 	const auto minWidth = std::clamp(
 		_parent->minWidthForMedia(),
 		(_parent->hasBubble()
 			? st::historyPhotoBubbleMinWidth
 			: st::minPhotoSize),
 		maxMediaWidth);
-	auto thumbMaxWidth = st::msgMaxWidth;
+	auto thumbMaxWidth = gifCustom ? customGifSize : st::msgMaxWidth;
 	const auto scaled = countThumbSize(thumbMaxWidth);
 	auto maxWidth = std::min(
 		std::max(scaled.width(), minWidth),

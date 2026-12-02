@@ -786,7 +786,7 @@ public:
 	void hideRecentEmoji(RecentEmojiId id);
 	void resetRecentEmoji();
 
-	// Owpengram: per-server view over recent emoji, see _recentEmojiDocumentsByScope above.
+	// Novagram: per-server view over recent emoji, see _recentEmojiDocumentsByScope above.
 	// An empty scope (official Telegram, or an unrecognized/local account) behaves exactly
 	// like recentEmoji()/incrementRecentEmoji() always have.
 	[[nodiscard]] std::vector<RecentEmoji> recentEmojiForScope(
@@ -1091,7 +1091,7 @@ private:
 
 	SettingsProxy _proxy;
 
-	rpl::variable<bool> _adaptiveForWide = true;
+	rpl::variable<bool> _adaptiveForWide = false;
 	bool _moderateModeEnabled = false;
 	rpl::variable<float64> _songVolume = kDefaultVolume;
 	rpl::variable<float64> _videoVolume = kDefaultVolume;
@@ -1155,9 +1155,9 @@ private:
 	mutable std::vector<RecentEmoji> _recentEmoji;
 	base::flat_set<QString> _recentEmojiSkip;
 	mutable bool _recentEmojiResolved = false;
-	// Owpengram: custom-emoji documents keyed by backend (Owpengram::ServerScopeKeyForAccount),
+	// Novagram: custom-emoji documents keyed by backend (Novagram::ServerScopeKeyForAccount),
 	// so a document id cached from one server never surfaces on another. Persisted to its own
-	// file (tdata/owpengram_recent_emoji.json), loaded lazily per scope on first use — kept
+	// file (tdata/novagram_recent_emoji.json), loaded lazily per scope on first use — kept
 	// entirely separate from serialize()/addFromSerialized() above, which we don't touch.
 	mutable base::flat_map<QString, std::vector<RecentEmoji>> _recentEmojiDocumentsByScope;
 	mutable base::flat_set<QString> _recentEmojiDocumentsByScopeLoaded;

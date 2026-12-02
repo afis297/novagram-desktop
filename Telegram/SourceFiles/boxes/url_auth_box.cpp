@@ -216,13 +216,20 @@ void ActivateButton(
 		std::shared_ptr<Ui::Show> show,
 		not_null<const HistoryItem*> message,
 		Api::BotButtonLookup lookup) {
+	if (!show) {
+		return;
+	}
 	const auto itemId = message->fullId();
 	const auto button = lookup();
 	if (!button || button->requestId || !message->isRegular()) {
 		return;
 	}
-	const auto session = &message->history()->session();
-	const auto inputPeer = message->history()->peer->input();
+	const auto history = message->history();
+	if (!history || !history->peer) {
+		return;
+	}
+	const auto session = &history->session();
+	const auto inputPeer = history->peer->input();
 	const auto buttonId = button->buttonId;
 	const auto url = QString::fromUtf8(button->data);
 
@@ -305,13 +312,24 @@ void RequestButton(
 		const MTPDurlAuthResultRequest &request,
 		not_null<const HistoryItem*> message,
 		Api::BotButtonLookup lookup) {
+	if (!show) {
+		return;
+	}
 	const auto itemId = message->fullId();
 	const auto button = lookup();
 	if (!button || button->requestId || !message->isRegular()) {
 		return;
 	}
-	const auto session = &message->history()->session();
-	const auto inputPeer = message->history()->peer->input();
+	const auto history = message->history();
+	if (!history || !history->peer) {
+		return;
+	}
+	const auto session = &history->session();
+	const auto user = session->user();
+	if (!user) {
+		return;
+	}
+	const auto inputPeer = history->peer->input();
 	const auto buttonId = button->buttonId;
 	const auto url = QString::fromUtf8(button->data);
 
@@ -384,7 +402,7 @@ void RequestButton(
 			Show,
 			url,
 			displayName,
-			session->user()->name(),
+			user->name(),
 			bot ? bot->firstName : QString(),
 			callback),
 		Ui::LayerOption::KeepOther);
