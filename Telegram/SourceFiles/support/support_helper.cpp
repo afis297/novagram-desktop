@@ -7,39 +7,35 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "support/support_helper.h"
 
-#include "dialogs/dialogs_key.h"
-#include "data/data_drafts.h"
-#include "data/data_forum.h"
-#include "data/data_forum_topic.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
 #include "api/api_text_entities.h"
-#include "history/history.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
 #include "boxes/abstract_box.h"
+#include "chat_helpers/emoji_suggestions_widget.h"
+#include "chat_helpers/message_field.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "core/launcher.h"
+#include "data/data_changes.h"
+#include "data/data_drafts.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "dialogs/dialogs_key.h"
+#include "history/history.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_session.h"
+#include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_entity.h"
 #include "ui/text/text_options.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/input_field.h"
-#include "chat_helpers/message_field.h"
-#include "chat_helpers/emoji_suggestions_widget.h"
-#include "base/unixtime.h"
-#include "lang/lang_keys.h"
 #include "window/window_session_controller.h"
-#include "storage/storage_account.h"
-#include "storage/storage_media_prepare.h"
-#include "storage/localimageloader.h"
-#include "core/launcher.h"
-#include "core/application.h"
-#include "core/core_settings.h"
-#include "main/main_account.h"
-#include "main/main_session.h"
-#include "apiwrap.h"
-#include "styles/style_layers.h"
+
 #include "styles/style_boxes.h"
+#include "styles/style_layers.h"
 
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonArray>
@@ -670,6 +666,7 @@ QString ChatOccupiedString(not_null<History*> history) {
 		: hand + ' ' + name + " is here";
 }
 
+<<<<<<< HEAD
 QString InterpretSendPath(
 		not_null<Window::SessionController*> window,
 		const QString &path) {
@@ -677,4 +674,6 @@ QString InterpretSendPath(
 	return "App Error: Interpret helper is disabled for security reasons.";
 }
 
+=======
+>>>>>>> upstream/dev
 } // namespace Support
