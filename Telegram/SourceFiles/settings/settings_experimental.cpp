@@ -29,9 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
 #include "mainwindow.h"
-=======
 #include "main/main_session.h"
->>>>>>> upstream/dev
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "media/player/media_player_instance.h"
@@ -116,7 +114,6 @@ struct DecodeOptionsResult {
 	return result;
 }
 
-<<<<<<< HEAD
 struct TranslatedOption {
 	QString name;
 	QString description;

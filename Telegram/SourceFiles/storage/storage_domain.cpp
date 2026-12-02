@@ -845,15 +845,6 @@ bool Domain::removeWalletKeyring() {
 }
 
 void Domain::startFromScratch() {
-	// Whatever key material was read before we gave up on the old data is
-	// stale now: generateLocalKey() would otherwise assert on it, and a panic
-	// wipe reaches this path with the storage key file still readable.
-	_localKey = nullptr;
-	_passcodeKey = nullptr;
-	_passcodeKeySalt.clear();
-	_passcodeKeyEncrypted.clear();
-	_hasLocalPasscode = false;
-
 	if (!removeWalletKeyring()) {
 		LOG(("Wallet Error: could not remove the discarded device keyring."));
 	}

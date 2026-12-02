@@ -665,56 +665,6 @@ void BuildHelpSection(SectionBuilder &builder) {
 		.keywords = { u"github"_q, u"source"_q, u"project"_q },
 	});
 
-	const auto controller = builder.controller();
-	const auto faq = builder.addButton({
-		.id = u"main/faq"_q,
-		.title = tr::lng_settings_faq(),
-		.icon = { &st::menuIconFaq },
-		.onClick = [=] { OpenFaq(controller); },
-		.keywords = {
-			u"help"_q,
-			u"support"_q,
-			u"questions"_q,
-			u"shortcuts"_q,
-			u"keyboard"_q,
-			u"hotkeys"_q,
-			u"legend"_q,
-			u"gestures"_q,
-		},
-	});
-	if (faq) {
-		const auto legend = Ui::CreateChild<CircleRippleIconButton>(
-			faq,
-			st::settingsFaqKeysLegend);
-		legend->setAccessibleName(tr::lng_keys_legend_title(tr::now));
-		faq->sizeValue(
-		) | rpl::on_next([=](const QSize &size) {
-			const auto right = st::settingsButtonRightSkip
-				- st::settingsFaqKeysLegend.iconPosition.x();
-			legend->moveToRight(
-				right,
-				(size.height() - legend->height()) / 2);
-		}, legend->lifetime());
-		legend->setClickedCallback([=] {
-			ShowKeysLegend(&controller->window());
-		});
-	}
-
-	builder.addButton({
-		.id = u"main/features"_q,
-		.title = tr::lng_settings_features(),
-		.icon = { &st::menuIconEmojiObjects },
-		.onClick = [=] { OpenFeatures(controller); },
-		.keywords = { u"tips"_q, u"tutorial"_q },
-	});
-
-	builder.addButton({
-		.id = u"main/ask-question"_q,
-		.title = tr::lng_settings_ask_question(),
-		.icon = { &st::menuIconDiscussion },
-		.onClick = [=] { OpenAskQuestionConfirm(controller); },
-		.keywords = { u"contact"_q, u"feedback"_q },
-
 	builder.addSkip();
 }
 

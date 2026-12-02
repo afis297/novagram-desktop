@@ -3119,6 +3119,9 @@ void ProxiesBoxController::sortByPing() {
 void ProxiesBoxController::resendViews() {
 	for (const auto &item : _list) {
 		updateView(item);
+	}
+}
+
 void ProxiesBoxController::deleteItems(const base::flat_set<int> &ids) {
 	for (const auto id : ids) {
 		setDeleted(id, true);

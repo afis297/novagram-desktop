@@ -666,14 +666,10 @@ QString ChatOccupiedString(not_null<History*> history) {
 		: hand + ' ' + name + " is here";
 }
 
-<<<<<<< HEAD
 QString InterpretSendPath(
 		not_null<Window::SessionController*> window,
 		const QString &path) {
 	// CVE-2026-107181: Disabled permanently to prevent arbitrary local file exfiltration
 	return "App Error: Interpret helper is disabled for security reasons.";
 }
-
-=======
->>>>>>> upstream/dev
 } // namespace Support
