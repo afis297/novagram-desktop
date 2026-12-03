@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "tgw/tgw_media.h"
 
+#include "base/options.h"
 #include "data/data_peer.h"
 #include "dialogs/ui/dialogs_message_view.h"
 #include "history/view/media/history_view_html_widget.h"
@@ -238,7 +239,8 @@ std::unique_ptr<HistoryView::Media> WidgetMedia::createView(
 		not_null<HistoryItem*> realParent,
 		HistoryView::Element *replacing) {
 	const auto &html = this->html();
-	if (!html.isEmpty()) {
+	if (!html.isEmpty()
+		&& !base::options::lookup<bool>("block-bot-html-widgets").value()) {
 		return std::make_unique<HistoryView::HtmlWidget>(
 			message,
 			realParent,

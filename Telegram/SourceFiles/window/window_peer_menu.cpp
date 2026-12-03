@@ -2282,7 +2282,7 @@ void Filler::addNovagramE2ee() {
 	if (state == Novagram::E2ee::State::Ready) {
 		const auto enabled = Novagram::E2ee::IsEnabled(session, peerId);
 		_addAction(
-			enabled ? u"🔒 Отключить шифрование"_q : u"🔓 Включить шифрование"_q,
+			enabled ? u"Отключить шифрование"_q : u"Включить шифрование"_q,
 			[=] {
 				Novagram::E2ee::SetEnabled(session, peerId, !enabled);
 				Ui::Toast::Show(enabled ? u"Шифрование отключено"_q : u"Шифрование включено"_q);
@@ -2302,8 +2302,8 @@ void Filler::addNovagramAdBlock() {
 	const auto peerBareId = _peer->id.value;
 	const auto whitelisted = Novagram::AdBlock::IsWhitelisted(peerBareId);
 	const auto text = whitelisted
-		? u"🛡️ Заблокировать рекламу в канале"_q
-		: u"📢 Разрешить рекламу (Вайтлист)"_q;
+		? u"Заблокировать рекламу в канале"_q
+		: u"Разрешить рекламу (Вайтлист)"_q;
 	_addAction(
 		text,
 		[=] { Novagram::AdBlock::ToggleWhitelist(peerBareId); },

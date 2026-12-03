@@ -1395,6 +1395,9 @@ void ProxyRow::fillMenu(const AddAction &addAction) {
 	addAction(tr::lng_proxy_menu_edit(tr::now), [=] {
 		_editClicks.fire({});
 	}, &st::menuIconEdit);
+	addAction(_view.pinned ? tr::lng_context_unpin_msg(tr::now) : tr::lng_context_pin_msg(tr::now), [=] {
+		_pinClicks.fire({});
+	}, &st::menuIconPin);
 	if (!_view.deleted && !_check.checked()) {
 		addAction(tr::lng_context_select_msg(tr::now), [=] {
 			_chooseClicks.fire({});
@@ -1480,11 +1483,6 @@ void ProxiesBox::prepare() {
 	Novagram::Scanner::PruneOldScannerProxies();
 
 	_addProxyButton = addButton(tr::lng_proxy_add(), [=] { addNewProxy(); });
-	const auto isRu = Lang::Id().startsWith(u"ru"_q)
-		|| (tr::lng_proxy_box_table_checking(tr::now) == u"проверка..."_q);
-	addButton(
-		rpl::single(isRu ? u"Сканер MTProto"_q : u"MTProto Scanner"_q),
-		[=] { Novagram::Scanner::ShowScannerBox(uiShow()); });
 	addButton(tr::lng_close(), [=] { closeBox(); });
 
 	setupTopButton();
@@ -1521,16 +1519,14 @@ void ProxiesBox::setupTopButton() {
 			|| (tr::lng_proxy_box_table_checking(tr::now) == u"проверка..."_q);
 		using MenuArgs = Ui::Menu::MenuCallback::Args;
 		addAction(MenuArgs{
+			.text = isRu ? u"Сканер MTProto прокси"_q : u"MTProto Proxy Scanner"_q,
+			.handler = [=] { Novagram::Scanner::ShowScannerBox(uiShow()); },
+			.icon = &st::menuIconManage,
+		});
+		addAction(MenuArgs{
 			.text = tr::lng_proxy_add_from_clipboard(tr::now),
 			.handler = [=] { AddProxyFromClipboard(_controller, uiShow()); },
 			.icon = &st::menuIconImportTheme,
-		});
-		addAction(MenuArgs{
-			.text = (isRu
-				? u"Сканер MTProto прокси"_q
-				: u"MTProto proxy scanner"_q),
-			.handler = [=] { Novagram::Scanner::ShowScannerBox(uiShow()); },
-			.icon = &st::menuIconManage,
 		});
 		if (!_rows.empty()) {
 			addAction(MenuArgs{

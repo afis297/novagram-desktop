@@ -47,7 +47,12 @@ base::options::toggle OptionConfirmCalls({
 
 base::options::toggle OptionBlockBotWebApps({
 	.id = "block-bot-webapps",
-	.name = "Block Bot Web Apps & HTML Widgets",
+	.name = "Block Bot Mini Apps",
+});
+
+base::options::toggle OptionBlockBotHtmlWidgets({
+	.id = "block-bot-html-widgets",
+	.name = "Block Bot HTML Widgets",
 });
 
 base::options::toggle OptionSaveDeletedMessages({

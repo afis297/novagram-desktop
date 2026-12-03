@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "novagram/novagram_passcode.h"
 #include "settings/cloud_password/settings_cloud_password_common.h"
 #include "settings/cloud_password/settings_cloud_password_step.h"
 #include "settings/settings_builder.h"
@@ -53,6 +54,126 @@ namespace Settings {
 namespace {
 
 using namespace Builder;
+using Novagram::PasscodeManager;
+
+void DuressCodeBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<Window::SessionController*> controller,
+		PasscodeManager::Kind kind,
+		Fn<void()> changed) {
+	auto title = (kind == PasscodeManager::Kind::Panic)
+		? tr::lng_settings_passcode_panic()
+		: tr::lng_settings_passcode_mega_panic();
+	auto about = (kind == PasscodeManager::Kind::Panic)
+		? tr::lng_settings_passcode_panic_about()
+		: tr::lng_settings_passcode_mega_panic_about();
+	const auto other = (kind == PasscodeManager::Kind::Panic)
+		? PasscodeManager::Kind::MegaPanic
+		: PasscodeManager::Kind::Panic;
+
+	box->setWidth(st::boxWideWidth);
+	box->setNoContentMargin(true);
+	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+	box->addRow(
+		object_ptr<Ui::PaddingWrap<Ui::FlatLabel>>(
+			box,
+			object_ptr<Ui::FlatLabel>(
+				box,
+				std::move(title),
+				st::boxTitle),
+			st::boxRowPadding));
+	box->addRow(
+		object_ptr<Ui::PaddingWrap<Ui::FlatLabel>>(
+			box,
+			object_ptr<Ui::FlatLabel>(
+				box,
+				std::move(about),
+				st::boxDividerLabel),
+			st::defaultBoxDividerLabelPadding));
+
+	const auto content = box->verticalLayout();
+	Ui::AddSkip(content, st::settingLocalPasscodeDescriptionBottomSkip);
+
+	const auto current = CloudPassword::AddPasswordField(
+		content,
+		tr::lng_settings_duress_current(),
+		QString());
+	const auto error = CloudPassword::AddError(content, current.get());
+	const auto next = CloudPassword::AddPasswordField(
+		content,
+		tr::lng_settings_duress_new(),
+		QString());
+	const auto repeat = CloudPassword::AddPasswordField(
+		content,
+		tr::lng_settings_duress_repeat(),
+		QString());
+
+	const auto busy = box->lifetime().make_state<bool>(false);
+	const auto submit = [=] {
+		if (*busy) {
+			return;
+		}
+		const auto fail = [&](const QString &text, Ui::PasswordInput *field) {
+			field->selectAll();
+			field->showError();
+			error->setText(text);
+			error->show();
+		};
+		const auto currentText = current->text();
+		if (currentText.isEmpty()) {
+			current->showError();
+			return;
+		} else if (!passcodeCanTry()) {
+			current->showError();
+			error->setText(tr::lng_flood_error(tr::now));
+			error->show();
+			return;
+		}
+		const auto newText = next->text();
+		if (newText != repeat->text()) {
+			fail(tr::lng_passcode_differ(tr::now), repeat);
+			return;
+		} else if (!newText.isEmpty()) {
+			if (newText == currentText) {
+				fail(tr::lng_passcode_is_same(tr::now), next);
+				return;
+			} else if (PasscodeManager::Verify(newText) == other) {
+				fail(tr::lng_settings_duress_other(tr::now), next);
+				return;
+			}
+		}
+		*busy = true;
+		auto utf8 = currentText.toUtf8();
+		const auto cleanse = gsl::finally([&] {
+			if (!utf8.isEmpty()) {
+				OPENSSL_cleanse(utf8.data(), utf8.size());
+			}
+		});
+		const auto &local = controller->session().domain().local();
+		Storage::DeriveOnWorker(
+			local.prepareOpen(utf8),
+			crl::guard(box, [=](Storage::PasscodeDerivation &&derived) {
+				*busy = false;
+				const auto &local = controller->session().domain().local();
+				if (!local.checkPasscode(std::move(derived))) {
+					cSetPasscodeBadTries(cPasscodeBadTries() + 1);
+					cSetPasscodeLastTry(crl::now());
+					fail(tr::lng_passcode_wrong(tr::now), current);
+					return;
+				}
+				cSetPasscodeBadTries(0);
+				PasscodeManager::SetCode(kind, newText);
+				changed();
+				box->closeBox();
+			}));
+	};
+
+	box->addButton(tr::lng_settings_duress_save(), submit);
+	QObject::connect(current, &Ui::MaskedInputField::submitted, submit);
+	QObject::connect(next, &Ui::MaskedInputField::submitted, submit);
+	QObject::connect(repeat, &Ui::MaskedInputField::submitted, submit);
+	box->setFocusCallback([=] { current->setFocusFast(); });
+}
 
 constexpr auto kPasscodeSectionTimeout = 60 * crl::time(1000);
 constexpr auto kPasscodeCountdownTick = crl::time(1000);
@@ -367,6 +488,7 @@ void LocalPasscodeEnter::setStepDataReference(std::any &data) {
 
 void LocalPasscodeEnter::forgetAndCheck() {
 	if (!controller()->session().domain().local().hasPasscode()) {
+		PasscodeManager::ClearAll();
 		leaveArea();
 		return;
 	}
@@ -765,6 +887,13 @@ void LocalPasscodeEnter::setupContent() {
 				reenterPasscode->selectAll();
 				error->show();
 				error->setText(tr::lng_passcode_differ(tr::now));
+			} else if (PasscodeManager::Verify(newText)
+				!= PasscodeManager::Kind::None) {
+				newPasscode->setFocus();
+				newPasscode->showError();
+				newPasscode->selectAll();
+				error->show();
+				error->setText(tr::lng_settings_duress_is_duress(tr::now));
 			} else {
 				setDeriving(true);
 				if (isCreate) {
@@ -1072,6 +1201,7 @@ void LocalPasscodeManage::writeRefused() {
 
 void LocalPasscodeManage::forgetAndCheck() {
 	if (!controller()->session().domain().local().hasPasscode()) {
+		PasscodeManager::ClearAll();
 		leaveArea();
 		return;
 	}
@@ -1229,6 +1359,7 @@ void LocalPasscodeManage::disableAfterRemoval(
 
 void LocalPasscodeManage::removeVerifiedAndLeave() {
 	if (!controller()->session().domain().local().hasPasscode()) {
+		PasscodeManager::ClearAll();
 		leaveArea();
 		return;
 	}
@@ -1253,6 +1384,7 @@ void LocalPasscodeManage::removeVerifiedAndLeave() {
 			setBusy(false);
 			return;
 		}
+		PasscodeManager::ClearAll();
 		leaveArea();
 	});
 }
@@ -1555,6 +1687,52 @@ void BuildManageContent(
 				}, box->lifetime());
 			});
 		}
+
+		builder.addSkip();
+
+		const auto duressChanged = container->lifetime().make_state<
+			rpl::event_stream<>>();
+		const auto weakContainer = base::make_weak(container);
+		const auto addDuressButton = [&](
+				const QString &id,
+				PasscodeManager::Kind kind,
+				rpl::producer<QString> title,
+				QStringList keywords) {
+			builder.addButton({
+				.id = id,
+				.title = std::move(title),
+				.icon = { &st::menuIconLock },
+				.label = duressChanged->events_starting_with({}) | rpl::map([=] {
+					return PasscodeManager::IsSet(kind)
+						? tr::lng_settings_passcode_duress_set(tr::now)
+						: tr::lng_settings_passcode_duress_unset(tr::now);
+				}),
+				.onClick = [=] {
+					controller->show(
+						Box<Ui::GenericBox>(
+							DuressCodeBox,
+							controller,
+							kind,
+							[=] {
+								if (weakContainer) {
+									duressChanged->fire({});
+								}
+							}));
+				},
+				.keywords = std::move(keywords),
+			});
+		};
+		addDuressButton(
+			u"passcode/panic"_q,
+			PasscodeManager::Kind::Panic,
+			tr::lng_settings_passcode_panic(),
+			{ u"panic"_q, u"duress"_q, u"wipe"_q });
+		addDuressButton(
+			u"passcode/mega-panic"_q,
+			PasscodeManager::Kind::MegaPanic,
+			tr::lng_settings_passcode_mega_panic(),
+			{ u"panic"_q, u"duress"_q, u"wipe"_q, u"erase"_q });
+		builder.addDividerText(tr::lng_settings_passcode_duress_about());
 
 		builder.addSkip();
 

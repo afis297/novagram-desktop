@@ -16,6 +16,7 @@ extern base::options::toggle OptionDisableChannelWallpapers;
 extern base::options::toggle OptionAllowCopyProtected;
 extern base::options::toggle OptionConfirmCalls;
 extern base::options::toggle OptionBlockBotWebApps;
+extern base::options::toggle OptionBlockBotHtmlWidgets;
 extern base::options::toggle OptionSaveDeletedMessages;
 extern base::options::toggle OptionSaveEditedMessages;
 

@@ -12,9 +12,13 @@ This file is part of Novagram Desktop Client.
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
+#include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/checkbox.h"
+#include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/scroll_area.h"
 #include "window/window_session_controller.h"
 #include "window/window_controller.h"
 #include "window/themes/window_theme.h"
@@ -54,10 +58,10 @@ void NovaGramSettingsBox(
 		return cb;
 	};
 
-	// 1. General & Chat Enhancements
+	// 1. Chat & Media
 	Ui::AddSubsectionTitle(
 		container,
-		rpl::single(isRu ? u"Чат и интерфейс"_q : u"Chat & Interface"_q));
+		rpl::single(isRu ? u"Чат и медиа"_q : u"Chat & Media"_q));
 
 	addOptionToggle(
 		OptionShowPollVotes,
@@ -71,12 +75,12 @@ void NovaGramSettingsBox(
 
 	addOptionToggle(
 		OptionHidePremiumStar,
-		u"Скрывать Premium звезду и эмодзи-статусы в чате"_q,
-		u"Hide Premium star and emoji status in chat"_q);
+		u"Скрывать Premium и эмодзи-статусы"_q,
+		u"Hide Premium star and emoji status"_q);
 
 	addOptionToggle(
 		OptionHidePremium,
-		u"Скрывать все упоминания Premium в настройках"_q,
+		u"Скрывать Premium в настройках"_q,
 		u"Hide Premium mentions in settings"_q);
 
 	addOptionToggle(
@@ -86,18 +90,106 @@ void NovaGramSettingsBox(
 
 	addOptionToggle(
 		OptionDisableChannelWallpapers,
-		u"Отключить пользовательские обои в каналах"_q,
+		u"Отключить обои в каналах"_q,
 		u"Disable custom channel wallpapers"_q);
 
 	addOptionToggle(
 		OptionAllowCopyProtected,
-		u"Разрешить копирование и пересылку в защищенных чатах"_q,
-		u"Allow copy & forward in protected chats"_q);
+		u"Копирование в защищенных чатах"_q,
+		u"Allow copy in protected chats"_q);
 
-	addOptionToggle(
-		OptionConfirmCalls,
-		u"Подтверждение исходящих звонков"_q,
-		u"Confirm outgoing calls"_q);
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
+	// 2. Scrolling
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(isRu ? u"Прокрутка"_q : u"Scrolling"_q));
+
+	const auto addBaseOptionToggle = [&](
+			const char optionId[],
+			const QString &titleRu,
+			const QString &titleEn) {
+		auto &opt = base::options::lookup<bool>(optionId);
+		const auto cb = container->add(
+			object_ptr<Ui::Checkbox>(
+				container,
+				isRu ? titleRu : titleEn,
+				opt.value(),
+				st::settingsCheckbox),
+			st::settingsCheckboxPadding);
+		cb->checkedChanges(
+		) | rpl::on_next([optionId](bool checked) {
+			base::options::lookup<bool>(optionId).set(checked);
+			Core::App().saveSettingsDelayed();
+		}, cb->lifetime());
+	};
+
+	addBaseOptionToggle(
+		Ui::kOptionSmoothScroll,
+		u"Плавный скролл колёсиком мыши"_q,
+		u"Smooth mouse wheel scrolling"_q);
+
+	addBaseOptionToggle(
+		Ui::kOptionSmoothScrollJuicy,
+		u"Ультра-плавность (Juicy)"_q,
+		u"Ultra-juicy mode"_q);
+
+	{
+		auto &stepOpt = base::options::lookup<int>(Ui::kOptionSmoothScrollStepPercent);
+		const auto initialPercent = std::clamp(
+			stepOpt.value() > 0
+				? stepOpt.value()
+				: (base::options::lookup<bool>(Ui::kOptionSmoothScrollFast).value() ? 30 : 0),
+			0,
+			100);
+
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				isRu ? u"Увеличение шага скролла"_q : u"Scroll step boost"_q,
+				st::defaultFlatLabel),
+			st::settingsCheckboxPadding);
+
+		auto sliderWithLabel = Settings::MakeSliderWithLabel(
+			container,
+			st::settingsScale,
+			st::settingsScaleLabel,
+			st::normalFont->spacew * 2,
+			st::settingsScaleLabel.style.font->width("+100%"),
+			true);
+		container->add(
+			std::move(sliderWithLabel.widget),
+			st::settingsBigScalePadding);
+
+		const auto slider = sliderWithLabel.slider;
+		const auto label = sliderWithLabel.label;
+		const auto updateLabel = [=](int percent) {
+			label->setText(u"+%1%"_q.arg(percent));
+		};
+		updateLabel(initialPercent);
+
+		slider->setPseudoDiscrete(
+			21,
+			[](int index) { return index * 5; },
+			initialPercent,
+			[=](int percent) {
+				updateLabel(percent);
+				base::options::lookup<int>(Ui::kOptionSmoothScrollStepPercent).set(percent);
+				base::options::lookup<bool>(Ui::kOptionSmoothScrollFast).set(false);
+				Core::App().saveSettingsDelayed();
+			});
+	}
+
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
+	// 3. Security & Privacy
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(isRu ? u"Безопасность и приватность"_q : u"Security & Privacy"_q));
 
 	addOptionToggle(
 		OptionSaveDeletedMessages,
@@ -110,21 +202,52 @@ void NovaGramSettingsBox(
 		u"Save edited messages"_q);
 
 	addOptionToggle(
+		OptionConfirmCalls,
+		u"Подтверждение исходящих звонков"_q,
+		u"Confirm outgoing calls"_q);
+
+	addOptionToggle(
 		OptionBlockBotWebApps,
-		u"Блокировать Web-виджеты и Mini Apps ботов (Защита RCE/JS)"_q,
-		u"Block Bot Web Apps & Widgets (RCE/JS Protection)"_q);
+		u"Блокировать Mini Apps ботов"_q,
+		u"Block Bot Mini Apps"_q);
+
+	addOptionToggle(
+		OptionBlockBotHtmlWidgets,
+		u"Блокировать Web-виджеты ботов"_q,
+		u"Block Bot HTML Widgets"_q);
+
+	const auto adblock = container->add(
+		object_ptr<Ui::Checkbox>(
+			container,
+			isRu ? u"Блокировать рекламу и промо"_q : u"Block ads and sponsored channels"_q,
+			Novagram::AdBlock::IsEnabled(),
+			st::settingsCheckbox),
+		st::settingsCheckboxPadding);
+	adblock->checkedChanges(
+	) | rpl::on_next([](bool checked) {
+		Novagram::AdBlock::SetEnabled(checked);
+	}, adblock->lifetime());
+
+	const auto screenshotMode = container->add(
+		object_ptr<Ui::Checkbox>(
+			container,
+			isRu
+				? u"Режим скриншотов (скрывать чат)"_q
+				: u"Screenshot mode (hide chat)"_q,
+			Novagram::Privacy::IsScreenshotMode(),
+			st::settingsCheckbox),
+		st::settingsCheckboxPadding);
+	screenshotMode->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		Novagram::Privacy::SetScreenshotMode(checked);
+		window->widget()->update();
+	}, screenshotMode->lifetime());
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
 
-	// Media sizes and smooth scroll are configured in Chat Settings > Stickers & Emoji and in
-	// Advanced > Performance. They used to be duplicated here with different steps for the same
-	// option id ("gif-size"), so a value set here was misreported by the other screen.
-
-
-
-	// 3. Themes & Fonts
+	// 4. Themes & Fonts
 	Ui::AddSubsectionTitle(
 		container,
 		rpl::single(isRu ? u"Темы и шрифты"_q : u"Themes & Fonts"_q));
@@ -134,7 +257,7 @@ void NovaGramSettingsBox(
 			object_ptr<Ui::Checkbox>(
 				container,
 				isRu
-					? u"Тема по системным цветам (Material You)"_q
+					? u"Системная тема (Material You)"_q
 					: u"System colour theme (Material You)"_q,
 				Novagram::End4SyncEnabled(),
 				st::settingsCheckbox),
@@ -219,46 +342,6 @@ void NovaGramSettingsBox(
 			applyPath(u":/gui/day-blue.tdesktop-theme"_q, false);
 		}
 	}, blackGreenToggle->lifetime());
-
-	Ui::AddSkip(container);
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-
-	// Privacy & protection. Both switches used to live in Advanced > Export, next to nothing related.
-	Ui::AddSubsectionTitle(
-		container,
-		rpl::single(isRu ? u"Приватность и защита"_q : u"Privacy & Protection"_q));
-
-	const auto adblock = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			isRu ? u"Блокировать рекламу и спонсорские каналы"_q : u"Block ads and sponsored channels"_q,
-			Novagram::AdBlock::IsEnabled(),
-			st::settingsCheckbox),
-		st::settingsCheckboxPadding);
-	adblock->checkedChanges(
-	) | rpl::on_next([](bool checked) {
-		Novagram::AdBlock::SetEnabled(checked);
-	}, adblock->lifetime());
-
-	const auto screenshotMode = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			isRu
-				? u"Режим скриншотов (скрывать аватарки, имена и текст)"_q
-				: u"Screenshot mode (hide avatars, names and text)"_q,
-			Novagram::Privacy::IsScreenshotMode(),
-			st::settingsCheckbox),
-		st::settingsCheckboxPadding);
-	screenshotMode->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		Novagram::Privacy::SetScreenshotMode(checked);
-		window->widget()->update();
-	}, screenshotMode->lifetime());
-
-	// The app font is chosen in Chat Settings > Font Family, the proxy scanner is in the connection
-	// box next to the other network settings, and media sizes live in Chat Settings. Keeping a
-	// second copy here meant two controls writing one option with different step values.
 
 	box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
 }
