@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/view/history_view_element.h"
 #include "main/main_session.h"
 
 namespace Api {
@@ -150,6 +151,28 @@ void MessagesSearch::searchRequest() {
 			}
 			if (error.type() == u"SEARCH_QUERY_EMPTY"_q) {
 				_messagesFounds.fire({ 0, MessageIdsList(), nextToken });
+			} else if (!_request.tags.empty()) {
+				auto found = MessageIdsList();
+				for (auto b = _history->blocks.rbegin(); b != _history->blocks.rend(); ++b) {
+					const auto &list = (*b)->messages;
+					for (auto m = list.rbegin(); m != list.rend(); ++m) {
+						const auto item = (*m)->data();
+						const auto chosen = item->chosenReactions();
+						auto hasTag = false;
+						for (const auto &tag : _request.tags) {
+							if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
+								hasTag = true;
+								break;
+							}
+						}
+						if (hasTag
+							&& (_request.query.isEmpty()
+								|| item->originalText().text.contains(_request.query, Qt::CaseInsensitive))) {
+							found.push_back(item->fullId());
+						}
+					}
+				}
+				_messagesFounds.fire({ int(found.size()), std::move(found), nextToken });
 			}
 
 			finish();

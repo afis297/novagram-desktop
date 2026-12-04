@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_widget.h"
 
 #include "novagram/novagram_tags.h"
+#include "history/view/history_view_element.h"
 
 #include "base/call_delayed.h"
 #include "api/api_authorizations.h"
@@ -3795,6 +3796,35 @@ void Widget::searchFailed(
 		not_null<SearchProcessState*> process) {
 	if (error.type() == u"SEARCH_QUERY_EMPTY"_q) {
 		searchApplyEmpty(type, process);
+	} else if (!_searchQueryTags.empty()) {
+		auto messages = std::vector<not_null<HistoryItem*>>();
+		const auto peer = searchInPeer() ? searchInPeer() : session().user().get();
+		if (const auto history = session().data().historyLoaded(peer)) {
+			for (auto b = history->blocks.rbegin(); b != history->blocks.rend(); ++b) {
+				const auto &list = (*b)->messages;
+				for (auto m = list.rbegin(); m != list.rend(); ++m) {
+					const auto item = (*m)->data();
+					const auto chosen = item->chosenReactions();
+					auto hasTag = false;
+					for (const auto &tag : _searchQueryTags) {
+						if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
+							hasTag = true;
+							break;
+						}
+					}
+					if (hasTag
+						&& (_searchQuery.isEmpty()
+							|| item->originalText().text.contains(_searchQuery, Qt::CaseInsensitive))) {
+						messages.push_back(item);
+					}
+				}
+			}
+		}
+		process->requestId = 0;
+		process->full = true;
+		_inner->searchReceived(messages, {}, type, int(messages.size()));
+		listScrollUpdated();
+		update();
 	} else {
 		process->requestId = 0;
 		process->full = true;
