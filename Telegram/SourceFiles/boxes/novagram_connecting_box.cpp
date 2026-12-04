@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/novagram_connecting_box.h"
 
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/buttons.h"
@@ -73,10 +74,13 @@ void ConnectingBox::updateText() {
 	if (!_label) {
 		return;
 	}
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
 	if (_failed) {
-		_label->setText(u"Connection failed"_q);
+		_label->setText(isRu ? u"Ошибка подключения"_q : u"Connection failed"_q);
 	} else {
-		_label->setText(u"Connecting to server"_q + QString(_dots, '.'));
+		_label->setText(
+			(isRu ? u"Подключение к серверу"_q : u"Connecting to server"_q)
+			+ QString(_dots, '.'));
 	}
 }
 

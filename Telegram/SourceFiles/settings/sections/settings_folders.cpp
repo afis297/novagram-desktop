@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_folders.h"
 
+#include "novagram/novagram_options.h"
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
 #include "boxes/filters/edit_filter_box.h"
@@ -20,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
@@ -640,13 +642,33 @@ not_null<Ui::VerticalLayout*> SetupFoldersList(
 
 	const auto prepareGoodIdsForNewFilters = [=] {
 		const auto &list = session->data().chatsFilters().list();
+		const auto limits = Data::PremiumLimits(session);
+		const auto cloudLimit = (session->user()->flags() & UserDataFlag::Premium)
+			? limits.dialogFiltersPremium()
+			: limits.dialogFiltersDefault();
+		auto cloudCount = 0;
+		for (const auto &f : list) {
+			if (f.id() > 0 && f.id() < 1000) {
+				++cloudCount;
+			}
+		}
 
 		auto localId = 1;
+		auto extraLocalId = 999;
 		const auto chooseNextId = [&] {
+			if (Novagram::OptionUnlimitedLocalFolders.value()
+				&& cloudCount >= cloudLimit) {
+				++extraLocalId;
+				while (ranges::contains(list, extraLocalId, &Data::ChatFilter::id)) {
+					++extraLocalId;
+				}
+				return extraLocalId;
+			}
 			++localId;
 			while (ranges::contains(list, localId, &Data::ChatFilter::id)) {
 				++localId;
 			}
+			++cloudCount;
 			return localId;
 		};
 		auto result = base::flat_map<not_null<FilterRowButton*>, FilterId>();
@@ -715,7 +737,17 @@ not_null<Ui::VerticalLayout*> SetupFoldersList(
 					MTPchatlists_LeaveChatlist(
 						MTP_inputChatlistDialogFilter(MTP_int(newId)),
 						MTP_vector<MTPInputPeer>(std::move(inputs))));
+			} else if (newId >= 1000) {
+				if (removed) {
+					session->data().chatsFilters().remove(newId);
+				} else {
+					session->data().chatsFilters().set(row.filter);
+					order.push_back(newId);
+				}
 			} else {
+				if (!removed) {
+					session->data().chatsFilters().set(row.filter);
+				}
 				const auto request = MTPmessages_UpdateDialogFilter(
 					MTP_flags(removed
 						? MTPmessages_UpdateDialogFilter::Flag(0)
@@ -729,12 +761,14 @@ not_null<Ui::VerticalLayout*> SetupFoldersList(
 					order.push_back(newId);
 				}
 			}
-			updates.push_back(MTP_updateDialogFilter(
-				MTP_flags(removed
-					? MTPDupdateDialogFilter::Flag(0)
-					: MTPDupdateDialogFilter::Flag::f_filter),
-				MTP_int(newId),
-				tl));
+			if (newId < 1000) {
+				updates.push_back(MTP_updateDialogFilter(
+					MTP_flags(removed
+						? MTPDupdateDialogFilter::Flag(0)
+						: MTPDupdateDialogFilter::Flag::f_filter),
+					MTP_int(newId),
+					tl));
+			}
 		}
 		if (!ranges::contains(order, FilterId(0))) {
 			auto position = 0;

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_layout.h"
 
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_privacy.h"
 
 #include "base/options.h"
@@ -620,7 +621,46 @@ void PaintRow(
 		rectForName.setLeft(position.x() + skip + st::dialogsChatTypeSkip);
 	} else if (from) {
 		if (!Novagram::Privacy::IsScreenshotMode()) {
-			if (const auto chatTypeIcon = ChatTypeIcon(from, context)) {
+			const auto user = from->asUser();
+			if (user
+				&& user->isInaccessible()
+				&& Novagram::OptionDeletedGhostIcon.value()) {
+				const auto size = st::dialogsChatTypeSkip * 3 + 4;
+				const auto x = float64(rectForName.left());
+				const auto y = float64(rectForName.top())
+					+ (rectForName.height() - size) / 2.0;
+				QPainterPath ghost;
+				ghost.moveTo(x + size * 0.15, y + size * 0.90);
+				ghost.lineTo(x + size * 0.15, y + size * 0.45);
+				ghost.cubicTo(
+					x + size * 0.15, y + size * 0.10,
+					x + size * 0.85, y + size * 0.10,
+					x + size * 0.85, y + size * 0.45);
+				ghost.lineTo(x + size * 0.85, y + size * 0.90);
+				ghost.lineTo(x + size * 0.68, y + size * 0.74);
+				ghost.lineTo(x + size * 0.50, y + size * 0.90);
+				ghost.lineTo(x + size * 0.32, y + size * 0.74);
+				ghost.closeSubpath();
+				auto hq = PainterHighQualityEnabler(p);
+				const auto fg = context.active
+					? st::dialogsNameFgActive
+					: context.selected
+					? st::dialogsNameFgOver
+					: st::dialogsDateFg;
+				p.setPen(Qt::NoPen);
+				p.setBrush(fg);
+				p.drawPath(ghost);
+				p.setBrush(context.active
+					? st::dialogsBgActive
+					: context.selected
+					? st::dialogsBgOver
+					: st::dialogsBg);
+				p.drawEllipse(QPointF(x + size * 0.37, y + size * 0.43), size * 0.08, size * 0.08);
+				p.drawEllipse(QPointF(x + size * 0.63, y + size * 0.43), size * 0.08, size * 0.08);
+				rectForName.setLeft(rectForName.left()
+					+ size
+					+ st::dialogsChatTypeSkip);
+			} else if (const auto chatTypeIcon = ChatTypeIcon(from, context)) {
 				chatTypeIcon->paint(p, rectForName.topLeft(), context.width);
 				rectForName.setLeft(rectForName.left()
 					+ chatTypeIcon->width()

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_e2ee.h"
 #include "novagram/novagram_e2ee_box.h"
 #include "novagram/novagram_adblock.h"
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_tags_box.h"
 
 #include "base/call_delayed.h"
@@ -380,6 +381,8 @@ private:
 	void addNovagramE2ee();
 	void addNovagramAdBlock();
 	void addNovagramTags();
+	void addNovagramKeep();
+	void addNovagramCopyInfo();
 
 	[[nodiscard]] bool skipCreateActions() const;
 	[[nodiscard]] SendMenu::Details createSendMenuDetails() const;
@@ -2012,6 +2015,8 @@ void Filler::fillHistoryActions() {
 	addNovagramE2ee();
 	addNovagramAdBlock();
 	addNovagramTags();
+	addNovagramKeep();
+	addNovagramCopyInfo();
 	addViewAsTopics();
 	addManageChat();
 	addPostStory();
@@ -2037,6 +2042,8 @@ void Filler::fillProfileActions() {
 	addTTLSubmenu(true);
 	addNovagramE2ee();
 	addNovagramTags();
+	addNovagramKeep();
+	addNovagramCopyInfo();
 	addSupportInfo();
 	addNewContact();
 	addShareContact();
@@ -2319,6 +2326,110 @@ void Filler::addNovagramTags() {
 		isRu ? u"Локальные теги и синхронизация"_q : u"Local tags & sync"_q,
 		[=] { Novagram::Tags::ShowTagsBox(_controller); },
 		&st::menuIconTagFilter);
+}
+
+void Filler::addNovagramKeep() {
+	if (!_peer || _peer->isSelf()) {
+		return;
+	}
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
+	const auto peerId = _peer->id.value;
+	const auto controller = _controller;
+	_addAction(PeerMenuCallback::Args{
+		.text = isRu ? u"Сохранение сообщений"_q : u"Keep messages"_q,
+		.icon = &st::menuIconRestore,
+		.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
+			const auto mode = Novagram::Keep::GetMode(peerId);
+			const auto delOv = Novagram::Keep::GetDeletedOverride(peerId);
+			const auto editOv = Novagram::Keep::GetEditedOverride(peerId);
+			const auto mark = [](bool active) {
+				return active ? u"✓ "_q : QString();
+			};
+			menu->addAction(
+				mark(mode == Novagram::Keep::Mode::Inherit && !delOv && !editOv)
+					+ (isRu ? u"По умолчанию"_q : u"Default"_q),
+				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Inherit); });
+			menu->addAction(
+				mark(mode == Novagram::Keep::Mode::Always)
+					+ (isRu ? u"Всегда сохранять"_q : u"Always keep"_q),
+				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Always); });
+			menu->addAction(
+				mark(mode == Novagram::Keep::Mode::Never)
+					+ (isRu ? u"Не сохранять"_q : u"Never keep"_q),
+				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Never); });
+			menu->addSeparator();
+			menu->addAction(
+				(delOv == true
+					? (isRu ? u"✓ Удалённые: всегда"_q : u"✓ Deleted: always"_q)
+					: delOv == false
+					? (isRu ? u"✗ Удалённые: никогда"_q : u"✗ Deleted: never"_q)
+					: (isRu ? u"Удалённые: по умолчанию"_q : u"Deleted: default"_q)),
+				[=] {
+					const auto next = (delOv == std::nullopt)
+						? std::optional<bool>(true)
+						: (delOv == true)
+						? std::optional<bool>(false)
+						: std::nullopt;
+					Novagram::Keep::SetDeletedOverride(peerId, next);
+				});
+			menu->addAction(
+				(editOv == true
+					? (isRu ? u"✓ Правки: всегда"_q : u"✓ Edits: always"_q)
+					: editOv == false
+					? (isRu ? u"✗ Правки: никогда"_q : u"✗ Edits: never"_q)
+					: (isRu ? u"Правки: по умолчанию"_q : u"Edits: default"_q)),
+				[=] {
+					const auto next = (editOv == std::nullopt)
+						? std::optional<bool>(true)
+						: (editOv == true)
+						? std::optional<bool>(false)
+						: std::nullopt;
+					Novagram::Keep::SetEditedOverride(peerId, next);
+				});
+			menu->addSeparator();
+			menu->addAction(
+				isRu ? u"Настроить по типам (ЛС/Группы/Каналы)..."_q : u"Configure by chat type..."_q,
+				crl::guard(controller, [=] {
+					Novagram::Keep::ShowConfigBox(controller);
+				}));
+		},
+	});
+}
+
+void Filler::addNovagramCopyInfo() {
+	if (!_peer) {
+		return;
+	}
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
+	const auto idString = peerIsChannel(_peer->id)
+		? u"-100%1"_q.arg(peerToChannel(_peer->id).bare)
+		: peerIsChat(_peer->id)
+		? u"-%1"_q.arg(peerToChat(_peer->id).bare)
+		: QString::number(peerToUser(_peer->id).bare);
+	_addAction(
+		isRu
+			? u"Копировать ID (%1)"_q.arg(idString)
+			: u"Copy ID (%1)"_q.arg(idString),
+		[=, controller = _controller] {
+			QGuiApplication::clipboard()->setText(idString);
+			controller->showToast(
+				isRu ? u"ID скопирован: %1"_q.arg(idString) : u"ID copied: %1"_q.arg(idString));
+		},
+		&st::menuIconCopy);
+	const auto username = _peer->username();
+	if (!username.isEmpty()) {
+		const auto handle = '@' + username;
+		_addAction(
+			isRu
+				? u"Копировать %1"_q.arg(handle)
+				: u"Copy %1"_q.arg(handle),
+			[=, controller = _controller] {
+				QGuiApplication::clipboard()->setText(handle);
+				controller->showToast(
+					isRu ? u"Скопировано: %1"_q.arg(handle) : u"Copied: %1"_q.arg(handle));
+			},
+			&st::menuIconLink);
+	}
 }
 
 } // namespace

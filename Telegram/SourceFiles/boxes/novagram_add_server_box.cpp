@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/file_utilities.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/image/image.h"
@@ -168,9 +169,10 @@ AvatarNameDescRow::AvatarNameDescRow(
 		Fn<void()> choose)
 : RpWidget(parent) {
 	_picker = Ui::CreateChild<ServerLogoPicker>(this, preview, std::move(choose));
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
 	_iconLbl = Ui::CreateChild<Ui::FlatLabel>(
 		this,
-		u"Icon"_q,
+		isRu ? u"Иконка"_q : u"Icon"_q,
 		st::introServerAddIconCaption);
 	_name = Ui::CreateChild<Ui::InputField>(
 		this,
@@ -228,10 +230,11 @@ RadioTypeRow::RadioTypeRow(
 		QWidget *parent,
 		std::shared_ptr<Ui::RadiobuttonGroup> group)
 : RpWidget(parent) {
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
 	_single = Ui::CreateChild<Ui::Radiobutton>(
-		this, group, 0, u"Single server"_q);
+		this, group, 0, isRu ? u"Один сервер"_q : u"Single server"_q);
 	_multi = Ui::CreateChild<Ui::Radiobutton>(
-		this, group, 2, u"Multi-DC (Telegram)"_q);
+		this, group, 2, isRu ? u"Мульти-DC (Telegram)"_q : u"Multi-DC (Telegram)"_q);
 }
 
 int RadioTypeRow::resizeGetHeight(int newWidth) {
@@ -313,10 +316,11 @@ AddServerBox::AddServerBox(
 	// ── advanced (collapsed by default -- everything below only matters
 	// for servers that don't serve their key/DC over /novagram/server-info,
 	// or to override what auto-fetch filled in) ───────────────────────────
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
 	_advancedToggle = _content->add(
 		object_ptr<Ui::LinkButton>(
 			_content,
-			u"Advanced"_q,
+			isRu ? u"Дополнительно"_q : u"Advanced"_q,
 			st::defaultLinkButton),
 		st::boxRowPadding);
 	_advancedToggle->setClickedCallback([=] { toggleAdvanced(); });
@@ -334,7 +338,7 @@ AddServerBox::AddServerBox(
 		advanced->add(
 			object_ptr<Ui::FlatLabel>(
 				advanced,
-				u"Server type"_q,
+				isRu ? u"Тип сервера"_q : u"Server type"_q,
 				st::boxLabel),
 			st::boxRowPadding);
 		advanced->add(object_ptr<Ui::FixedHeightWidget>(advanced, 6));
@@ -356,7 +360,7 @@ AddServerBox::AddServerBox(
 			inner->add(
 				object_ptr<Ui::FlatLabel>(
 					inner,
-					u"Main data center"_q,
+					isRu ? u"Основной дата-центр"_q : u"Main data center"_q,
 					st::boxLabel),
 				st::boxRowPadding);
 			_mainDcField = inner->add(
@@ -494,9 +498,10 @@ void AddServerBox::chooseLogo() {
 void AddServerBox::toggleAdvanced() {
 	_advancedExpanded = !_advancedExpanded;
 	_advancedWrap->toggle(_advancedExpanded, anim::type::normal);
+	const auto isRu = Lang::Id().startsWith(u"ru"_q);
 	_advancedToggle->setText(_advancedExpanded
-		? u"Hide advanced"_q
-		: u"Advanced"_q);
+		? (isRu ? u"Скрыть"_q : u"Hide advanced"_q)
+		: (isRu ? u"Дополнительно"_q : u"Advanced"_q));
 }
 
 void AddServerBox::fetchPublicKeyForAddress() {

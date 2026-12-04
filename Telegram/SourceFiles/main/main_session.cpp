@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/session/send_as_peers.h"
 #include "mtproto/mtproto_config.h"
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_servers.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "apiwrap.h"
@@ -394,7 +395,7 @@ rpl::producer<> Session::downloaderTaskFinished() const {
 }
 
 bool Session::premium() const {
-	return _user->isPremium();
+	return _user->isPremium() || Novagram::OptionLocalPremium.value();
 }
 
 bool Session::premiumPossible() const {

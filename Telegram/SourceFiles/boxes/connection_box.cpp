@@ -63,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_connection_box.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_info.h"
 #include "styles/style_intro.h"
 #include "styles/style_layers.h"
@@ -880,6 +881,7 @@ private:
 	void createNoRowsLabel();
 	void addNewProxy();
 	void applyView(View &&view);
+	void applyOrder(const std::vector<int> &order);
 	void setupButtons(int id, not_null<ProxyRow*> button);
 	int rowHeight() const;
 	void refreshProxyRotation();
@@ -1088,7 +1090,6 @@ void ProxyRow::updateFields(View &&view) {
 	_title.setMarkedText(
 		st::proxyRowTitleStyle,
 		TextWithEntities()
-			.append(_view.pinned ? u"📌 "_q : QString())
 			.append(_view.type)
 			.append(' ')
 			.append(tr::link(endpoint, QString())),
@@ -1172,10 +1173,23 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 	paintCheck(p);
 	paintMenuToggle(p);
 
+	auto titleLeft = left;
+	auto titleWidth = availableWidth;
+	if (_view.pinned) {
+		const auto &pinIcon = st::dialogsPinnedIcon.icon;
+		pinIcon.paint(
+			p,
+			titleLeft,
+			top + (st::semiboldFont->height - pinIcon.height()) / 2,
+			width());
+		const auto shift = pinIcon.width() + st::normalFont->spacew;
+		titleLeft += shift;
+		titleWidth = std::max(0, titleWidth - shift);
+	}
 	p.setPen(st::proxyRowTitleFg);
 	p.setFont(st::semiboldFont);
 	p.setTextPalette(st::proxyRowTitlePalette);
-	_title.drawLeftElided(p, left, top, availableWidth, width());
+	_title.drawLeftElided(p, titleLeft, top, titleWidth, width());
 	top += st::semiboldFont->height + st::proxyRowSkip;
 
 	const auto statusFg = [&] {
@@ -1456,6 +1470,10 @@ ProxiesBox::ProxiesBox(
 	_controller->views(
 	) | rpl::on_next([=](View &&view) {
 		applyView(std::move(view));
+	}, lifetime());
+	_controller->orderChanges(
+	) | rpl::on_next([=](const std::vector<int> &order) {
+		applyOrder(order);
 	}, lifetime());
 }
 
@@ -1844,6 +1862,31 @@ void ProxiesBox::applyView(View &&view) {
 		i->second->updateFields(std::move(view));
 	}
 	refreshProxyRotation();
+}
+
+void ProxiesBox::applyOrder(const std::vector<int> &order) {
+	const auto wrap = _wrap ? _wrap.data() : _initialWrap.data();
+	if (!wrap) {
+		return;
+	}
+	auto targetIndex = 0;
+	for (const auto id : order) {
+		const auto it = _rows.find(id);
+		if (it == _rows.end() || !it->second) {
+			continue;
+		}
+		const auto row = it->second.get();
+		for (auto i = 0; i < wrap->count(); ++i) {
+			if (wrap->widgetAt(i) == row) {
+				if (i != targetIndex) {
+					wrap->reorderRows(i, targetIndex);
+				}
+				++targetIndex;
+				break;
+			}
+		}
+	}
+	wrap->resizeToWidth(width());
 }
 
 void ProxiesBox::createNoRowsLabel() {
@@ -3110,6 +3153,12 @@ void ProxiesBoxController::sortByPing() {
 	_settings.setList(std::move(newSettingsList));
 	saveDelayed();
 	resendViews();
+	auto order = std::vector<int>();
+	order.reserve(_list.size());
+	for (const auto &item : _list) {
+		order.push_back(item.id);
+	}
+	_orderChanges.fire(std::move(order));
 }
 
 void ProxiesBoxController::resendViews() {
@@ -3416,6 +3465,10 @@ void ProxiesBoxController::saveDelayed() {
 
 auto ProxiesBoxController::views() const -> rpl::producer<ItemView> {
 	return _views.events();
+}
+
+rpl::producer<std::vector<int>> ProxiesBoxController::orderChanges() const {
+	return _orderChanges.events();
 }
 
 rpl::producer<bool> ProxiesBoxController::listShareableChanges() const {

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_user.h"
 
+#include "novagram/novagram_options.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
 #include "api/api_peer_photo.h"
@@ -652,7 +653,8 @@ bool UserData::isFake() const {
 }
 
 bool UserData::isPremium() const {
-	return flags() & UserDataFlag::Premium;
+	return (flags() & UserDataFlag::Premium)
+		|| (isSelf() && Novagram::OptionLocalPremium.value());
 }
 
 bool UserData::isBotInlineGeo() const {

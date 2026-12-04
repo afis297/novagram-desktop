@@ -164,7 +164,7 @@ std::optional<TranslatedOption> TranslateOptionRu(const QString &id) {
 			},
 		},
 		{
-			u"use-new-chat-view"_q,
+			u"use-modern-chat-view"_q,
 			{
 				u"Новый вид чата"_q,
 				u"Использовать обновленный движок отрисовки истории сообщений."_q,
@@ -192,7 +192,7 @@ std::optional<TranslatedOption> TranslateOptionRu(const QString &id) {
 			},
 		},
 		{
-			u"small-msg-bubble-radius"_q,
+			u"use-small-msg-bubble-radius"_q,
 			{
 				u"Малый радиус скругления пузырей"_q,
 				u"Уменьшить радиус скругления углов у блоков сообщений."_q,
@@ -343,6 +343,13 @@ std::optional<TranslatedOption> TranslateOptionRu(const QString &id) {
 			{
 				u"Использовать Qt RHI"_q,
 				u"Использовать аппаратный интерфейс рендеринга Qt RHI."_q,
+			},
+		},
+		{
+			u"force-angle"_q,
+			{
+				u"Принудительно ANGLE"_q,
+				u"Использовать прослойку ANGLE (DirectX) для OpenGL вместо нативного драйвера."_q,
 			},
 		},
 		{
@@ -973,13 +980,15 @@ void Experimental::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 				window->show(Box(ImportOptionsBox, window, reload));
 				return;
 			} else if (result == ImportResult::Unsupported) {
-				window->showToast(u"Experimental settings code is valid"
-					", but data format is not supported."_q);
+				window->showToast(isRussian
+					? u"Код настроек корректен, но формат данных не поддерживается."_q
+					: u"Experimental settings code is valid, but data format is not supported."_q);
 				return;
 			}
 			reload();
-			window->showToast(u"Experimental settings imported "
-				"from code in clipboard."_q);
+			window->showToast(isRussian
+				? u"Экспериментальные настройки импортированы из буфера обмена."_q
+				: u"Experimental settings imported from code in clipboard."_q);
 		},
 		&st::menuIconImportTheme);
 }

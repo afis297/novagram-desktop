@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_stories.h"
 
+#include "novagram/novagram_options.h"
 #include "apiwrap.h"
 #include "base/const_string.h"
 #include "base/unixtime.h"
@@ -1450,6 +1451,11 @@ void Stories::sendMarkAsReadRequest(
 		}
 		checkQuitPreventFinished();
 	};
+
+	if (Novagram::OptionGhostReadStories.value()) {
+		finish();
+		return;
+	}
 
 	const auto api = &_owner->session().api();
 	api->request(MTPstories_ReadStories(

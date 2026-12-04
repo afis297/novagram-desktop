@@ -7,7 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_chat_filters.h"
 
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_paths.h"
 #include "api/api_text_entities.h"
+
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QSaveFile>
 #include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -371,6 +379,14 @@ bool ChatFilter::contains(
 	const auto state = (_flags & (Flag::NoMuted | Flag::NoRead))
 		? history->chatListBadgesState()
 		: Dialogs::BadgesState();
+	const auto isNonAdmin = [&] {
+		if (const auto chat = history->peer->asChat()) {
+			return !chat->amCreator() && !chat->hasAdminRights();
+		} else if (const auto ch = history->peer->asChannel()) {
+			return !ch->amCreator() && !ch->hasAdminRights();
+		}
+		return false;
+	};
 	return false
 		|| ((_flags & flag)
 			&& (!(_flags & Flag::NoMuted)
@@ -383,7 +399,9 @@ bool ChatFilter::contains(
 				|| state.mention
 				|| (!ignoreFakeUnread && history->fakeUnreadWhileOpened()))
 			&& (!(_flags & Flag::NoArchived)
-				|| (history->folderKnown() && !history->folder())))
+				|| (history->folderKnown() && !history->folder()))
+			&& (!(_flags & Flag::NoNonAdmin)
+				|| !isNonAdmin()))
 		|| _always.contains(history);
 }
 
@@ -511,12 +529,17 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 		++position;
 	}
 	while (position < _list.size()) {
+		if (_list[position].id() >= 1000) {
+			++position;
+			continue;
+		}
 		applyRemove(position);
 		changed = true;
 	}
 	if (!ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
 		_list.insert(begin(_list), ChatFilter());
 	}
+	loadLocal();
 	if (changed || !_loaded || _reloading) {
 		_loaded = true;
 		_reloading = false;
@@ -659,9 +682,114 @@ void ChatFilters::set(ChatFilter filter) {
 	const auto i = ranges::find(_list, filter.id(), &ChatFilter::id);
 	if (i == end(_list)) {
 		applyInsert(std::move(filter), _list.size());
+		saveLocal();
 		_listChanged.fire({});
 	} else if (applyChange(*i, std::move(filter))) {
+		saveLocal();
 		_listChanged.fire({});
+	}
+}
+
+void ChatFilters::loadLocal() {
+	QFile file(Novagram::DataFilePath(u"novagram_local_folders.json"_q));
+	if (!file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto doc = QJsonDocument::fromJson(file.readAll());
+	if (!doc.isObject()) {
+		return;
+	}
+	const auto root = doc.object();
+	for (const auto &val : root.value(u"no_non_admin_ids"_q).toArray()) {
+		const auto id = FilterId(val.toInt());
+		const auto i = ranges::find(_list, id, &ChatFilter::id);
+		if (i != end(_list)) {
+			*i = ChatFilter(
+				i->id(),
+				i->title(),
+				i->iconEmoji(),
+				i->colorIndex(),
+				i->flags() | ChatFilter::Flag::NoNonAdmin,
+				i->always(),
+				i->pinned(),
+				i->never());
+		}
+	}
+	for (const auto &val : root.value(u"local_filters"_q).toArray()) {
+		const auto obj = val.toObject();
+		const auto id = FilterId(obj.value(u"id"_q).toInt());
+		if (id < 1000 || ranges::contains(_list, id, &ChatFilter::id)) {
+			continue;
+		}
+		auto always = base::flat_set<not_null<History*>>();
+		for (const auto &p : obj.value(u"always"_q).toArray()) {
+			always.insert(_owner->history(PeerId(uint64(p.toDouble()))));
+		}
+		auto pinned = std::vector<not_null<History*>>();
+		for (const auto &p : obj.value(u"pinned"_q).toArray()) {
+			pinned.push_back(_owner->history(PeerId(uint64(p.toDouble()))));
+		}
+		auto never = base::flat_set<not_null<History*>>();
+		for (const auto &p : obj.value(u"never"_q).toArray()) {
+			never.insert(_owner->history(PeerId(uint64(p.toDouble()))));
+		}
+		const auto colorVal = obj.value(u"color"_q);
+		const auto color = colorVal.isDouble()
+			? std::optional<uint8>(uint8(colorVal.toInt()))
+			: std::nullopt;
+		auto filter = ChatFilter(
+			id,
+			{ { obj.value(u"title"_q).toString() }, obj.value(u"static"_q).toBool() },
+			obj.value(u"icon"_q).toString(),
+			color,
+			ChatFilter::Flags::from_raw(ushort(obj.value(u"flags"_q).toInt())),
+			std::move(always),
+			std::move(pinned),
+			std::move(never));
+		applyInsert(std::move(filter), _list.size());
+	}
+}
+
+void ChatFilters::saveLocal() const {
+	QJsonObject root;
+	QJsonArray nonAdminArr;
+	QJsonArray localArr;
+	for (const auto &filter : _list) {
+		if (filter.flags() & ChatFilter::Flag::NoNonAdmin) {
+			nonAdminArr.append(int(filter.id()));
+		}
+		if (filter.id() >= 1000) {
+			QJsonObject obj;
+			obj.insert(u"id"_q, int(filter.id()));
+			obj.insert(u"title"_q, filter.titleText().text);
+			obj.insert(u"static"_q, filter.staticTitle());
+			obj.insert(u"icon"_q, filter.iconEmoji());
+			if (const auto c = filter.colorIndex()) {
+				obj.insert(u"color"_q, int(*c));
+			}
+			obj.insert(u"flags"_q, int(filter.flags().value()));
+			QJsonArray alwaysArr, pinnedArr, neverArr;
+			for (const auto &h : filter.always()) {
+				alwaysArr.append(double(h->peer->id.value));
+			}
+			for (const auto &h : filter.pinned()) {
+				pinnedArr.append(double(h->peer->id.value));
+			}
+			for (const auto &h : filter.never()) {
+				neverArr.append(double(h->peer->id.value));
+			}
+			obj.insert(u"always"_q, alwaysArr);
+			obj.insert(u"pinned"_q, pinnedArr);
+			obj.insert(u"never"_q, neverArr);
+			localArr.append(obj);
+		}
+	}
+	root.insert(u"no_non_admin_ids"_q, nonAdminArr);
+	root.insert(u"local_filters"_q, localArr);
+	QSaveFile file(Novagram::DataFilePath(u"novagram_local_folders.json"_q));
+	if (file.open(QIODevice::WriteOnly)) {
+		file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+		file.commit();
 	}
 }
 
@@ -876,16 +1004,24 @@ void ChatFilters::saveOrder(
 	api->request(_saveOrderRequestId).cancel();
 
 	auto ids = QVector<MTPint>();
+	auto cloudIds = QVector<MTPint>();
 	ids.reserve(order.size());
+	cloudIds.reserve(order.size());
 	for (const auto id : order) {
 		ids.push_back(MTP_int(id));
+		if (id < 1000) {
+			cloudIds.push_back(MTP_int(id));
+		}
 	}
 	const auto wrapped = MTP_vector<MTPint>(ids);
 
 	apply(MTP_updateDialogFilterOrder(wrapped));
-	_saveOrderRequestId = api->request(MTPmessages_UpdateDialogFiltersOrder(
-		wrapped
-	)).afterRequest(_saveOrderAfterId).send();
+	saveLocal();
+	if (!cloudIds.isEmpty()) {
+		_saveOrderRequestId = api->request(MTPmessages_UpdateDialogFiltersOrder(
+			MTP_vector<MTPint>(cloudIds)
+		)).afterRequest(_saveOrderAfterId).send();
+	}
 }
 
 bool ChatFilters::archiveNeeded() const {

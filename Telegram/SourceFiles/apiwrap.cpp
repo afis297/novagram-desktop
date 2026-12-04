@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 
 #include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_options.h"
 #include "ui/toast/toast.h"
 
 #include "api/api_authorizations.h"
@@ -1520,6 +1521,10 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
+	if (Novagram::OptionGhostReadMessages.value()
+		&& !Novagram::IsGhostReadBypassed()) {
+		return;
+	}
 	if (!item->markContentsRead(true) || !item->isRegular()) {
 		return;
 	}
@@ -3912,6 +3917,17 @@ void ApiWrap::sendAction(const SendAction &action) {
 		const auto sublist = monoforumPeerId
 			? action.history->peer->monoforumSublistFor(monoforumPeerId)
 			: nullptr;
+		const auto bypass = Novagram::OptionGhostReadMessages.value()
+			&& Novagram::OptionGhostReadOnReply.value()
+			&& !Novagram::IsGhostReadBypassed();
+		if (bypass) {
+			Novagram::SetGhostReadBypassed(true);
+		}
+		const auto guard = gsl::finally([&] {
+			if (bypass) {
+				Novagram::SetGhostReadBypassed(false);
+			}
+		});
 		if (topic) {
 			topic->readTillEnd();
 		} else if (sublist && sublist->parentChat()) {

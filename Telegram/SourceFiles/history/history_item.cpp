@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 
 #include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_privacy.h"
 #include "novagram/novagram_tags.h"
 #include "novagram/novagram_options.h"
@@ -2560,14 +2561,26 @@ void HistoryItem::applyEdition(HistoryMessageEdition &&edition) {
 		: checkedMedia
 		? edition.textWithEntities
 		: EnsureNonEmpty(edition.textWithEntities);
-	if (Novagram::OptionSaveEditedMessages.value() && !out() && !updatingSavedLocalEdit) {
+	const auto keepScope = history()->peer->isUser()
+		? Novagram::Keep::Scope::User
+		: history()->peer->isBroadcast()
+		? Novagram::Keep::Scope::Channel
+		: Novagram::Keep::Scope::Group;
+	if (Novagram::Keep::KeepEdited(history()->peer->id.value, keepScope)
+		&& !out()
+		&& !updatingSavedLocalEdit) {
 		const auto old = originalText();
 		if (!old.text.isEmpty() && old.text != updatedText.text) {
 			const auto marker = u"\n\n✏️ [Было: "_q;
+			const auto idx = old.text.indexOf(marker);
+			const auto prevText = (idx >= 0) ? old.text.mid(0, idx) : old.text;
+			Novagram::EditHistory::Record(
+				history()->peer->id.value,
+				id.bare,
+				prevText,
+				edition.editDate);
 			if (!updatedText.text.contains(marker)) {
-				if (old.text.contains(marker)) {
-					const auto idx = old.text.indexOf(marker);
-					const auto prevText = old.text.mid(0, idx);
+				if (idx >= 0) {
 					const auto existingHistory = old.text.mid(idx);
 					updatedText.text.append(existingHistory + u"\n✏️ [Было: "_q + prevText + u']');
 				} else {

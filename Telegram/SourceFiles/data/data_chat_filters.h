@@ -55,6 +55,7 @@ public:
 
 		NewChats      = (1 << 11), // Telegram Business exceptions.
 		ExistingChats = (1 << 12),
+		NoNonAdmin    = (1 << 13), // NovaGram: exclude chats where not admin.
 	};
 	friend constexpr inline bool is_flag_type(Flag) { return true; };
 	using Flags = base::flags<Flag>;
@@ -217,6 +218,9 @@ public:
 	void requestToggleTags(bool value, Fn<void()> fail);
 
 private:
+	void loadLocal();
+	void saveLocal() const;
+
 	struct MoreChatsData {
 		std::vector<not_null<PeerData*>> missing;
 		crl::time lastUpdate = 0;

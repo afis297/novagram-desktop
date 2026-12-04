@@ -33,6 +33,7 @@ constexpr auto kAllTypes = {
 	Flag::NoMuted,
 	Flag::NoRead,
 	Flag::NoArchived,
+	Flag::NoNonAdmin,
 };
 
 } // namespace

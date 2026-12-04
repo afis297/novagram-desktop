@@ -18,8 +18,16 @@ namespace Novagram::Keep {
 void Load();
 void Save();
 
+enum class Scope {
+	User = 0,
+	Group = 1,
+	Channel = 2,
+};
+
 [[nodiscard]] bool KeepDeleted(quint64 dialogId);
 [[nodiscard]] bool KeepEdited(quint64 dialogId);
+[[nodiscard]] bool KeepDeleted(quint64 dialogId, Scope scope);
+[[nodiscard]] bool KeepEdited(quint64 dialogId, Scope scope);
 
 enum class Mode {
 	Inherit = 0,
@@ -29,6 +37,10 @@ enum class Mode {
 
 [[nodiscard]] Mode GetMode(quint64 dialogId);
 void SetMode(quint64 dialogId, Mode mode);
+void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow);
+void SetEditedOverride(quint64 dialogId, std::optional<bool> allow);
+[[nodiscard]] std::optional<bool> GetDeletedOverride(quint64 dialogId);
+[[nodiscard]] std::optional<bool> GetEditedOverride(quint64 dialogId);
 [[nodiscard]] bool HasOverride(quint64 dialogId);
 
 // Compact JSON in the shape Android expects: {"always":[...],"deleted_off":[...],"edited_off":[...]}
@@ -41,3 +53,25 @@ int MergeJson(const QByteArray &json);
 [[nodiscard]] const QSet<quint64> &EditedOffSet();
 
 } // namespace Novagram::Keep
+
+namespace Window {
+class SessionController;
+} // namespace Window
+
+namespace Novagram::Keep {
+
+void ShowConfigBox(not_null<Window::SessionController*> controller);
+
+} // namespace Novagram::Keep
+
+namespace Novagram::EditHistory {
+
+void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate);
+[[nodiscard]] bool Has(quint64 peerId, int64 msgId);
+void ShowBox(
+	not_null<Window::SessionController*> controller,
+	quint64 peerId,
+	int64 msgId,
+	const QString &currentText);
+
+} // namespace Novagram::EditHistory

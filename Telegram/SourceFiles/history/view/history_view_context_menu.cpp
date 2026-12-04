@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_context_menu.h"
 
+#include "novagram/novagram_keep.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_editing.h"
 #include "api/api_global_privacy.h"
@@ -1496,6 +1497,26 @@ void AddTopMessageActions(
 				Novagram::Tags::ShowEditMessageTagsBox(controller, itemId);
 			}),
 			&st::menuIconTagEdit);
+	}
+	if (request.item) {
+		const auto peerId = request.item->history()->peer->id.value;
+		const auto msgId = request.item->id.bare;
+		const auto currentText = request.item->originalText().text;
+		if (Novagram::EditHistory::Has(peerId, msgId)
+			|| currentText.contains(u"✏️ [Было: "_q)) {
+			const auto isRu = Lang::Id().startsWith(u"ru"_q);
+			const auto controller = list->controller();
+			menu->addAction(
+				isRu ? u"История правок"_q : u"Edit history"_q,
+				crl::guard(controller, [=] {
+					Novagram::EditHistory::ShowBox(
+						controller,
+						peerId,
+						msgId,
+						currentText);
+				}),
+				&st::menuIconEdit);
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_options.h"
 #include "novagram/novagram_theme.h"
 #include "novagram/novagram_adblock.h"
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_privacy.h"
 
 #include "base/options.h"
@@ -31,12 +32,12 @@ namespace Novagram {
 void NovaGramSettingsBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller) {
+	const auto isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
 	box->setStyle(st::layerBox);
-	box->setTitle(rpl::single(u"NovaGram Settings"_q));
+	box->setTitle(rpl::single(isRu ? u"Настройки NovaGram"_q : u"NovaGram Settings"_q));
 	box->setWidth(st::boxWideWidth);
 
 	const auto container = box->verticalLayout();
-	const auto isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
 	const auto window = &controller->window();
 
 	const auto addOptionToggle = [&](
@@ -97,6 +98,21 @@ void NovaGramSettingsBox(
 		OptionAllowCopyProtected,
 		u"Копирование в защищенных чатах"_q,
 		u"Allow copy in protected chats"_q);
+
+	addOptionToggle(
+		OptionLocalPremium,
+		u"Локальный Telegram Premium"_q,
+		u"Local Telegram Premium"_q);
+
+	addOptionToggle(
+		OptionDeletedGhostIcon,
+		u"Призрак у удалённых аккаунтов"_q,
+		u"Ghost icon on deleted accounts"_q);
+
+	addOptionToggle(
+		OptionUnlimitedLocalFolders,
+		u"Локальные папки без лимитов"_q,
+		u"Unlimited local folders & pins"_q);
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
@@ -200,6 +216,42 @@ void NovaGramSettingsBox(
 		OptionSaveEditedMessages,
 		u"Сохранять измененные сообщения"_q,
 		u"Save edited messages"_q);
+
+	const auto keepConfig = container->add(
+		object_ptr<Ui::SettingsButton>(
+			container,
+			rpl::single(isRu
+				? u"Настроить по типам (ЛС / Группы / Каналы)..."_q
+				: u"Configure per type (Users / Groups / Channels)..."_q),
+			st::settingsButtonNoIcon));
+	keepConfig->setClickedCallback([=] {
+		Novagram::Keep::ShowConfigBox(controller);
+	});
+
+	addOptionToggle(
+		OptionGhostReadMessages,
+		u"Призрак: не читать сообщения"_q,
+		u"Ghost: don't read messages"_q);
+
+	addOptionToggle(
+		OptionGhostReadStories,
+		u"Призрак: не читать истории"_q,
+		u"Ghost: don't read stories"_q);
+
+	addOptionToggle(
+		OptionGhostTyping,
+		u"Призрак: скрывать «печатает»"_q,
+		u"Ghost: hide typing status"_q);
+
+	addOptionToggle(
+		OptionGhostOnline,
+		u"Призрак: скрывать статус «в сети»"_q,
+		u"Ghost: hide online status"_q);
+
+	addOptionToggle(
+		OptionGhostReadOnReply,
+		u"Призрак: читать при ответе"_q,
+		u"Ghost: mark read on reply"_q);
 
 	addOptionToggle(
 		OptionConfirmCalls,

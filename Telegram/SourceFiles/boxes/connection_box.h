@@ -110,6 +110,7 @@ public:
 	void addNewItem(const ProxyData &proxy, bool apply = true);
 
 	rpl::producer<ItemView> views() const;
+	[[nodiscard]] rpl::producer<std::vector<int>> orderChanges() const;
 
 	rpl::producer<bool> listShareableChanges() const;
 
@@ -148,6 +149,7 @@ private:
 	int _idCounter = 0;
 	std::vector<Item> _list;
 	rpl::event_stream<ItemView> _views;
+	rpl::event_stream<std::vector<int>> _orderChanges;
 	base::Timer _saveTimer;
 	rpl::event_stream<ProxyData::Settings> _proxySettingsChanges;
 	std::shared_ptr<Ui::Show> _show;

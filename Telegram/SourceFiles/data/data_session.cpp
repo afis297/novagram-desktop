@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_session.h"
 
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_options.h"
 
 #include "main/main_session.h"
@@ -3020,6 +3021,9 @@ rpl::producer<int> Session::maxPinnedChatsLimitValue(
 	// premium-ly added chats from the pinned list because of sync issues.
 	return _session->appConfig().value(
 	) | rpl::map([folder, limits = Data::PremiumLimits(_session)] {
+		if (Novagram::OptionUnlimitedLocalFolders.value()) {
+			return 1000;
+		}
 		return folder
 			? limits.dialogsFolderPinnedPremium()
 			: limits.dialogsPinnedPremium();
@@ -3034,6 +3038,9 @@ rpl::producer<int> Session::maxPinnedChatsLimitValue(
 	// premium-ly added chats from the pinned list because of sync issues.
 	return _session->appConfig().value(
 	) | rpl::map([limits = Data::PremiumLimits(_session)] {
+		if (Novagram::OptionUnlimitedLocalFolders.value()) {
+			return 1000;
+		}
 		return limits.dialogFiltersChatsPremium();
 	});
 }
@@ -3423,7 +3430,11 @@ void Session::processMessagesDeleted(
 		const auto i = list ? list->find(messageId.v) : Messages::iterator();
 		if (list && i != list->end()) {
 			const auto history = i->second->history();
-			if (Novagram::OptionSaveDeletedMessages.value() && !isLocallyDeleted(messageId.v)) {
+			const auto scope = history->peer->isBroadcast()
+				? Novagram::Keep::Scope::Channel
+				: Novagram::Keep::Scope::Group;
+			if (Novagram::Keep::KeepDeleted(history->peer->id.value, scope)
+				&& !isLocallyDeleted(messageId.v)) {
 				i->second->markDeleted();
 			} else {
 				toDestroy.push_back(i->second);
@@ -3453,7 +3464,11 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 	for (const auto &messageId : data) {
 		if (const auto item = nonChannelMessage(messageId.v)) {
 			const auto history = item->history();
-			if (Novagram::OptionSaveDeletedMessages.value() && !isLocallyDeleted(messageId.v)) {
+			const auto scope = history->peer->isUser()
+				? Novagram::Keep::Scope::User
+				: Novagram::Keep::Scope::Group;
+			if (Novagram::Keep::KeepDeleted(history->peer->id.value, scope)
+				&& !isLocallyDeleted(messageId.v)) {
 				item->markDeleted();
 			} else {
 				toDestroy.push_back(item);

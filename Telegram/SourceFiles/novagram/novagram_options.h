@@ -19,5 +19,22 @@ extern base::options::toggle OptionBlockBotWebApps;
 extern base::options::toggle OptionBlockBotHtmlWidgets;
 extern base::options::toggle OptionSaveDeletedMessages;
 extern base::options::toggle OptionSaveEditedMessages;
+extern base::options::toggle OptionSaveDeletedUsers;
+extern base::options::toggle OptionSaveDeletedGroups;
+extern base::options::toggle OptionSaveDeletedChannels;
+extern base::options::toggle OptionSaveEditedUsers;
+extern base::options::toggle OptionSaveEditedGroups;
+extern base::options::toggle OptionSaveEditedChannels;
+extern base::options::toggle OptionGhostReadMessages;
+extern base::options::toggle OptionGhostReadStories;
+extern base::options::toggle OptionGhostTyping;
+extern base::options::toggle OptionGhostOnline;
+extern base::options::toggle OptionGhostReadOnReply;
+extern base::options::toggle OptionLocalPremium;
+extern base::options::toggle OptionDeletedGhostIcon;
+extern base::options::toggle OptionUnlimitedLocalFolders;
+
+[[nodiscard]] bool IsGhostReadBypassed();
+void SetGhostReadBypassed(bool value);
 
 } // namespace Novagram

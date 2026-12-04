@@ -788,7 +788,8 @@ void EditFilterBox(
 		| Flag::Bots;
 	constexpr auto kExcludeTypes = Flag::NoMuted
 		| Flag::NoArchived
-		| Flag::NoRead;
+		| Flag::NoRead
+		| Flag::NoNonAdmin;
 
 	box->setFocusCallback([=] {
 		name->setFocusFast();
@@ -1207,16 +1208,14 @@ void EditExistingFilter(
 	const auto doneCallback = [=](const Data::ChatFilter &result) {
 		Expects(id == result.id());
 
-		const auto tl = result.tl();
-		session->data().chatsFilters().apply(MTP_updateDialogFilter(
-			MTP_flags(MTPDupdateDialogFilter::Flag::f_filter),
-			MTP_int(id),
-			tl));
-		session->api().request(MTPmessages_UpdateDialogFilter(
-			MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
-			MTP_int(id),
-			tl
-		)).send();
+		session->data().chatsFilters().set(result);
+		if (id < 1000) {
+			session->api().request(MTPmessages_UpdateDialogFilter(
+				MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
+				MTP_int(id),
+				result.tl()
+			)).send();
+		}
 	};
 	const auto saveAnd = [=](
 			const Data::ChatFilter &data,
