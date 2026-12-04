@@ -131,6 +131,7 @@ base::options::toggle OptionGhostReadOnReply({
 base::options::toggle OptionLocalPremium({
 	.id = "local-premium",
 	.name = "Local Telegram Premium",
+	.defaultValue = true,
 });
 
 base::options::toggle OptionDeletedGhostIcon({

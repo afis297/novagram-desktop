@@ -159,7 +159,7 @@ void NovaGramSettingsBox(
 				? stepOpt.value()
 				: (base::options::lookup<bool>(Ui::kOptionSmoothScrollFast).value() ? 30 : 0),
 			0,
-			100);
+			500);
 
 		container->add(
 			object_ptr<Ui::FlatLabel>(
@@ -173,7 +173,7 @@ void NovaGramSettingsBox(
 			st::settingsScale,
 			st::settingsScaleLabel,
 			st::normalFont->spacew * 2,
-			st::settingsScaleLabel.style.font->width("+100%"),
+			st::settingsScaleLabel.style.font->width("+500%"),
 			true);
 		container->add(
 			std::move(sliderWithLabel.widget),
@@ -187,8 +187,8 @@ void NovaGramSettingsBox(
 		updateLabel(initialPercent);
 
 		slider->setPseudoDiscrete(
-			21,
-			[](int index) { return index * 5; },
+			51,
+			[](int index) { return index * 10; },
 			initialPercent,
 			[=](int percent) {
 				updateLabel(percent);

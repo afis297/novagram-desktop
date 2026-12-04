@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_search_tags.h"
 
+#include "novagram/novagram_tags_box.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "boxes/premium_preview_box.h"
 #include "core/click_handler_types.h"
@@ -46,9 +47,7 @@ namespace {
 	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
 		const auto my = context.other.value<ClickHandlerContext>();
 		if (const auto controller = my.sessionWindow.get()) {
-			ShowPremiumPreviewBox(
-				controller,
-				PremiumFeature::TagsForMessages);
+			Novagram::Tags::ShowTagsBox(controller);
 		}
 	});
 }
