@@ -3763,6 +3763,31 @@ void Widget::searchReceived(
 			}
 		}
 	}
+	if (type.start && !_searchQueryTags.empty() && messages.empty()) {
+		const auto peer = searchInPeer() ? searchInPeer() : session().user().get();
+		if (const auto history = session().data().historyLoaded(peer)) {
+			for (auto b = history->blocks.rbegin(); b != history->blocks.rend(); ++b) {
+				const auto &list = (*b)->messages;
+				for (auto m = list.rbegin(); m != list.rend(); ++m) {
+					const auto item = (*m)->data();
+					const auto chosen = item->chosenReactions();
+					auto hasTag = false;
+					for (const auto &tag : _searchQueryTags) {
+						if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
+							hasTag = true;
+							break;
+						}
+					}
+					if (hasTag
+						&& (_searchQuery.isEmpty()
+							|| item->originalText().text.contains(_searchQuery, Qt::CaseInsensitive))) {
+						messages.push_back(item);
+						++fullCount;
+					}
+				}
+			}
+		}
+	}
 	_inner->searchReceived(messages, inject, type, fullCount);
 
 	process->requestId = 0;

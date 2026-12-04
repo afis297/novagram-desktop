@@ -246,6 +246,28 @@ void MessagesSearch::searchReceived(
 			}
 		}
 	}
+	if (!_offsetId && !_request.tags.empty() && found.messages.empty()) {
+		for (auto b = _history->blocks.rbegin(); b != _history->blocks.rend(); ++b) {
+			const auto &list = (*b)->messages;
+			for (auto m = list.rbegin(); m != list.rend(); ++m) {
+				const auto item = (*m)->data();
+				const auto chosen = item->chosenReactions();
+				auto hasTag = false;
+				for (const auto &tag : _request.tags) {
+					if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
+						hasTag = true;
+						break;
+					}
+				}
+				if (hasTag
+					&& (_request.query.isEmpty()
+						|| item->originalText().text.contains(_request.query, Qt::CaseInsensitive))) {
+					found.messages.push_back(item->fullId());
+					++found.total;
+				}
+			}
+		}
+	}
 	if (!_offsetId) {
 		_cacheOfStartByToken.emplace(nextToken, result);
 	}
