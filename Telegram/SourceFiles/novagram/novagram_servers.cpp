@@ -1005,11 +1005,43 @@ void CheckServerOnline(
 	if (headerEnd < 0) {
 		return std::nullopt;
 	}
-	const auto statusLine = raw.left(raw.indexOf("\r\n"));
+	const auto headers = raw.left(headerEnd);
+	const auto statusLine = headers.left(headers.indexOf("\r\n"));
 	if (!statusLine.contains(" 200 ")) {
 		return std::nullopt;
 	}
-	return raw.mid(headerEnd + 4);
+	auto body = raw.mid(headerEnd + 4);
+	if (headers.toLower().contains("transfer-encoding: chunked")) {
+		QByteArray decoded;
+		int pos = 0;
+		while (pos < body.size()) {
+			const auto lineEnd = body.indexOf("\r\n", pos);
+			if (lineEnd < 0) {
+				break;
+			}
+			auto sizeHex = body.mid(pos, lineEnd - pos).trimmed();
+			const auto semi = sizeHex.indexOf(';');
+			if (semi >= 0) {
+				sizeHex = sizeHex.left(semi);
+			}
+			bool ok = false;
+			const auto chunkSize = sizeHex.toInt(&ok, 16);
+			if (!ok || chunkSize < 0) {
+				return std::nullopt;
+			}
+			pos = lineEnd + 2;
+			if (chunkSize == 0) {
+				break;
+			}
+			if (pos + chunkSize > body.size()) {
+				return std::nullopt;
+			}
+			decoded.append(body.constData() + pos, chunkSize);
+			pos += chunkSize + 2;
+		}
+		return decoded;
+	}
+	return body;
 }
 
 void FetchServerInfo(

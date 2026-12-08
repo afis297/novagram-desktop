@@ -106,6 +106,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
+#include "novagram/novagram_filters.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
@@ -613,6 +615,10 @@ ListWidget::ListWidget(
 	setAttribute(Qt::WA_AcceptTouchEvents);
 	setMouseTracking(true);
 	setAccessibleName(tr::lng_sr_message_list(tr::now));
+
+	// Novagram: keeps the filter verdict cache in sync with edits and
+	// deletions. Subscribes once per data session, not per message.
+	Novagram::Filters::Observe(&_session->data());
 	if (const auto scroll = _delegate->listScrollArea()) {
 		scroll->lockWheelDirection();
 		const auto crossAxis = [=](QPoint delta, Qt::ScrollPhase phase) {
@@ -961,6 +967,11 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 	auto nearestIndex = -1;
 	const auto pushItem = [&](const FullMsgId &fullId) {
 		if (const auto item = session().data().message(fullId)) {
+			// Novagram: regex filters drop matching messages from the view
+			// model, so they take no space and no timeline slot.
+			if (Novagram::Filters::ShouldHide(item)) {
+				return;
+			}
 			if (_slice.nearestToAround == fullId) {
 				nearestIndex = int(_items.size());
 			}

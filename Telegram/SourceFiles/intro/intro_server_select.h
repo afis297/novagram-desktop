@@ -55,7 +55,6 @@ private:
 	const not_null<Ui::ScrollArea*> _scroll;
 	const not_null<Ui::RpWidget*> _rowsContainer;
 	const not_null<Ui::FlatLabel*> _ownTitle;
-	const not_null<Ui::FlatLabel*> _ownDescription;
 	object_ptr<Ui::RoundButton> _addServer;
 	base::Timer _statusTimer;
 };

@@ -217,10 +217,6 @@ void StoryDraftsBox(
 			++count;
 		}
 		if (!count) {
-			if (!choosing) {
-				box->closeBox();
-				return;
-			}
 			content->add(
 				object_ptr<Ui::FlatLabel>(
 					content,

@@ -380,7 +380,6 @@ private:
 	void addSetPersonalChannel();
 	void addNovagramE2ee();
 	void addNovagramAdBlock();
-	void addNovagramTags();
 	void addNovagramKeep();
 	void addNovagramCopyInfo();
 
@@ -2014,7 +2013,6 @@ void Filler::fillHistoryActions() {
 	addInfo();
 	addNovagramE2ee();
 	addNovagramAdBlock();
-	addNovagramTags();
 	addNovagramKeep();
 	addNovagramCopyInfo();
 	addViewAsTopics();
@@ -2041,7 +2039,6 @@ void Filler::fillHistoryActions() {
 void Filler::fillProfileActions() {
 	addTTLSubmenu(true);
 	addNovagramE2ee();
-	addNovagramTags();
 	addNovagramKeep();
 	addNovagramCopyInfo();
 	addSupportInfo();
@@ -2317,17 +2314,6 @@ void Filler::addNovagramAdBlock() {
 		&st::menuIconManage);
 }
 
-void Filler::addNovagramTags() {
-	if (!_peer || !_peer->isSelf()) {
-		return;
-	}
-	const auto isRu = Lang::Id().startsWith(u"ru"_q);
-	_addAction(
-		isRu ? u"Локальные теги и синхронизация"_q : u"Local tags & sync"_q,
-		[=] { Novagram::Tags::ShowTagsBox(_controller); },
-		&st::menuIconTagFilter);
-}
-
 void Filler::addNovagramKeep() {
 	if (!_peer || _peer->isSelf()) {
 		return;
@@ -2360,9 +2346,9 @@ void Filler::addNovagramKeep() {
 			menu->addSeparator();
 			menu->addAction(
 				(delOv == true
-					? (isRu ? u"✓ Удалённые: всегда"_q : u"✓ Deleted: always"_q)
+					? (isRu ? u"Удалённые: всегда"_q : u"Deleted: always"_q)
 					: delOv == false
-					? (isRu ? u"✗ Удалённые: никогда"_q : u"✗ Deleted: never"_q)
+					? (isRu ? u"Удалённые: никогда"_q : u"Deleted: never"_q)
 					: (isRu ? u"Удалённые: по умолчанию"_q : u"Deleted: default"_q)),
 				[=] {
 					const auto next = (delOv == std::nullopt)
@@ -2374,9 +2360,9 @@ void Filler::addNovagramKeep() {
 				});
 			menu->addAction(
 				(editOv == true
-					? (isRu ? u"✓ Правки: всегда"_q : u"✓ Edits: always"_q)
+					? (isRu ? u"Правки: всегда"_q : u"Edits: always"_q)
 					: editOv == false
-					? (isRu ? u"✗ Правки: никогда"_q : u"✗ Edits: never"_q)
+					? (isRu ? u"Правки: никогда"_q : u"Edits: never"_q)
 					: (isRu ? u"Правки: по умолчанию"_q : u"Edits: default"_q)),
 				[=] {
 					const auto next = (editOv == std::nullopt)
@@ -2385,6 +2371,22 @@ void Filler::addNovagramKeep() {
 						? std::optional<bool>(false)
 						: std::nullopt;
 					Novagram::Keep::SetEditedOverride(peerId, next);
+				});
+			menu->addSeparator();
+			const auto ghostMode = Novagram::Ghost::GetMode(peerId);
+			menu->addAction(
+				(ghostMode == Novagram::Keep::Mode::Always
+					? (isRu ? u"Призрак: всегда"_q : u"Ghost: always"_q)
+					: ghostMode == Novagram::Keep::Mode::Never
+					? (isRu ? u"Призрак: выкл"_q : u"Ghost: never"_q)
+					: (isRu ? u"Призрак: по умолчанию"_q : u"Ghost: default"_q)),
+				[=] {
+					const auto next = (ghostMode == Novagram::Keep::Mode::Inherit)
+						? Novagram::Keep::Mode::Always
+						: (ghostMode == Novagram::Keep::Mode::Always)
+						? Novagram::Keep::Mode::Never
+						: Novagram::Keep::Mode::Inherit;
+					Novagram::Ghost::SetMode(peerId, next);
 				});
 			menu->addSeparator();
 			menu->addAction(

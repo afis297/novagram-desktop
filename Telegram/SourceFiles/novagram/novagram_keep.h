@@ -64,10 +64,22 @@ void ShowConfigBox(not_null<Window::SessionController*> controller);
 
 } // namespace Novagram::Keep
 
+namespace Novagram::Ghost {
+
+[[nodiscard]] bool ShouldGhost(quint64 dialogId, Keep::Scope scope);
+[[nodiscard]] Keep::Mode GetMode(quint64 dialogId);
+void SetMode(quint64 dialogId, Keep::Mode mode);
+[[nodiscard]] QByteArray ExportJson();
+int MergeJson(const QByteArray &json);
+
+} // namespace Novagram::Ghost
+
 namespace Novagram::EditHistory {
 
 void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate);
 [[nodiscard]] bool Has(quint64 peerId, int64 msgId);
+[[nodiscard]] QByteArray ExportJson();
+int MergeJson(const QByteArray &json);
 void ShowBox(
 	not_null<Window::SessionController*> controller,
 	quint64 peerId,

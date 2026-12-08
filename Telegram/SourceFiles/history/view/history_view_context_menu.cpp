@@ -1487,17 +1487,6 @@ void AddTopMessageActions(
 	AddFactcheckAction(menu, request, list);
 	AddPinMessageAction(menu, request, list);
 	AddViewStatisticsAction(menu, request, list);
-	if (request.item && request.item->history()->peer->isSelf()) {
-		const auto isRu = Lang::Id().startsWith(u"ru"_q);
-		const auto controller = list->controller();
-		const auto itemId = request.item->id;
-		menu->addAction(
-			isRu ? u"Метки сообщения..."_q : u"Message tags..."_q,
-			crl::guard(controller, [=] {
-				Novagram::Tags::ShowEditMessageTagsBox(controller, itemId);
-			}),
-			&st::menuIconTagEdit);
-	}
 	if (request.item) {
 		const auto peerId = request.item->history()->peer->id.value;
 		const auto msgId = request.item->id.bare;

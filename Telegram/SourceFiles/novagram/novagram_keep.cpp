@@ -32,6 +32,74 @@ This file is part of Novagram Desktop Client.
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 
+namespace Novagram {
+namespace {
+
+QJsonArray ToArray(const QSet<quint64> &set) {
+	QJsonArray arr;
+	for (const auto id : set) {
+		arr.append(QString::number(id));
+	}
+	return arr;
+}
+
+QSet<quint64> FromArray(const QJsonArray &arr) {
+	QSet<quint64> set;
+	for (const auto &value : arr) {
+		bool ok = false;
+		if (value.isString()) {
+			const auto s = value.toString();
+			if (s.startsWith('-')) {
+				const auto signedId = s.toLongLong(&ok);
+				if (ok && signedId < 0) {
+					if (signedId <= -1000000000000LL) {
+						set.insert(quint64(-signedId - 1000000000000LL) | (quint64(2) << 48));
+					} else {
+						set.insert(quint64(-signedId) | (quint64(1) << 48));
+					}
+				}
+			} else {
+				const auto id = s.toULongLong(&ok);
+				if (ok && id != 0) {
+					set.insert(id);
+				}
+			}
+		} else {
+			const auto num = value.toDouble();
+			if (num < 0) {
+				const auto signedId = qint64(num);
+				if (signedId <= -1000000000000LL) {
+					set.insert(quint64(-signedId - 1000000000000LL) | (quint64(2) << 48));
+				} else {
+					set.insert(quint64(-signedId) | (quint64(1) << 48));
+				}
+			} else if (num > 0) {
+				set.insert(quint64(num));
+			}
+		}
+	}
+	return set;
+}
+
+QJsonArray ToWireArray(const QSet<quint64> &set) {
+	QJsonArray arr;
+	for (const auto id : set) {
+		const auto shift = id >> 48;
+		const auto bare = id & 0xFFFFFFFFFFFFULL;
+		if (shift == 2) {
+			arr.append(QString::number(-1000000000000LL - qint64(bare)));
+		} else if (shift == 1) {
+			arr.append(QString::number(-qint64(bare)));
+		} else {
+			arr.append(QString::number(id));
+		}
+	}
+	return arr;
+}
+
+} // namespace
+} // namespace Novagram
+
 namespace Novagram::Keep {
 namespace {
 
@@ -57,30 +125,6 @@ bool &LoadedRef() {
 
 QString ConfigFilePath() {
 	return DataFilePath(u"novagram_keep.json"_q);
-}
-
-QJsonArray ToArray(const QSet<quint64> &set) {
-	QJsonArray arr;
-	for (const auto id : set) {
-		arr.append(QString::number(id));
-	}
-	return arr;
-}
-
-QSet<quint64> FromArray(const QJsonArray &arr) {
-	QSet<quint64> set;
-	for (const auto &value : arr) {
-		bool ok = false;
-		// Ids exceed 2^53 only for the highest channel ids, but the phone sends them as strings
-		// precisely so nothing is lost in JSON numbers.
-		const auto id = value.isString()
-			? value.toString().toULongLong(&ok)
-			: quint64(value.toDouble());
-		if (value.isString() ? ok : (value.toDouble() > 0)) {
-			set.insert(id);
-		}
-	}
-	return set;
 }
 
 } // namespace
@@ -261,9 +305,9 @@ void SetMode(quint64 dialogId, Mode mode) {
 QByteArray ExportJson() {
 	Load();
 	QJsonObject obj;
-	obj.insert(u"always"_q, ToArray(AlwaysRef()));
-	obj.insert(u"deleted_off"_q, ToArray(DeletedOffRef()));
-	obj.insert(u"edited_off"_q, ToArray(EditedOffRef()));
+	obj.insert(u"always"_q, ToWireArray(AlwaysRef()));
+	obj.insert(u"deleted_off"_q, ToWireArray(DeletedOffRef()));
+	obj.insert(u"edited_off"_q, ToWireArray(EditedOffRef()));
 	return QJsonDocument(obj).toJson(QJsonDocument::Compact);
 }
 
@@ -394,8 +438,8 @@ void ShowConfigBox(not_null<Window::SessionController*> controller) {
 				object_ptr<Ui::FlatLabel>(
 					container,
 					isRu
-						? u"Нет исключений. Настройте через меню чата (⋮ → Сохранение сообщений)."_q
-						: u"No exceptions. Configure via chat menu (⋮ → Keep messages)."_q,
+						? u"Нет исключений. Их можно задать в меню чата, раздел «Сохранение сообщений»."_q
+						: u"No exceptions. Set them from the chat menu, Keep messages."_q,
 					st::boxDividerLabel),
 				st::defaultBoxDividerLabelPadding);
 		} else {
@@ -431,6 +475,134 @@ void ShowConfigBox(not_null<Window::SessionController*> controller) {
 
 } // namespace Novagram::Keep
 
+namespace Novagram::Ghost {
+namespace {
+
+QSet<quint64> &AlwaysRef() {
+	static QSet<quint64> set;
+	return set;
+}
+
+QSet<quint64> &NeverRef() {
+	static QSet<quint64> set;
+	return set;
+}
+
+bool &LoadedRef() {
+	static bool loaded = false;
+	return loaded;
+}
+
+QString ConfigFilePath() {
+	return DataFilePath(u"novagram_ghost.json"_q);
+}
+
+void Load() {
+	if (LoadedRef()) {
+		return;
+	}
+	LoadedRef() = true;
+	auto file = QFile(ConfigFilePath());
+	if (!file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto doc = QJsonDocument::fromJson(file.readAll());
+	if (!doc.isObject()) {
+		return;
+	}
+	const auto obj = doc.object();
+	AlwaysRef() = FromArray(obj.value(u"always"_q).toArray());
+	NeverRef() = FromArray(obj.value(u"never"_q).toArray());
+}
+
+void Save() {
+	QJsonObject obj;
+	obj.insert(u"always"_q, ToArray(AlwaysRef()));
+	obj.insert(u"never"_q, ToArray(NeverRef()));
+	QSaveFile file(ConfigFilePath());
+	if (file.open(QIODevice::WriteOnly)) {
+		file.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+		file.commit();
+	}
+}
+
+} // namespace
+
+bool ShouldGhost(quint64 dialogId, Keep::Scope scope) {
+	Load();
+	if (NeverRef().contains(dialogId)) {
+		return false;
+	}
+	if (AlwaysRef().contains(dialogId)) {
+		return true;
+	}
+	switch (scope) {
+	case Keep::Scope::User: return OptionGhostUsers.value();
+	case Keep::Scope::Group: return OptionGhostGroups.value();
+	case Keep::Scope::Channel: return OptionGhostChannels.value();
+	}
+	return true;
+}
+
+Keep::Mode GetMode(quint64 dialogId) {
+	Load();
+	if (AlwaysRef().contains(dialogId)) {
+		return Keep::Mode::Always;
+	}
+	if (NeverRef().contains(dialogId)) {
+		return Keep::Mode::Never;
+	}
+	return Keep::Mode::Inherit;
+}
+
+void SetMode(quint64 dialogId, Keep::Mode mode) {
+	Load();
+	AlwaysRef().remove(dialogId);
+	NeverRef().remove(dialogId);
+	if (mode == Keep::Mode::Always) {
+		AlwaysRef().insert(dialogId);
+	} else if (mode == Keep::Mode::Never) {
+		NeverRef().insert(dialogId);
+	}
+	Save();
+}
+
+QByteArray ExportJson() {
+	Load();
+	QJsonObject obj;
+	obj.insert(u"always"_q, ToWireArray(AlwaysRef()));
+	obj.insert(u"never"_q, ToWireArray(NeverRef()));
+	return QJsonDocument(obj).toJson(QJsonDocument::Compact);
+}
+
+int MergeJson(const QByteArray &json) {
+	Load();
+	const auto doc = QJsonDocument::fromJson(json);
+	if (!doc.isObject()) {
+		return 0;
+	}
+	const auto obj = doc.object();
+	int changed = 0;
+	for (const auto id : FromArray(obj.value(u"always"_q).toArray())) {
+		if (!NeverRef().contains(id) && !AlwaysRef().contains(id)) {
+			AlwaysRef().insert(id);
+			++changed;
+		}
+	}
+	for (const auto id : FromArray(obj.value(u"never"_q).toArray())) {
+		if (!AlwaysRef().contains(id) && !NeverRef().contains(id)) {
+			NeverRef().insert(id);
+			++changed;
+		}
+	}
+	if (changed > 0) {
+		Save();
+	}
+	return changed;
+}
+
+} // namespace Novagram::Ghost
+
 namespace Novagram::EditHistory {
 namespace {
 
@@ -462,6 +634,81 @@ void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate
 bool Has(quint64 peerId, int64 msgId) {
 	const auto it = HistoryMap().constFind(Key(peerId, msgId));
 	return (it != HistoryMap().constEnd()) && !it->empty();
+}
+
+QByteArray ExportJson() {
+	QJsonArray arr;
+	for (auto it = HistoryMap().constBegin(); it != HistoryMap().constEnd(); ++it) {
+		const auto peerId = it.key().first;
+		const auto shift = peerId >> 48;
+		const auto bare = peerId & 0xFFFFFFFFFFFFULL;
+		const auto wirePeer = (shift == 2)
+			? QString::number(-1000000000000LL - qint64(bare))
+			: (shift == 1)
+			? QString::number(-qint64(bare))
+			: QString::number(peerId);
+		QJsonArray entries;
+		for (const auto &e : it.value()) {
+			QJsonObject eo;
+			eo.insert(u"date"_q, qint64(e.date));
+			eo.insert(u"text"_q, e.text);
+			entries.append(eo);
+		}
+		QJsonObject item;
+		item.insert(u"peer"_q, wirePeer);
+		item.insert(u"msgId"_q, qint64(it.key().second));
+		item.insert(u"entries"_q, entries);
+		arr.append(item);
+	}
+	return QJsonDocument(arr).toJson(QJsonDocument::Compact);
+}
+
+int MergeJson(const QByteArray &json) {
+	const auto doc = QJsonDocument::fromJson(json);
+	if (!doc.isArray()) {
+		return 0;
+	}
+	int added = 0;
+	for (const auto &val : doc.array()) {
+		const auto obj = val.toObject();
+		const auto peerStr = obj.value(u"peer"_q).toString();
+		const auto msgId = int64(obj.value(u"msgId"_q).toInteger());
+		if (peerStr.isEmpty() || msgId <= 0) {
+			continue;
+		}
+		quint64 peerId = 0;
+		bool ok = false;
+		if (peerStr.startsWith('-')) {
+			const auto signedId = peerStr.toLongLong(&ok);
+			if (ok && signedId < 0) {
+				peerId = (signedId <= -1000000000000LL)
+					? (quint64(-signedId - 1000000000000LL) | (quint64(2) << 48))
+					: (quint64(-signedId) | (quint64(1) << 48));
+			}
+		} else {
+			peerId = peerStr.toULongLong(&ok);
+		}
+		if (!ok || peerId == 0) {
+			continue;
+		}
+		auto &list = HistoryMap()[Key(peerId, msgId)];
+		for (const auto &ev : obj.value(u"entries"_q).toArray()) {
+			const auto eo = ev.toObject();
+			const auto text = eo.value(u"text"_q).toString();
+			const auto date = TimeId(eo.value(u"date"_q).toInteger());
+			if (text.isEmpty()) {
+				continue;
+			}
+			const auto exists = std::any_of(list.cbegin(), list.cend(), [&](const Entry &e) {
+				return e.text == text;
+			});
+			if (!exists) {
+				list.push_back(Entry{ .date = date, .text = text });
+				++added;
+			}
+		}
+	}
+	return added;
 }
 
 void ShowBox(

@@ -1852,6 +1852,13 @@ PRIVATE
     novagram/novagram_tags.h
     novagram/novagram_keep.cpp
     novagram/novagram_keep.h
+    novagram/novagram_filters.cpp
+    novagram/novagram_filters.h
+    novagram/novagram_filters_box.cpp
+    novagram/novagram_confirm.cpp
+    novagram/novagram_confirm.h
+    novagram/novagram_pangu.cpp
+    novagram/novagram_pangu.h
     novagram/novagram_tags_box.cpp
     novagram/novagram_tags_box.h
     novagram/novagram_options.cpp

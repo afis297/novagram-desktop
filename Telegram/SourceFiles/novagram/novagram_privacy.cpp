@@ -5,6 +5,8 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_paths.h"
 
 #include "core/application.h"
+#include "lang/lang_keys.h"
+#include "lang/lang_instance.h"
 #include "main/main_domain.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
@@ -73,11 +75,35 @@ const QColor kAvatarPalette[] = {
 	QColor(0x7e, 0x57, 0xc2), // Deep purple
 };
 
-const QString kUserNames[] = {
+const QString kUserNamesEn[] = {
 	u"Alex"_q, u"Jordan"_q, u"Taylor"_q, u"Morgan"_q,
 	u"Sam"_q, u"Chris"_q, u"Pat"_q, u"Robin"_q,
 	u"Casey"_q, u"Riley"_q, u"Jamie"_q, u"Avery"_q,
 };
+
+const QString kUserNamesRu[] = {
+	u"Саша"_q, u"Женя"_q, u"Валера"_q, u"Марго"_q,
+	u"Костя"_q, u"Аня"_q, u"Петя"_q, u"Рита"_q,
+	u"Кира"_q, u"Рома"_q, u"Юля"_q, u"Вова"_q,
+};
+
+// MaskedName runs for every peer on every repaint, and Lang::Id() builds a
+// fresh QString each call, so the answer is cached and refreshed only when
+// the interface language actually changes.
+bool RussianCached = false;
+rpl::lifetime RussianLifetime;
+
+[[nodiscard]] bool IsRussian() {
+	if (!RussianLifetime) {
+		auto &instance = Lang::GetInstance();
+		RussianCached = instance.id().startsWith(u"ru"_q);
+		instance.idChanges(
+		) | rpl::on_next([](const QString &id) {
+			RussianCached = id.startsWith(u"ru"_q);
+		}, RussianLifetime);
+	}
+	return RussianCached;
+}
 
 } // namespace
 
@@ -123,12 +149,15 @@ rpl::producer<bool> ScreenshotModeValue() {
 QString MaskedName(uint64 peerBareId, bool isUser, bool isChannel) {
 	const auto hash = uint32(peerBareId ^ (peerBareId >> 16));
 	const auto num = uint32(peerBareId % 1000);
+	const auto isRu = IsRussian();
 	if (isChannel) {
-		return u"Channel #%1"_q.arg(num);
+		return (isRu ? u"Канал #%1"_q : u"Channel #%1"_q).arg(num);
 	} else if (!isUser) {
-		return u"Group #%1"_q.arg(num);
+		return (isRu ? u"Группа #%1"_q : u"Group #%1"_q).arg(num);
 	}
-	const auto name = kUserNames[hash % 12];
+	const auto name = isRu
+		? kUserNamesRu[hash % 12]
+		: kUserNamesEn[hash % 12];
 	return u"%1 #%2"_q.arg(name).arg(num);
 }
 

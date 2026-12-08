@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_keep.h"
 #include "novagram/novagram_privacy.h"
 #include "novagram/novagram_tags.h"
+#include "novagram/novagram_pangu.h"
 #include "novagram/novagram_options.h"
 
 #include "api/api_premium.h"
@@ -2568,7 +2569,8 @@ void HistoryItem::applyEdition(HistoryMessageEdition &&edition) {
 		: Novagram::Keep::Scope::Group;
 	if (Novagram::Keep::KeepEdited(history()->peer->id.value, keepScope)
 		&& !out()
-		&& !updatingSavedLocalEdit) {
+		&& !updatingSavedLocalEdit
+		&& !Novagram::E2ee::LooksEncrypted(updatedText.text)) {
 		const auto old = originalText();
 		if (!old.text.isEmpty() && old.text != updatedText.text) {
 			const auto marker = u"\n\n✏️ [Было: "_q;
@@ -4318,6 +4320,15 @@ const TextWithEntities &HistoryItem::originalText() const {
 	if (Novagram::Privacy::IsScreenshotMode()) {
 		_maskedText = Novagram::Privacy::MaskText(baseText);
 		return _maskedText;
+	}
+	// Novagram: optional Pangu spacing for incoming text. Skipped when the
+	// message carries entities, because inserting characters would shift
+	// every link, mention and formatting range.
+	if (Novagram::OptionPanguOnReceive.value()
+		&& baseText.entities.empty()
+		&& !baseText.text.isEmpty()) {
+		_panguText = { Novagram::Pangu::Spacing(baseText.text), {} };
+		return _panguText;
 	}
 	return baseText;
 }

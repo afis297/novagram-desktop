@@ -128,6 +128,24 @@ base::options::toggle OptionGhostReadOnReply({
 	.name = "Ghost Mode: mark read on reply",
 });
 
+base::options::toggle OptionGhostUsers({
+	.id = "ghost-users",
+	.name = "Ghost Mode in private chats",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionGhostGroups({
+	.id = "ghost-groups",
+	.name = "Ghost Mode in groups",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionGhostChannels({
+	.id = "ghost-channels",
+	.name = "Ghost Mode in channels",
+	.defaultValue = true,
+});
+
 base::options::toggle OptionLocalPremium({
 	.id = "local-premium",
 	.name = "Local Telegram Premium",
@@ -144,6 +162,42 @@ base::options::toggle OptionUnlimitedLocalFolders({
 	.id = "unlimited-local-folders",
 	.name = "Unlimited local folders & pins",
 	.defaultValue = true,
+});
+
+base::options::toggle OptionFiltersEnabled({
+	.id = "filters-enabled",
+	.name = "Message filters",
+});
+
+base::options::toggle OptionFiltersInChats({
+	.id = "filters-in-chats",
+	.name = "Apply message filters in groups too",
+});
+
+base::options::toggle OptionFiltersCaseInsensitive({
+	.id = "filters-case-insensitive",
+	.name = "Message filters ignore case",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionConfirmSticker({
+	.id = "confirm-sticker",
+	.name = "Confirm sending stickers",
+});
+
+base::options::toggle OptionConfirmGif({
+	.id = "confirm-gif",
+	.name = "Confirm sending GIFs",
+});
+
+base::options::toggle OptionPanguOnSend({
+	.id = "pangu-on-send",
+	.name = "Add spaces between CJK and Latin on sending",
+});
+
+base::options::toggle OptionPanguOnReceive({
+	.id = "pangu-on-receive",
+	.name = "Add spaces between CJK and Latin in incoming messages",
 });
 
 namespace {

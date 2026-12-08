@@ -7,6 +7,8 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_adblock.h"
 #include "novagram/novagram_keep.h"
 #include "novagram/novagram_privacy.h"
+#include "novagram/novagram_tags_box.h"
+#include "novagram/novagram_filters.h"
 
 #include "base/options.h"
 #include "core/application.h"
@@ -96,7 +98,7 @@ void NovaGramSettingsBox(
 
 	addOptionToggle(
 		OptionAllowCopyProtected,
-		u"Копирование в защищенных чатах"_q,
+		u"Копирование в защищённых чатах"_q,
 		u"Allow copy in protected chats"_q);
 
 	addOptionToggle(
@@ -149,8 +151,8 @@ void NovaGramSettingsBox(
 
 	addBaseOptionToggle(
 		Ui::kOptionSmoothScrollJuicy,
-		u"Ультра-плавность (Juicy)"_q,
-		u"Ultra-juicy mode"_q);
+		u"Повышенная плавность"_q,
+		u"Extra smooth scrolling"_q);
 
 	{
 		auto &stepOpt = base::options::lookup<int>(Ui::kOptionSmoothScrollStepPercent);
@@ -209,20 +211,20 @@ void NovaGramSettingsBox(
 
 	addOptionToggle(
 		OptionSaveDeletedMessages,
-		u"Сохранять удаленные сообщения"_q,
+		u"Сохранять удалённые сообщения"_q,
 		u"Save deleted messages"_q);
 
 	addOptionToggle(
 		OptionSaveEditedMessages,
-		u"Сохранять измененные сообщения"_q,
+		u"Сохранять изменённые сообщения"_q,
 		u"Save edited messages"_q);
 
 	const auto keepConfig = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu
-				? u"Настроить по типам (ЛС / Группы / Каналы)..."_q
-				: u"Configure per type (Users / Groups / Channels)..."_q),
+				? u"Настройки по типам чатов"_q
+				: u"Settings per chat type"_q),
 			st::settingsButtonNoIcon));
 	keepConfig->setClickedCallback([=] {
 		Novagram::Keep::ShowConfigBox(controller);
@@ -254,9 +256,44 @@ void NovaGramSettingsBox(
 		u"Ghost: mark read on reply"_q);
 
 	addOptionToggle(
+		OptionGhostUsers,
+		u"Призрак в личных чатах"_q,
+		u"Ghost Mode in private chats"_q);
+
+	addOptionToggle(
+		OptionGhostGroups,
+		u"Призрак в группах"_q,
+		u"Ghost Mode in groups"_q);
+
+	addOptionToggle(
+		OptionGhostChannels,
+		u"Призрак в каналах"_q,
+		u"Ghost Mode in channels"_q);
+
+	addOptionToggle(
 		OptionConfirmCalls,
 		u"Подтверждение исходящих звонков"_q,
 		u"Confirm outgoing calls"_q);
+
+	addOptionToggle(
+		OptionConfirmSticker,
+		u"Подтверждение отправки стикеров"_q,
+		u"Confirm sending stickers"_q);
+
+	addOptionToggle(
+		OptionConfirmGif,
+		u"Подтверждение отправки GIF"_q,
+		u"Confirm sending GIFs"_q);
+
+	addOptionToggle(
+		OptionPanguOnSend,
+		u"Пробелы между иероглифами и латиницей при отправке"_q,
+		u"Space between CJK and Latin on sending"_q);
+
+	addOptionToggle(
+		OptionPanguOnReceive,
+		u"Пробелы в полученных сообщениях"_q,
+		u"Space between CJK and Latin in incoming"_q);
 
 	addOptionToggle(
 		OptionBlockBotWebApps,
@@ -299,7 +336,49 @@ void NovaGramSettingsBox(
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
 
-	// 4. Themes & Fonts
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
+	// 4. Message filters
+	Ui::AddSubsectionTitle(
+		container,
+		rpl::single(isRu ? u"Фильтры сообщений"_q : u"Message filters"_q));
+
+	addOptionToggle(
+		OptionFiltersEnabled,
+		u"Скрывать сообщения по шаблонам"_q,
+		u"Hide messages by pattern"_q);
+
+	addOptionToggle(
+		OptionFiltersInChats,
+		u"Применять и в группах"_q,
+		u"Apply in groups too"_q);
+
+	addOptionToggle(
+		OptionFiltersCaseInsensitive,
+		u"Не учитывать регистр"_q,
+		u"Ignore case"_q);
+
+	{
+		const auto count = Novagram::Filters::PatternsCount();
+		const auto editFilters = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu
+					? u"Шаблоны (%1)"_q.arg(count)
+					: u"Patterns (%1)"_q.arg(count)),
+				st::settingsButtonNoIcon));
+		editFilters->setClickedCallback([=] {
+			Novagram::Filters::ShowPatternsBox(controller);
+		});
+	}
+
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
+	// 5. Themes & Fonts
 	Ui::AddSubsectionTitle(
 		container,
 		rpl::single(isRu ? u"Темы и шрифты"_q : u"Themes & Fonts"_q));
@@ -395,6 +474,9 @@ void NovaGramSettingsBox(
 		}
 	}, blackGreenToggle->lifetime());
 
+	box->addButton(
+		rpl::single(isRu ? u"Синхронизация с телефоном"_q : u"Sync with phone"_q),
+		[=] { Novagram::Tags::ShowTagsBox(controller); });
 	box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
 }
 

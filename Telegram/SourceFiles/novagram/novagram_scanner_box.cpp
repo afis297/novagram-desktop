@@ -142,7 +142,7 @@ void ScannerBox::prepare() {
 		p.setPen(isScanning ? st::windowActiveTextFg : st::windowSubTextFg);
 		const auto statusStr = isScanning
 			? (_isRu ? u"Сканирование источников в процессе..."_q : u"Scanning sources in progress..."_q)
-			: (_isRu ? u"Готов к работе. Ручные прокси защищены от удаления."_q : u"Ready. User proxies are protected."_q);
+			: (_isRu ? u"Готово. Ручные прокси не удаляются."_q : u"Ready. User proxies are not deleted."_q);
 		p.drawText(QRect(16, 54, r.width() - 32, 18), Qt::AlignLeft | Qt::AlignVCenter, statusStr);
 	}, _statsCard->lifetime());
 
@@ -253,8 +253,8 @@ void ScannerBox::prepare() {
 	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 12));
 
 	appendLog(_isRu
-		? u"Сканер готов. Нажмите «Сканировать» для запуска."_q
-		: u"Scanner ready. Click \"Start scan\" to begin."_q);
+		? u"Сканер готов."_q
+		: u"Scanner ready."_q);
 	updateStats();
 	setDimensionsToContent(kBoxWidth, _content);
 }

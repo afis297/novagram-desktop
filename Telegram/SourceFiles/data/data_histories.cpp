@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_histories.h"
 
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_options.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -264,7 +265,13 @@ void Histories::readInboxTill(
 		bool force) {
 	Expects(IsServerMsgId(tillId) || (!tillId && !force));
 
+	const auto ghostScope = history->peer->isUser()
+		? Novagram::Keep::Scope::User
+		: history->peer->isBroadcast()
+		? Novagram::Keep::Scope::Channel
+		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostReadMessages.value()
+		&& Novagram::Ghost::ShouldGhost(history->peer->id.value, ghostScope)
 		&& !Novagram::IsGhostReadBypassed()) {
 		return;
 	}

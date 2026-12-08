@@ -320,11 +320,6 @@ ServerSelectWidget::ServerSelectWidget(
 		this,
 		tr::lng_novagram_server_selection_title(tr::now),
 		st::introTitle))
-, _ownDescription(
-	Ui::CreateChild<Ui::FlatLabel>(
-		this,
-		tr::lng_novagram_server_selection_subtitle(tr::now),
-		st::introDescription))
 , _addServer(
 	this,
 	rpl::single(tr::lng_novagram_server_add(tr::now)),
@@ -335,7 +330,6 @@ ServerSelectWidget::ServerSelectWidget(
 	setDescriptionText(TextWithEntities());
 
 	_ownTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
-	_ownDescription->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	_panel->setAttribute(Qt::WA_OpaquePaintEvent, false);
 	_panel->paintRequest(
@@ -608,16 +602,14 @@ void ServerSelectWidget::updateListGeometry() {
 	_ownTitle->moveToLeft(left, titleTop);
 
 	const auto descTop = _ownTitle->y() + _ownTitle->height() + 6;
-	_ownDescription->resizeToWidth(panelWidth - _addServer->width() - 12);
-	_ownDescription->moveToLeft(left, descTop);
 
-	// Add Server button aligned to the right of the description row
+	// Add Server button sits on its own row under the title
 	_addServer->moveToLeft(
 		left + panelWidth - _addServer->width(),
-		descTop + (_ownDescription->height() - _addServer->height()) / 2);
+		descTop);
 
-	// Panel starts right below description
-	const auto top = _ownDescription->y() + _ownDescription->height() + st::introServerListTop;
+	// Panel starts right below the button row
+	const auto top = descTop + _addServer->height() + st::introServerListTop;
 	const auto panelHeight = listPanelHeight(top);
 	_panel->setGeometry(left, top, panelWidth, panelHeight);
 

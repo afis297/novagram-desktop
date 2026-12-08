@@ -832,6 +832,7 @@ private:
 	TextWithEntities _text;
 	mutable TextWithEntities _e2eeDecryptedText;
 	mutable TextWithEntities _maskedText;
+	mutable TextWithEntities _panguText;
 
 	std::unique_ptr<Data::Media> _media;
 	std::unique_ptr<Data::MessageReactions> _reactions;

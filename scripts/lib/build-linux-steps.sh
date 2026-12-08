@@ -133,12 +133,27 @@ configure_project() {
             -DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=mold
         )
     fi
+    if command -v ccache >/dev/null 2>&1; then
+        cmake_args+=(
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        )
+    fi
     cmake "${cmake_args[@]}"
 }
 
 build_project() {
     step "Building"
-    cmake --build "$REPO_ROOT/out" -j"$(nproc)"
+    # Size parallel jobs by RAM (~4 GB per heavy C++ TU) to prevent swap thrashing/OOM.
+    local build_jobs="${NOVAGRAM_JOBS:-}"
+    if [ -z "$build_jobs" ]; then
+        local total_ram_gb
+        total_ram_gb=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
+        build_jobs=$(( total_ram_gb / 4 ))
+        if [ "$build_jobs" -lt 2 ]; then build_jobs=2; fi
+        if [ "$build_jobs" -gt "$(nproc)" ]; then build_jobs="$(nproc)"; fi
+    fi
+    cmake --build "$REPO_ROOT/out" -j"$build_jobs"
     ok "Build finished: $REPO_ROOT/out/Novagram"
 }
 

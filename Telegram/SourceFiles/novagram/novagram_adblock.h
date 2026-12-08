@@ -14,6 +14,7 @@ namespace Novagram::AdBlock {
 void SetEnabled(bool enabled);
 
 [[nodiscard]] bool IsWhitelisted(uint64 peerBareId);
+[[nodiscard]] const QSet<uint64> &Whitelist();
 void AddToWhitelist(uint64 peerBareId);
 void RemoveFromWhitelist(uint64 peerBareId);
 void ToggleWhitelist(uint64 peerBareId);

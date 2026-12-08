@@ -9353,8 +9353,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_mac_hold_to_quit" = "Hold {text} to Quit";
 
 "lng_novagram_server_selection_title" = "Выбор сервера";
-"lng_novagram_server_selection_subtitle" = "Выберите сервер или добавьте свой";
-"lng_novagram_server_add" = "+ Добавить сервер";
+"lng_novagram_server_add" = "Добавить сервер";
 "lng_novagram_server_endpoint_short" = "{host} · Порт {port}";
 "lng_novagram_server_official_badge" = "официальный";
 "lng_novagram_server_latency_short" = "{latency} мс";
@@ -9365,7 +9364,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_novagram_server_port_line" = "Порт: {port}";
 "lng_novagram_server_host_hint" = "Адрес:порт (например, 1.2.3.4:2398)";
 "lng_novagram_server_telegram_name" = "Telegram";
-"lng_novagram_server_telegram_description" = "Официальная сеть Telegram. Вход с аккаунтом Telegram.";
+"lng_novagram_server_telegram_description" = "Официальная сеть Telegram.";
 "lng_novagram_server_official_name" = "NovaGram";
 "lng_novagram_server_official_description" = "Тестовый сервер NovaGram.";
 "lng_novagram_server_add_title" = "Добавить сервер";
@@ -9382,9 +9381,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_novagram_server_description" = "Описание";
 "lng_novagram_server_endpoint" = "IP: {host}  Порт: {port}";
 "lng_novagram_server_offline_confirm" = "Этот сервер сейчас недоступен. Всё равно подключиться?";
-"lng_novagram_server_invalid" = "Пожалуйста, укажите корректное название, IP-адрес и порт.";
+"lng_novagram_server_invalid" = "Укажите название, IP-адрес и порт.";
 "lng_novagram_server_link_invalid" = "В ссылке сервера отсутствуют или некорректны данные: имя, адрес, порт или ключ.";
-"lng_novagram_server_added" = "Сервер добавлен. Теперь вы можете войти на него через «Добавить аккаунт».";
+"lng_novagram_server_added" = "Сервер добавлен. Войти можно через «Добавить аккаунт».";
 "lng_novagram_server_latency" = "задержка: {latency} мс";
 "lng_novagram_server_details_host" = "IP-адрес";
 "lng_novagram_server_details_port" = "Порт";
@@ -9399,8 +9398,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_novagram_server_page_prev" = "◀";
 "lng_novagram_server_page_next" = "▶";
 "lng_novagram_server_page" = "{current} / {total}";
-"lng_novagram_tg_link_no_account" = "Эта ссылка предназначена для официальной сети Telegram. Пожалуйста, выполните вход в аккаунт Telegram в этом приложении.";
-"lng_novagram_tg_link_switch_account" = "Эта ссылка предназначена для официальной сети Telegram. Пожалуйста, переключитесь на аккаунт Telegram.";
+"lng_novagram_tg_link_no_account" = "Ссылка ведёт в официальную сеть Telegram. Войдите в аккаунт Telegram в этом приложении.";
+"lng_novagram_tg_link_switch_account" = "Ссылка ведёт в официальную сеть Telegram. Переключитесь на аккаунт Telegram.";
 "lng_novagram_owpg_other_server" = "Эта ссылка относится к серверу, к которому вы не подключены:";
 "lng_owp_e2ee_title" = "Сквозное шифрование (E2EE)";
 "lng_owp_e2ee_menu" = "Сквозное шифрование (E2EE)";
@@ -9410,7 +9409,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_owp_e2ee_status_pending" = "Отправьте пригласительный код собеседнику {user} через любой защищённый канал вне Telegram, а затем вставьте полученный ответный код.";
 "lng_owp_e2ee_status_ready" = "Сообщения в этом чате защищены сквозным шифрованием (E2EE). Сервер хранит только зашифрованные данные.";
 "lng_owp_e2ee_create" = "Создать код приглашения";
-"lng_owp_e2ee_invite_about" = "Пригласительный код для {user}. Он содержит ваш публичный ключ и общий секрет — никогда не пересылайте его через обычные сообщения Telegram.";
+"lng_owp_e2ee_invite_about" = "Пригласительный код для {user}. Он содержит ваш публичный ключ и общий секрет. Не пересылайте его обычными сообщениями Telegram.";
 "lng_owp_e2ee_reply_about" = "Ответный код для {user}. Передайте его собеседнику вне Telegram, чтобы он смог расшифровывать ваши сообщения.";
 "lng_owp_e2ee_copy" = "Скопировать код";
 "lng_owp_e2ee_copied" = "Код скопирован в буфер обмена.";
@@ -9423,7 +9422,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_owp_e2ee_forgotten" = "Ключи шифрования для этого чата удалены.";
 "lng_owp_e2ee_forget_confirm" = "Удалить ключи этого чата? Старые сообщения станут нечитаемыми навсегда.";
 "lng_owp_e2ee_fingerprint_about" = "Сравните этот отпечаток с собеседником {user} лично или по надёжному каналу связи. Если он не совпадает, переписка может быть перехвачена.";
-"lng_owp_e2ee_unreadable" = "Зашифрованное сообщение — ключи для этого чата отсутствуют.";
+"lng_owp_e2ee_unreadable" = "Ключей для этого чата нет, сообщение не расшифровать.";
 "lng_owp_e2ee_badge" = "Зашифровано";
 "lng_sr_country_column_name" = "Country name";
 "lng_sr_languages_column_native" = "Native name";

@@ -2,9 +2,13 @@
 This file is part of Novagram Desktop Client.
 */
 #include "novagram/novagram_tags.h"
+#include "novagram/novagram_adblock.h"
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_paths.h"
 #include "novagram/novagram_keep.h"
+#include "novagram/novagram_privacy.h"
 
+#include "base/random.h"
 #include "core/application.h"
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
@@ -14,10 +18,11 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QJsonArray>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
-#include <QtCore/QRandomGenerator>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <QtNetwork/QNetworkInterface>
+
+#include <memory>
 
 namespace Novagram::Tags {
 namespace {
@@ -189,8 +194,24 @@ SyncServer &SyncServer::Instance() {
 }
 
 SyncServer::SyncServer() {
-	const auto val = QRandomGenerator::global()->generate();
-	_secret = QString::number(val, 16);
+	const auto secretPath = DataFilePath(u"novagram_sync_secret"_q);
+	auto file = QFile(secretPath);
+	if (file.open(QIODevice::ReadOnly)) {
+		const auto saved = QString::fromUtf8(file.readAll()).trimmed();
+		if (saved.size() >= 16) {
+			_secret = saved;
+			return;
+		}
+	}
+	auto raw = QByteArray(16, Qt::Uninitialized);
+	base::RandomFill(raw.data(), raw.size());
+	_secret = QString::fromLatin1(raw.toHex());
+	QDir().mkpath(QFileInfo(secretPath).absolutePath());
+	auto out = QSaveFile(secretPath);
+	if (out.open(QIODevice::WriteOnly)) {
+		out.write(_secret.toUtf8());
+		out.commit();
+	}
 }
 
 SyncServer::~SyncServer() {
@@ -251,23 +272,169 @@ QString SyncServer::pairingQrString() const {
 		.arg(_secret);
 }
 
+namespace {
+
+constexpr auto kMaxSyncBodyBytes = 4 * 1024 * 1024;
+
+QJsonObject ExportSettingsJson() {
+	QJsonObject s;
+	s.insert(u"saveDeletedMessages"_q, OptionSaveDeletedMessages.value());
+	s.insert(u"saveEditedMessages"_q, OptionSaveEditedMessages.value());
+	s.insert(u"saveDeletedUsers"_q, OptionSaveDeletedUsers.value());
+	s.insert(u"saveDeletedGroups"_q, OptionSaveDeletedGroups.value());
+	s.insert(u"saveDeletedChannels"_q, OptionSaveDeletedChannels.value());
+	s.insert(u"saveEditedUsers"_q, OptionSaveEditedUsers.value());
+	s.insert(u"saveEditedGroups"_q, OptionSaveEditedGroups.value());
+	s.insert(u"saveEditedChannels"_q, OptionSaveEditedChannels.value());
+	s.insert(u"adblockEnabled"_q, AdBlock::IsEnabled());
+	s.insert(u"screenshotMode"_q, Privacy::IsScreenshotMode());
+	s.insert(u"localPremium"_q, OptionLocalPremium.value());
+	s.insert(u"showPollVotes"_q, OptionShowPollVotes.value());
+	s.insert(u"showForwardsCount"_q, OptionShowForwardsCount.value());
+	s.insert(u"hidePremium"_q, OptionHidePremium.value());
+	s.insert(u"hidePremiumStar"_q, OptionHidePremiumStar.value());
+	s.insert(u"disableVideoAvatars"_q, OptionDisableVideoAvatars.value());
+	s.insert(u"disableChannelWallpapers"_q, OptionDisableChannelWallpapers.value());
+	s.insert(u"allowCopyProtected"_q, OptionAllowCopyProtected.value());
+	s.insert(u"confirmCalls"_q, OptionConfirmCalls.value());
+	s.insert(u"deletedGhostIcon"_q, OptionDeletedGhostIcon.value());
+	s.insert(u"unlimitedLocalFolders"_q, OptionUnlimitedLocalFolders.value());
+	s.insert(u"ghostReadMessages"_q, OptionGhostReadMessages.value());
+	s.insert(u"ghostReadStories"_q, OptionGhostReadStories.value());
+	s.insert(u"ghostTyping"_q, OptionGhostTyping.value());
+	s.insert(u"ghostOnline"_q, OptionGhostOnline.value());
+	s.insert(u"ghostReadOnReply"_q, OptionGhostReadOnReply.value());
+	s.insert(u"ghostUsers"_q, OptionGhostUsers.value());
+	s.insert(u"ghostGroups"_q, OptionGhostGroups.value());
+	s.insert(u"ghostChannels"_q, OptionGhostChannels.value());
+	return s;
+}
+
+void ApplySettingsJson(const QJsonObject &s) {
+	const auto applyToggle = [&](const QString &key, base::options::toggle &opt) {
+		if (s.contains(key)) {
+			opt.set(s.value(key).toBool());
+		}
+	};
+	applyToggle(u"saveDeletedMessages"_q, OptionSaveDeletedMessages);
+	applyToggle(u"saveEditedMessages"_q, OptionSaveEditedMessages);
+	applyToggle(u"saveDeletedUsers"_q, OptionSaveDeletedUsers);
+	applyToggle(u"saveDeletedGroups"_q, OptionSaveDeletedGroups);
+	applyToggle(u"saveDeletedChannels"_q, OptionSaveDeletedChannels);
+	applyToggle(u"saveEditedUsers"_q, OptionSaveEditedUsers);
+	applyToggle(u"saveEditedGroups"_q, OptionSaveEditedGroups);
+	applyToggle(u"saveEditedChannels"_q, OptionSaveEditedChannels);
+	applyToggle(u"localPremium"_q, OptionLocalPremium);
+	applyToggle(u"showPollVotes"_q, OptionShowPollVotes);
+	applyToggle(u"showForwardsCount"_q, OptionShowForwardsCount);
+	applyToggle(u"hidePremium"_q, OptionHidePremium);
+	applyToggle(u"hidePremiumStar"_q, OptionHidePremiumStar);
+	applyToggle(u"disableVideoAvatars"_q, OptionDisableVideoAvatars);
+	applyToggle(u"disableChannelWallpapers"_q, OptionDisableChannelWallpapers);
+	applyToggle(u"allowCopyProtected"_q, OptionAllowCopyProtected);
+	applyToggle(u"confirmCalls"_q, OptionConfirmCalls);
+	applyToggle(u"deletedGhostIcon"_q, OptionDeletedGhostIcon);
+	applyToggle(u"unlimitedLocalFolders"_q, OptionUnlimitedLocalFolders);
+	applyToggle(u"ghostReadMessages"_q, OptionGhostReadMessages);
+	applyToggle(u"ghostReadStories"_q, OptionGhostReadStories);
+	applyToggle(u"ghostTyping"_q, OptionGhostTyping);
+	applyToggle(u"ghostOnline"_q, OptionGhostOnline);
+	applyToggle(u"ghostReadOnReply"_q, OptionGhostReadOnReply);
+	applyToggle(u"ghostUsers"_q, OptionGhostUsers);
+	applyToggle(u"ghostGroups"_q, OptionGhostGroups);
+	applyToggle(u"ghostChannels"_q, OptionGhostChannels);
+	if (s.contains(u"adblockEnabled"_q)) {
+		AdBlock::SetEnabled(s.value(u"adblockEnabled"_q).toBool());
+	}
+	if (s.contains(u"screenshotMode"_q)) {
+		Privacy::SetScreenshotMode(s.value(u"screenshotMode"_q).toBool());
+	}
+	Core::App().saveSettingsDelayed();
+}
+
+void SendJsonResponse(QTcpSocket *socket, const QJsonObject &root) {
+	const auto data = QJsonDocument(root).toJson(QJsonDocument::Compact);
+	QByteArray response;
+	response.append("HTTP/1.1 200 OK\r\n");
+	response.append("Content-Type: application/json; charset=utf-8\r\n");
+	response.append("Content-Length: " + QByteArray::number(data.size()) + "\r\n");
+	response.append("Connection: close\r\n\r\n");
+	response.append(data);
+	socket->write(response);
+	socket->disconnectFromHost();
+}
+
+bool ConstantTimeEquals(const QByteArray &a, const QByteArray &b) {
+	if (a.size() != b.size()) {
+		return false;
+	}
+	unsigned char diff = 0;
+	for (int i = 0; i < a.size(); ++i) {
+		diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+	}
+	return diff == 0;
+}
+
+} // namespace
+
 void SyncServer::onNewConnection() {
 	while (_server->hasPendingConnections()) {
 		auto socket = _server->nextPendingConnection();
-		connect(socket, &QTcpSocket::readyRead, [this, socket] {
-			processSocket(socket);
+		connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+		auto buffer = std::make_shared<QByteArray>();
+		auto handled = std::make_shared<bool>(false);
+		connect(socket, &QTcpSocket::readyRead, [this, socket, buffer, handled] {
+			if (*handled) {
+				return;
+			}
+			buffer->append(socket->readAll());
+			if (buffer->size() > kMaxSyncBodyBytes + 64 * 1024) {
+				*handled = true;
+				socket->write("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+				socket->disconnectFromHost();
+				return;
+			}
+			const auto headerEnd = buffer->indexOf("\r\n\r\n");
+			if (headerEnd < 0) {
+				return;
+			}
+			int contentLength = 0;
+			const auto headerLines = buffer->left(headerEnd).split('\n');
+			for (const auto &rawLine : headerLines) {
+				const auto line = QString::fromUtf8(rawLine).trimmed();
+				if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
+					contentLength = line.mid(15).trimmed().toInt();
+					break;
+				}
+			}
+			if (contentLength < 0 || contentLength > kMaxSyncBodyBytes) {
+				*handled = true;
+				socket->write("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+				socket->disconnectFromHost();
+				return;
+			}
+			if (buffer->size() < headerEnd + 4 + contentLength) {
+				return;
+			}
+			*handled = true;
+			processSocket(socket, *buffer);
 		});
 	}
 }
 
-void SyncServer::processSocket(QTcpSocket *socket) {
-	if (!socket->canReadLine()) {
+void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
+	const auto headerEnd = raw.indexOf("\r\n\r\n");
+	if (headerEnd < 0) {
+		socket->disconnectFromHost();
 		return;
 	}
-	const auto requestLine = QString::fromUtf8(socket->readLine()).trimmed();
+	const auto headers = raw.left(headerEnd);
+	const auto firstLineEnd = headers.indexOf("\r\n");
+	const auto requestLine = QString::fromUtf8(
+		firstLineEnd >= 0 ? headers.left(firstLineEnd) : headers).trimmed();
 	const auto parts = requestLine.split(' ');
 	if (parts.size() < 2) {
-		socket->close();
+		socket->disconnectFromHost();
 		return;
 	}
 	const auto method = parts[0].toUpper();
@@ -275,31 +442,115 @@ void SyncServer::processSocket(QTcpSocket *socket) {
 	const auto query = QUrlQuery(url.query());
 	const auto incomingSecret = query.queryItemValue(u"secret"_q);
 
-	// Read headers
 	int contentLength = 0;
-	while (socket->canReadLine()) {
-		const auto line = QString::fromUtf8(socket->readLine()).trimmed();
-		if (line.isEmpty()) break;
+	for (const auto &rawLine : headers.split('\n')) {
+		const auto line = QString::fromUtf8(rawLine).trimmed();
 		if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
 			contentLength = line.mid(15).trimmed().toInt();
+			break;
 		}
 	}
 
-	if (incomingSecret != _secret) {
-		const auto res = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+	if (!ConstantTimeEquals(incomingSecret.toUtf8(), _secret.toUtf8())) {
+		const auto res = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 		socket->write(res);
 		socket->disconnectFromHost();
 		return;
 	}
 
 	const auto path = url.path();
+	const auto body = (contentLength > 0)
+		? raw.mid(headerEnd + 4, contentLength)
+		: raw.mid(headerEnd + 4);
+
+	if (path == u"/api/sync"_q) {
+		int changed = 0;
+		static qint64 desktopSettingsTs = 0;
+		if (method == u"POST"_q) {
+			const auto doc = QJsonDocument::fromJson(body);
+			if (doc.isObject()) {
+				const auto obj = doc.object();
+				if (obj.contains(u"tags"_q)) {
+					const auto tagsObj = obj.value(u"tags"_q).toObject();
+					QMap<QString, QStringList> incoming;
+					for (auto it = tagsObj.begin(); it != tagsObj.end(); ++it) {
+						QStringList list;
+						if (it.value().isArray()) {
+							for (const auto &v : it.value().toArray()) {
+								list.append(v.toString());
+							}
+						}
+						if (!list.isEmpty()) {
+							incoming.insert(it.key(), list);
+						}
+					}
+					ImportAndMergeTagsMap(incoming);
+					changed += int(incoming.size());
+				}
+				if (obj.contains(u"keep"_q)) {
+					changed += Keep::MergeJson(
+						QJsonDocument(obj.value(u"keep"_q).toObject()).toJson(QJsonDocument::Compact));
+				}
+				if (obj.contains(u"ghost"_q)) {
+					changed += Ghost::MergeJson(
+						QJsonDocument(obj.value(u"ghost"_q).toObject()).toJson(QJsonDocument::Compact));
+				}
+				if (obj.contains(u"editHistory"_q)) {
+					changed += EditHistory::MergeJson(
+						QJsonDocument(obj.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
+				}
+				if (obj.contains(u"adblockWhitelist"_q)) {
+					for (const auto &v : obj.value(u"adblockWhitelist"_q).toArray()) {
+						const auto id = v.isString()
+							? v.toString().toULongLong()
+							: uint64(v.toInteger());
+						if (id != 0 && !AdBlock::IsWhitelisted(id)) {
+							AdBlock::AddToWhitelist(id);
+							++changed;
+						}
+					}
+				}
+				const auto incomingTs = obj.value(u"settingsTs"_q).toInteger();
+				if (obj.contains(u"settings"_q) && incomingTs > desktopSettingsTs) {
+					ApplySettingsJson(obj.value(u"settings"_q).toObject());
+					desktopSettingsTs = incomingTs;
+					++changed;
+				}
+			}
+		}
+		_syncedEvents.fire(int(changed));
+
+		QJsonObject syncRoot;
+		syncRoot.insert(u"status"_q, u"ok"_q);
+		const auto currentMap = ExportAllTagsMap();
+		QJsonObject tagsObj;
+		for (auto it = currentMap.begin(); it != currentMap.end(); ++it) {
+			QJsonArray arr;
+			for (const auto &t : it.value()) {
+				arr.append(t);
+			}
+			tagsObj.insert(it.key(), arr);
+		}
+		syncRoot.insert(u"tags"_q, tagsObj);
+		syncRoot.insert(u"keep"_q, QJsonDocument::fromJson(Keep::ExportJson()).object());
+		syncRoot.insert(u"ghost"_q, QJsonDocument::fromJson(Ghost::ExportJson()).object());
+		syncRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
+		QJsonArray wlArr;
+		for (const auto id : AdBlock::Whitelist()) {
+			wlArr.append(QString::number(id));
+		}
+		syncRoot.insert(u"adblockWhitelist"_q, wlArr);
+		syncRoot.insert(u"settings"_q, ExportSettingsJson());
+		syncRoot.insert(u"settingsTs"_q, desktopSettingsTs);
+		SendJsonResponse(socket, syncRoot);
+		return;
+	}
 
 	// /api/keep exchanges the per-chat overrides for keeping deleted and edited messages with the
 	// Android client. Same pairing secret as the tag sync, different payload.
 	if (path == u"/api/keep"_q) {
 		if (method == u"POST"_q) {
-			const auto keepBody = contentLength > 0 ? socket->read(contentLength) : socket->readAll();
-			const auto doc = QJsonDocument::fromJson(keepBody);
+			const auto doc = QJsonDocument::fromJson(body);
 			if (doc.isObject()) {
 				const auto incoming = doc.object().value(u"keep"_q).toObject();
 				const auto changed = Keep::MergeJson(
@@ -324,12 +575,6 @@ void SyncServer::processSocket(QTcpSocket *socket) {
 	}
 
 	if (method == u"POST"_q) {
-		QByteArray body;
-		if (contentLength > 0) {
-			body = socket->read(contentLength);
-		} else {
-			body = socket->readAll();
-		}
 		const auto doc = QJsonDocument::fromJson(body);
 		if (doc.isObject()) {
 			const auto obj = doc.object().value(u"tags"_q).toObject();
@@ -368,7 +613,6 @@ void SyncServer::processSocket(QTcpSocket *socket) {
 	QByteArray response;
 	response.append("HTTP/1.1 200 OK\r\n");
 	response.append("Content-Type: application/json; charset=utf-8\r\n");
-	response.append("Access-Control-Allow-Origin: *\r\n");
 	response.append("Content-Length: " + QByteArray::number(responseData.size()) + "\r\n");
 	response.append("Connection: close\r\n\r\n");
 	response.append(responseData);

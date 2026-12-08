@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_send_progress.h"
 
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_options.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
@@ -153,7 +154,13 @@ void SendProgressManager::send(const Key &key, int progress) {
 }
 
 bool SendProgressManager::skipRequest(const Key &key) const {
-	if (Novagram::OptionGhostTyping.value()) {
+	const auto ghostScope = key.history->peer->isUser()
+		? Novagram::Keep::Scope::User
+		: key.history->peer->isBroadcast()
+		? Novagram::Keep::Scope::Channel
+		: Novagram::Keep::Scope::Group;
+	if (Novagram::OptionGhostTyping.value()
+		&& Novagram::Ghost::ShouldGhost(key.history->peer->id.value, ghostScope)) {
 		return true;
 	}
 	const auto user = key.history->peer->asUser();

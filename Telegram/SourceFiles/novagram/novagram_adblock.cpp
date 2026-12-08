@@ -86,6 +86,10 @@ bool IsWhitelisted(uint64 peerBareId) {
 	return Data().whitelist.contains(peerBareId);
 }
 
+const QSet<uint64> &Whitelist() {
+	return Data().whitelist;
+}
+
 void AddToWhitelist(uint64 peerBareId) {
 	if (!Data().whitelist.contains(peerBareId)) {
 		Data().whitelist.insert(peerBareId);

@@ -26,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <array>
 #include <deque>
 #include <map>
-#include <set>
 #include <optional>
 
 #include <openssl/crypto.h>
@@ -1115,19 +1114,6 @@ QString DecryptForDisplay(
 	if (const auto sent = FindSentKey(key, parsed->nonce)) {
 		messageKey = sent->key;
 	} else if (const auto record = FindRecord(key); record && record->ready) {
-		// Anti-replay check for received messages
-		static auto seenNonces = std::deque<QByteArray>();
-		static auto seenNoncesSet = std::set<QByteArray>();
-		if (seenNoncesSet.contains(parsed->nonce)) {
-			return fallback;
-		}
-		seenNoncesSet.insert(parsed->nonce);
-		seenNonces.push_back(parsed->nonce);
-		if (seenNonces.size() > 4096) {
-			seenNoncesSet.erase(seenNonces.front());
-			seenNonces.pop_front();
-		}
-
 		messageKey = MessageKey(
 			parsed->ephemeral,
 			record->ownPrivate,

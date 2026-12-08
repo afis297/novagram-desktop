@@ -35,6 +35,10 @@ fi
 BIN_SRC="${1:-}"
 if [ -z "$BIN_SRC" ]; then
     for candidate in \
+        "$ROOT/out-docker/Release/NovaGram" \
+        "$ROOT/out-docker/Debug/NovaGram" \
+        "$ROOT/out/Release/NovaGram" \
+        "$ROOT/out/Debug/NovaGram" \
         "$ROOT/out-docker/Release/OwpenGram" \
         "$ROOT/out-docker/Debug/OwpenGram" \
         "$ROOT/out/Release/OwpenGram" \

@@ -114,6 +114,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_servers.h"
 #include "novagram/novagram_theme.h"
 #include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_tags.h"
 #include "test/test_agent.h"
 
 #include <QtCore/QStandardPaths>
@@ -592,6 +593,7 @@ void Application::startSettingsAndBackground() {
 	Window::Theme::Background()->start();
 	Novagram::CheckEnd4SyncStartup();
 	Novagram::E2ee::Initialize();
+	Novagram::Tags::SyncServer::Instance().start();
 	checkSystemDarkMode();
 	Ui::SetScreenReaderModeDisabled(
 		settings().readPref<bool>(kScreenReaderModeDisabledKey));

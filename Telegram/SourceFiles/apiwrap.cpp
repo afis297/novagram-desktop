@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 
 #include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_keep.h"
 #include "novagram/novagram_options.h"
 #include "ui/toast/toast.h"
 
@@ -1521,7 +1522,13 @@ void ApiWrap::markContentsRead(
 }
 
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
+	const auto ghostScope = item->history()->peer->isUser()
+		? Novagram::Keep::Scope::User
+		: item->history()->peer->isBroadcast()
+		? Novagram::Keep::Scope::Channel
+		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostReadMessages.value()
+		&& Novagram::Ghost::ShouldGhost(item->history()->peer->id.value, ghostScope)
 		&& !Novagram::IsGhostReadBypassed()) {
 		return;
 	}

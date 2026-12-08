@@ -218,6 +218,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "window/window_slide_animation.h"
 
+#include "novagram/novagram_confirm.h"
+#include "novagram/novagram_pangu.h"
+#include "novagram/novagram_options.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -2621,6 +2625,24 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 			Data::InsertCustomEmoji(_field.data(), data.document);
 		}
 	} else if (_history) {
+		const auto document = data.document;
+		const auto sticker = (document->sticker() != nullptr);
+		const auto needsPrompt = sticker
+			? Novagram::Confirm::NeedsStickerConfirm(document)
+			: Novagram::Confirm::NeedsGifConfirm(document);
+		if (needsPrompt) {
+			// Nagram-style confirmation: the send runs only after the user
+			// agrees, and the prompt names the pack so it is actionable.
+			auto rest = std::move(data);
+			Novagram::Confirm::Ask(
+				controller(),
+				document,
+				sticker,
+				crl::guard(this, [=, data = std::move(rest)]() mutable {
+					fileChosen(std::move(data));
+				}));
+			return;
+		}
 		if (data.needsCaption) {
 			const auto document = data.document;
 			const auto from = data.messageSendingFrom;
@@ -6121,6 +6143,12 @@ void HistoryWidget::sendTextWithTags(
 		Fn<void()> done) {
 	if (!options.scheduled) {
 		_cornerButtons.clearReplyReturns();
+	}
+
+	// Novagram: optional Pangu spacing, so mixed CJK and Latin text keeps the
+	// spaces readers expect. Off by default; a no-op when there is no CJK.
+	if (Novagram::OptionPanguOnSend.value()) {
+		textWithTags.text = Novagram::Pangu::Spacing(textWithTags.text);
 	}
 
 	auto message = Api::MessageToSend(prepareSendAction(options));

@@ -51,7 +51,7 @@ private:
 	~SyncServer();
 
 	void onNewConnection();
-	void processSocket(QTcpSocket *socket);
+	void processSocket(QTcpSocket *socket, const QByteArray &raw);
 
 	QTcpServer *_server = nullptr;
 	quint16 _port = 24545;

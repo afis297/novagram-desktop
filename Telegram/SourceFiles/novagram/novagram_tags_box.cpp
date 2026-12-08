@@ -232,12 +232,9 @@ protected:
 	void prepare() override;
 
 private:
-	void refreshTagList();
-
 	Window::SessionController *_controller = nullptr;
 	const bool _isRu = false;
 	Ui::VerticalLayout *_content = nullptr;
-	Ui::VerticalLayout *_tagsListLayout = nullptr;
 	Ui::FlatLabel *_statusLabel = nullptr;
 };
 
@@ -251,35 +248,25 @@ MainTagsBox::MainTagsBox(QWidget*)
 }
 
 void MainTagsBox::prepare() {
-	setTitle(_isRu ? u"Локальные теги и синхронизация"_q : u"Local tags & sync"_q);
+	setTitle(_isRu ? u"Синхронизация с телефоном"_q : u"Sync with Phone"_q);
 	addButton(tr::lng_close(), [=] { closeBox(); });
 
 	_content = setInnerWidget(
 		object_ptr<Ui::VerticalLayout>(this),
 		st::defaultScrollArea);
-	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 6));
-
-	// Wi-Fi Sync card
-	const auto syncCard = _content->add(
-		object_ptr<Ui::FixedHeightWidget>(_content, kQrSize + 76),
-		st::boxRowPadding);
-	const auto cardW = kBoxWidth - st::boxRowPadding.left() - st::boxRowPadding.right();
-
-	syncCard->paintRequest() | rpl::on_next([=] {
-		QPainter p(syncCard);
-		p.setRenderHint(QPainter::Antialiasing);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgOver);
-		p.drawRoundedRect(syncCard->rect(), 8, 8);
-	}, syncCard->lifetime());
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 10));
 
 	// Start server
 	SyncServer::Instance().start();
 
 	const auto qrSkip = 8;
 	const auto qrFull = kQrSize + 2 * qrSkip;
-	const auto qrWidget = Ui::CreateChild<Ui::RpWidget>(syncCard);
-	qrWidget->setGeometry((cardW - qrFull) / 2, 10, qrFull, qrFull);
+	const auto cardW = kBoxWidth - st::boxRowPadding.left() - st::boxRowPadding.right();
+	const auto qrHolder = _content->add(
+		object_ptr<Ui::FixedHeightWidget>(_content, qrFull + 12),
+		st::boxRowPadding);
+	const auto qrWidget = Ui::CreateChild<Ui::RpWidget>(qrHolder);
+	qrWidget->setGeometry((cardW - qrFull) / 2, 6, qrFull, qrFull);
 	qrWidget->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(qrWidget);
 		auto hq = PainterHighQualityEnabler(p);
@@ -291,24 +278,27 @@ void MainTagsBox::prepare() {
 	}, qrWidget->lifetime());
 	qrWidget->show();
 
-	const auto infoLabel = Ui::CreateChild<Ui::FlatLabel>(
-		syncCard,
-		_isRu
-			? u"Отсканируйте QR-код в мобильном клиенте для синхронизации без серверов Telegram.\nIP: <b>%1:%2</b>"_q
-				.arg(SyncServer::Instance().localAddress())
-				.arg(SyncServer::Instance().port())
-			: u"Scan QR code in mobile client to sync without Telegram servers.\nIP: <b>%1:%2</b>"_q
-				.arg(SyncServer::Instance().localAddress())
-				.arg(SyncServer::Instance().port()),
-		st::defaultFlatLabel);
-	infoLabel->resizeToWidth(cardW - 20);
-	infoLabel->move(10, kQrSize + 16);
-	infoLabel->show();
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 10));
+	_content->add(
+		object_ptr<Ui::FlatLabel>(
+			_content,
+			_isRu
+				? u"Отсканируйте QR-код в мобильном клиенте: Настройки NovaGram, Синхронизация.\n\nIP: %1:%2\nСекрет: %3"_q
+					.arg(SyncServer::Instance().localAddress())
+					.arg(SyncServer::Instance().port())
+					.arg(SyncServer::Instance().secret())
+				: u"Scan this QR code in the mobile client: NovaGram Settings, Sync.\n\nIP: %1:%2\nSecret: %3"_q
+					.arg(SyncServer::Instance().localAddress())
+					.arg(SyncServer::Instance().port())
+					.arg(SyncServer::Instance().secret()),
+			st::boxLabel),
+		st::boxRowPadding);
 
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 10));
 	_statusLabel = _content->add(
 		object_ptr<Ui::FlatLabel>(
 			_content,
-			_isRu ? u"Wi-Fi сервер активен. Ожидание подключения телефона..."_q : u"Wi-Fi sync server active. Waiting for mobile..."_q,
+			_isRu ? u"Сервер синхронизации работает. Ждём подключение телефона."_q : u"Sync server is running. Waiting for the phone."_q,
 			st::boxLabel),
 		st::boxRowPadding);
 
@@ -316,87 +306,13 @@ void MainTagsBox::prepare() {
 		if (_statusLabel) {
 			_statusLabel->setText(
 				_isRu
-					? u"Синхронизировано меток: %1 (обновлено)"_q.arg(count)
-					: u"Tags synced: %1 (updated)"_q.arg(count));
+					? u"Синхронизировано. Обновлено элементов: %1"_q.arg(count)
+					: u"Synced. Updated items: %1"_q.arg(count));
 		}
-		refreshTagList();
 	}, lifetime());
 
-	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 14));
-	_content->add(
-		object_ptr<Ui::FlatLabel>(
-			_content,
-			_isRu ? u"Сохранённые метки в Избранном"_q : u"Saved local tags"_q,
-			st::boxTitle),
-		st::boxRowPadding);
-
-	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 6));
-	_tagsListLayout = _content->add(
-		object_ptr<Ui::VerticalLayout>(_content),
-		st::boxRowPadding);
-
-	refreshTagList();
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 8));
 	setDimensionsToContent(kBoxWidth, _content);
-}
-
-void MainTagsBox::refreshTagList() {
-	if (!_tagsListLayout) return;
-	_tagsListLayout->clear();
-
-	const auto tags = GetAllTags();
-	const auto rowW = kBoxWidth - st::boxRowPadding.left() - st::boxRowPadding.right();
-
-	if (tags.empty()) {
-		auto empty = _tagsListLayout->add(
-			object_ptr<Ui::FlatLabel>(
-				_tagsListLayout,
-				_isRu ? u"Список пуст. Добавьте метку через контекстное меню сообщения в Избранном."_q : u"No tags yet. Add tags via message context menu in Saved Messages."_q,
-				st::defaultFlatLabel));
-		empty->show();
-		_tagsListLayout->resizeToWidth(rowW);
-		if (_content) {
-			_content->resizeToWidth(kBoxWidth);
-		}
-		return;
-	}
-
-	for (const auto &t : tags) {
-		auto row = _tagsListLayout->add(
-			object_ptr<Ui::FixedHeightWidget>(_tagsListLayout, 32),
-			style::margins(0, 2, 0, 2));
-		row->paintRequest() | rpl::on_next([=] {
-			QPainter p(row);
-			p.setRenderHint(QPainter::Antialiasing);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgOver);
-			p.drawRoundedRect(row->rect(), 4, 4);
-		}, row->lifetime());
-
-		auto label = Ui::CreateChild<Ui::FlatLabel>(
-			row,
-			u"#%1  (%2)"_q.arg(t.name).arg(t.count),
-			st::defaultFlatLabel);
-		label->move(10, (32 - label->height()) / 2);
-		label->show();
-
-		auto btn = Ui::CreateChild<Ui::AbstractButton>(row);
-		btn->setGeometry(0, 0, rowW, 32);
-		btn->setClickedCallback([=] {
-			if (_controller) {
-				_controller->content()->searchMessages(
-					u"#"_q + t.name,
-					_controller->session().data().history(_controller->session().userPeerId()));
-			}
-			closeBox();
-		});
-		btn->show();
-
-		row->show();
-	}
-	_tagsListLayout->resizeToWidth(rowW);
-	if (_content) {
-		_content->resizeToWidth(kBoxWidth);
-	}
 }
 
 } // namespace
