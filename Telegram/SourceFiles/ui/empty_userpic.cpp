@@ -252,7 +252,7 @@ void PaintInaccessibleAccountInner(
 	result.setDevicePixelRatio(style::DevicePixelRatio());
 	result.fill(Qt::transparent);
 	{
-		Painter p(&result);
+		auto p = QPainter(&result);
 		callback(p);
 	}
 	return result;
@@ -304,7 +304,7 @@ void EmptyUserpic::paint(
 	auto font = st::historyPeerUserpicFont->f;
 	font.setPixelSize(fontsize);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	{
 		auto gradient = QLinearGradient(x, y, x, y + size);
 		gradient.setStops({
@@ -423,7 +423,7 @@ void EmptyUserpic::PaintSavedMessages(
 	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(std::move(bg));
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -471,7 +471,7 @@ void EmptyUserpic::PaintRepliesMessages(
 	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -519,7 +519,7 @@ void EmptyUserpic::PaintHiddenAuthor(
 	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -561,7 +561,7 @@ void EmptyUserpic::PaintMyNotes(
 	}
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -594,7 +594,7 @@ void EmptyUserpic::PaintCurrency(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -724,7 +724,7 @@ QImage MonoforumShapeMask(QSize size) {
 	result.fill(Qt::transparent);
 
 	QPainter p(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(Qt::white);
 	p.setPen(Qt::NoPen);
 

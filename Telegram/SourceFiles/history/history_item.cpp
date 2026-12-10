@@ -404,7 +404,7 @@ std::unique_ptr<Data::Media> HistoryItem::CreateMedia(
 			qs(media.vfirst_name()),
 			qs(media.vlast_name()),
 			qs(media.vphone_number()),
-			Data::SharedContact::ParseVcard(qs(media.vvcard())));
+			qs(media.vvcard()));
 	}, [&](const MTPDmessageMediaGeo &media) -> Result {
 		const auto point = Data::LocationPoint::FromMTP(media.vgeo());
 		if (!point) {
@@ -5165,7 +5165,10 @@ const HiddenSenderInfo *HistoryItem::savedFromHiddenSenderInfo() const {
 TextWithEntities HistoryItem::notificationText(
 		NotificationTextOptions options) const {
 	auto result = [&] {
-		if (_media && !isService()) {
+		const auto unavailable = computeUnavailableReason();
+		if (!unavailable.isEmpty()) {
+			return tr::italic(unavailable);
+		} else if (_media && !isService()) {
 			return _media->notificationText();
 		}
 		const auto request = Get<HistoryServiceTonConnectRequest>();
@@ -5214,7 +5217,10 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 	}
 
 	auto result = [&]() -> ItemPreview {
-		if (_media) {
+		const auto unavailable = computeUnavailableReason();
+		if (!unavailable.isEmpty()) {
+			return { .text = tr::italic(unavailable) };
+		} else if (_media) {
 			return _media->toPreview(options);
 		} else if (!emptyText()) {
 			auto textToPreview = (options.translated ? translatedText() : originalText());
@@ -8787,9 +8793,12 @@ PreparedServiceText HistoryItem::preparePinnedText() {
 	auto result = PreparedServiceText();
 	auto pinned = Get<HistoryServicePinned>();
 	if (pinned && pinned->msg) {
+		const auto reason = pinned->msg->computeUnavailableReason();
 		const auto mediaText = [&] {
 			using TTL = HistoryServiceSelfDestruct;
-			if (const auto media = pinned->msg->media()) {
+			if (!reason.isEmpty()) {
+				return QString();
+			} else if (const auto media = pinned->msg->media()) {
 				return media->pinnedTextSubstring();
 			} else if (const auto selfdestruct = pinned->msg->Get<TTL>()) {
 				if (selfdestruct->type == TTL::Type::Photo) {
@@ -8803,7 +8812,9 @@ PreparedServiceText HistoryItem::preparePinnedText() {
 		result.links.push_back(fromLink());
 		result.links.push_back(pinned->lnk);
 		if (mediaText.isEmpty()) {
-			auto original = pinned->msg->translatedText();
+			auto original = reason.isEmpty()
+				? pinned->msg->translatedText()
+				: tr::italic(reason);
 			auto cutAt = 0;
 			auto limit = kPinnedMessageTextLimit;
 			auto size = original.text.size();

@@ -8,9 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_updates.h"
 
 #include "novagram/novagram_options.h"
+
+#include "api/api_ai_compose_styles.h"
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
 #include "api/api_global_privacy.h"
+#include "api/api_news_feed.h"
+#include "api/api_news_settings.h"
 #include "api/api_ringtones.h"
 #include "api/api_text_entities.h"
 #include "api/api_transcribes.h"
@@ -1992,6 +1996,15 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		}
 	} break;
 
+	case mtpc_updateReadFeed: {
+		session().api().newsReadMark().apply(update.c_updateReadFeed());
+	} break;
+
+	case mtpc_updateForYouSettings: {
+		session().api().newsSettings().apply(
+			update.c_updateForYouSettings().vsettings());
+	} break;
+
 	case mtpc_updateDialogUnreadMark: {
 		const auto &data = update.c_updateDialogUnreadMark();
 		data.vpeer().match(
@@ -2441,6 +2454,19 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		}
 	} break;
 
+	case mtpc_updateBotProfileWidget: {
+		const auto &d = update.c_updateBotProfileWidget();
+		if (const auto bot = session().data().userLoaded(d.vbot_id())) {
+			bot->setBotProfileWidget(
+				Data::ParseBotProfileWidget(d.vwidget()));
+		}
+	} break;
+
+	case mtpc_updateBotProfileWidgetData: {
+		const auto &d = update.c_updateBotProfileWidgetData();
+		Tgw::ApplyStateUpdate(_session, d);
+	} break;
+
 	case mtpc_updatePendingJoinRequests: {
 		const auto &d = update.c_updatePendingJoinRequests();
 		if (const auto peer = session().data().peerLoaded(peerFromMTP(d.vpeer()))) {
@@ -2649,6 +2675,8 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 				if (!channel->amCreator()) {
 					session().api().chatParticipants().requestSelf(channel);
 				}
+			} else if (channel->isBroadcast() && !channel->isForbidden()) {
+				session().api().chatParticipants().requestSelf(channel);
 			}
 		}
 	} break;
@@ -2951,7 +2979,8 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateReadFeaturedEmojiStickers: {
-		// We don't track read status of them for now.
+		session().data().stickers().setLastFeaturedEmojiUpdate(0);
+		session().api().updateCustomEmoji();
 	} break;
 
 	case mtpc_updateUserEmojiStatus: {
@@ -2987,6 +3016,11 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		const auto monoforumPeerId = data.vsaved_peer_id()
 			? peerFromMTP(*data.vsaved_peer_id())
 			: PeerId();
+		if (!data.vtop_msg_id() && !data.vsaved_peer_id()) {
+			session().api().aiComposeStyles().apply(
+				session().data().peer(peerId),
+				&data.vdraft());
+		}
 		data.vdraft().match([&](const MTPDdraftMessage &data) {
 			Data::ApplyPeerCloudDraft(
 				&session(),

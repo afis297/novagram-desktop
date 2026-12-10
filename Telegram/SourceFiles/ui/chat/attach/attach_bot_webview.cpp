@@ -1179,7 +1179,7 @@ void Panel::Button::setupProgressGeometry() {
 }
 
 void Panel::Button::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	_roundRect.paint(p, rect());
 
@@ -2357,6 +2357,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 				});
 			}
 		}, _webview->lifetime);
+		raw->widget()->show();
 	}
 
 	raw->setMessageHandler([=](Webview::Message message) {
