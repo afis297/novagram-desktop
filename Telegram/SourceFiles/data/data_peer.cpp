@@ -536,7 +536,7 @@ QImage PeerData::GenerateUserpicImage(
 			QSize(size, size),
 			QImage::Format_ARGB32_Premultiplied);
 		result.fill(Qt::transparent);
-		Painter p(&result);
+		QPainter p(&result);
 		Novagram::Privacy::PaintMaskedUserpic(
 			p,
 			peer->id.value,
