@@ -2322,7 +2322,6 @@ void Element::validateText() {
 				text.text = u"🔒 "_q + text.text;
 			}
 			setTextWithLinks(text);
-			richPage = _textItem->translatedRichPage();
 		}
 	}
 	ensureRichPage((_flags & Flag::ServiceMessage)
