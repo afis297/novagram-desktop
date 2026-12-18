@@ -1981,6 +1981,8 @@ PRIVATE
     novagram/novagram_privacy.h
     novagram/novagram_tags.cpp
     novagram/novagram_tags.h
+    novagram/novagram_build_info.cpp
+    novagram/novagram_build_info.h
     novagram/novagram_keep.cpp
     novagram/novagram_keep.h
     novagram/novagram_keep_util.h
@@ -3311,6 +3313,9 @@ PRIVATE
     TDESKTOP_API_ID=${TDESKTOP_API_ID}
     TDESKTOP_API_HASH=${TDESKTOP_API_HASH}
     G_LOG_DOMAIN="NovaGram"
+)
+set_source_files_properties(${src_loc}/novagram/novagram_build_info.cpp PROPERTIES
+    COMPILE_DEFINITIONS "NOVAGRAM_GIT_COMMIT=\"${NOVAGRAM_GIT_COMMIT}\";NOVAGRAM_GIT_DIRTY=${NOVAGRAM_GIT_DIRTY};NOVAGRAM_BUILD_TIME=\"${NOVAGRAM_BUILD_TIME}\""
 )
 
 get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

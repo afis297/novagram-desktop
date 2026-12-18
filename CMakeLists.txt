@@ -26,6 +26,37 @@ include(cmake/validate_special_target.cmake)
 include(cmake/version.cmake)
 desktop_app_parse_version(Telegram/build/version)
 
+# NovaGram build provenance for the Trust & version screen. Generated at configure
+# time; rebuilds after commit changes pick up a fresh commit/dirty pair.
+execute_process(
+    COMMAND git -C "${CMAKE_SOURCE_DIR}" rev-parse --short=12 HEAD
+    OUTPUT_VARIABLE NOVAGRAM_GIT_COMMIT
+    ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT NOVAGRAM_GIT_COMMIT)
+    set(NOVAGRAM_GIT_COMMIT "unknown")
+endif()
+execute_process(
+    COMMAND git -C "${CMAKE_SOURCE_DIR}" status --porcelain --untracked-files=no --ignore-submodules=dirty
+    OUTPUT_VARIABLE NOVAGRAM_GIT_STATUS
+    ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOVAGRAM_GIT_STATUS STREQUAL "")
+    set(NOVAGRAM_GIT_DIRTY 0)
+else()
+    set(NOVAGRAM_GIT_DIRTY 1)
+endif()
+if(DEFINED ENV{SOURCE_DATE_EPOCH})
+    execute_process(
+        COMMAND date -u -d "@$ENV{SOURCE_DATE_EPOCH}" "+%Y-%m-%d %H:%M:%S UTC"
+        OUTPUT_VARIABLE NOVAGRAM_BUILD_TIME
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+if(NOT NOVAGRAM_BUILD_TIME)
+    string(TIMESTAMP NOVAGRAM_BUILD_TIME "%Y-%m-%d %H:%M:%S UTC" UTC)
+endif()
+
 if (NOT DEFINED CMAKE_CONFIGURATION_TYPES)
     set(configuration_types_init 1)
 endif()

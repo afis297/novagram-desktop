@@ -2,6 +2,7 @@
 This file is part of Novagram Desktop Client.
 */
 #include "novagram/novagram_settings_box.h"
+#include "novagram/novagram_build_info.h"
 #include "novagram/novagram_options.h"
 #include "novagram/novagram_theme.h"
 #include "novagram/novagram_adblock.h"
@@ -33,6 +34,7 @@ This file is part of Novagram Desktop Client.
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <set>
 
 #include "base/options.h"
@@ -102,6 +104,88 @@ void ShowTextPromptBox(
 		});
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 		box->setFocusCallback([=] { field->setFocusFast(); });
+	}));
+}
+
+void ShowBuildTrustBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
+		box->setTitle(rpl::single(isRu
+			? u"Доверие и версия"_q
+			: u"Trust & version"_q));
+		box->setWidth(st::boxWideWidth);
+
+		const auto container = box->verticalLayout();
+		const auto addInfo = [&](const QString &title, const QString &value) {
+			container->add(
+				object_ptr<Ui::FlatLabel>(
+					container,
+					title + u": "_q + value,
+					st::boxDividerLabel),
+				st::defaultBoxDividerLabelPadding);
+		};
+
+		addInfo(
+			isRu ? u"Версия NovaGram"_q : u"NovaGram version"_q,
+			Novagram::BuildInfo::Version());
+		addInfo(
+			isRu ? u"Коммит сборки"_q : u"Build commit"_q,
+			Novagram::BuildInfo::Commit()
+				+ (Novagram::BuildInfo::Dirty()
+					? (isRu ? u" (изменённое дерево)"_q : u" (modified tree)"_q)
+					: (isRu ? u" (чистое дерево)"_q : u" (clean tree)"_q)));
+		addInfo(
+			isRu ? u"Время сборки"_q : u"Build time"_q,
+			Novagram::BuildInfo::BuildTime());
+		addInfo(
+			isRu ? u"Файл"_q : u"File"_q,
+			Novagram::BuildInfo::ExecutablePath());
+
+		const auto hash = std::make_shared<QString>();
+		const auto hashLabel = container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				isRu
+					? u"SHA-256: нажмите «Проверить файл»"_q
+					: u"SHA-256: press 'Verify file'"_q,
+				st::boxDividerLabel),
+			st::defaultBoxDividerLabelPadding);
+		const auto verifyBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu
+					? u"Проверить SHA-256 файла"_q
+					: u"Verify file SHA-256"_q),
+				st::settingsButtonNoIcon));
+		verifyBtn->setClickedCallback([=] {
+			QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+			*hash = Novagram::BuildInfo::ExecutableSha256();
+			QGuiApplication::restoreOverrideCursor();
+			hashLabel->setText(u"SHA-256: "_q + *hash);
+		});
+		const auto copyBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(isRu
+					? u"Скопировать отчёт о сборке"_q
+					: u"Copy build report"_q),
+				st::settingsButtonNoIcon));
+		copyBtn->setClickedCallback([=] {
+			QGuiApplication::clipboard()->setText(
+				Novagram::BuildInfo::Report(*hash));
+			Ui::Toast::Show(isRu
+				? u"Отчёт о сборке скопирован"_q
+				: u"Build report copied"_q);
+		});
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				isRu
+					? u"Сверьте SHA-256 файла с опубликованным релизом и скачивайте обновления только из доверенного источника."_q
+					: u"Compare the file SHA-256 with a published release and download updates only from a trusted source."_q,
+				st::boxDividerLabel),
+			st::defaultBoxDividerLabelPadding);
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
 
@@ -3261,6 +3345,17 @@ void FillSyncAndBackup(
 				? u"Настройки импортированы"_q
 				: u"Settings imported"_q);
 		});
+
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Доверие и версия"_q : u"Trust & version"_q));
+	AddActionRow(
+		container,
+		isRu ? u"Доверие и версия"_q : u"Trust & version"_q,
+		isRu
+			? u"Версия, коммит сборки, SHA-256 файла и отчёт для проверки."_q
+			: u"Version, build commit, file SHA-256 and verification report."_q,
+		[=] { ShowBuildTrustBox(controller); });
 }
 
 struct SettingsPageInfo {
