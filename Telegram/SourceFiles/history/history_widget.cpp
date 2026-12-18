@@ -1545,6 +1545,10 @@ void HistoryWidget::initVoiceRecordBar() {
 }
 
 void HistoryWidget::initAiButton() {
+	base::options::lookup<bool>(Ui::kOptionHideAiButton).changes(
+	) | rpl::on_next([=] {
+		updateAiButtonVisibility();
+	}, _aiButton->lifetime());
 	_aiButton->hide();
 	_aiButton->setAccessibleName(tr::lng_ai_compose_title(tr::now));
 	_aiButton->setClickedCallback([=] {
@@ -6280,6 +6284,9 @@ void HistoryWidget::sendTextWithTags(
 	// spaces readers expect. Off by default; a no-op when there is no CJK.
 	if (Novagram::OptionPanguOnSend.value()) {
 		textWithTags.text = Novagram::Pangu::Spacing(textWithTags.text);
+	}
+	if (Novagram::OptionSendWithoutFormatting.value()) {
+		textWithTags.tags.clear();
 	}
 
 	auto message = Api::MessageToSend(prepareSendAction(options));

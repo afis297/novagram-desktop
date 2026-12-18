@@ -7,9 +7,27 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_paths.h"
 #include "novagram/novagram_keep.h"
 #include "novagram/novagram_privacy.h"
+#include "novagram/novagram_theme.h"
+#include "novagram/novagram_voice_filter.h"
+#include "window/themes/window_theme.h"
 
+#include "apiwrap.h"
 #include "base/random.h"
 #include "core/application.h"
+#include "data/data_changes.h"
+#include "data/data_message_reaction_id.h"
+#include "data/data_message_reactions.h"
+#include "data/data_peer.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/view/history_view_element.h"
+#include "main/main_session.h"
+#include <QtCore/QSet>
+#include <QtCore/QDateTime>
+#include <QtCore/QTimer>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
 #include <QtCore/QDir>
@@ -18,9 +36,18 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QJsonArray>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
+#include <QtCore/QMessageAuthenticationCode>
+#include <QtCore/QCryptographicHash>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
+#include <QtNetwork/QHostAddress>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <QtNetwork/QNetworkInterface>
+
+#include <openssl/evp.h>
+#include <openssl/sha.h>
 
 #include <memory>
 
@@ -28,61 +55,112 @@ namespace Novagram::Tags {
 namespace {
 
 QMap<QString, QStringList> gTagsCache;
+QMap<QString, QStringList> gReactionTagsCache;
 bool gTagsCacheLoaded = false;
 
 QString TagsFilePath() {
 	return DataFilePath(u"novagram_local_tags.json"_q);
 }
 
-const QMap<QString, QStringList> &LoadTags() {
-	if (gTagsCacheLoaded) {
-		return gTagsCache;
-	}
+QMap<QString, QStringList> ReadTagMapObject(const QJsonObject &obj) {
 	QMap<QString, QStringList> result;
+	for (auto it = obj.begin(); it != obj.end(); ++it) {
+		QStringList list;
+		if (it.value().isArray()) {
+			for (const auto &val : it.value().toArray()) {
+				const auto s = val.toString().trimmed();
+				if (!s.isEmpty() && !list.contains(s)) {
+					list.append(s);
+				}
+			}
+		}
+		if (!list.isEmpty()) {
+			result.insert(it.key(), list);
+		}
+	}
+	return result;
+}
+
+QJsonObject WriteTagMapObject(const QMap<QString, QStringList> &map) {
+	QJsonObject obj;
+	for (auto it = map.begin(); it != map.end(); ++it) {
+		QJsonArray arr;
+		for (const auto &tag : it.value()) {
+			arr.append(tag);
+		}
+		obj.insert(it.key(), arr);
+	}
+	return obj;
+}
+
+int MergeTagMap(
+		QMap<QString, QStringList> &dst,
+		const QMap<QString, QStringList> &src) {
+	int added = 0;
+	for (auto it = src.begin(); it != src.end(); ++it) {
+		auto list = dst.value(it.key());
+		auto modified = false;
+		for (const auto &tag : it.value()) {
+			const auto trimmed = tag.trimmed();
+			if (!trimmed.isEmpty() && !list.contains(trimmed)) {
+				list.append(trimmed);
+				modified = true;
+			}
+		}
+		if (!list.isEmpty()) {
+			dst.insert(it.key(), list);
+			if (modified) {
+				++added;
+			}
+		}
+	}
+	return added;
+}
+
+void EnsureTagsLoaded() {
+	if (gTagsCacheLoaded) {
+		return;
+	}
+	QMap<QString, QStringList> tagsResult;
+	QMap<QString, QStringList> reactionTagsResult;
 	auto file = QFile(TagsFilePath());
 	if (file.open(QIODevice::ReadOnly)) {
 		const auto doc = QJsonDocument::fromJson(file.readAll());
 		if (doc.isObject()) {
 			const auto root = doc.object();
-			const auto tagsObj = root.value(u"tags"_q).toObject();
-			for (auto it = tagsObj.begin(); it != tagsObj.end(); ++it) {
-				QStringList list;
-				if (it.value().isArray()) {
-					for (const auto &val : it.value().toArray()) {
-						list.append(val.toString());
-					}
-				}
-				if (!list.isEmpty()) {
-					result.insert(it.key(), list);
-				}
-			}
+			tagsResult = ReadTagMapObject(root.value(u"tags"_q).toObject());
+			reactionTagsResult = ReadTagMapObject(
+				root.value(u"reaction_tags"_q).toObject());
 		}
 	}
-	gTagsCache = result;
+	gTagsCache = std::move(tagsResult);
+	gReactionTagsCache = std::move(reactionTagsResult);
 	gTagsCacheLoaded = true;
+}
+
+const QMap<QString, QStringList> &LoadTags() {
+	EnsureTagsLoaded();
 	return gTagsCache;
 }
 
-void SaveTags(const QMap<QString, QStringList> &map) {
-	gTagsCache = map;
-	gTagsCacheLoaded = true;
+void SaveTagsFile() {
+	EnsureTagsLoaded();
 	const auto path = TagsFilePath();
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	auto file = QSaveFile(path);
 	if (file.open(QIODevice::WriteOnly)) {
 		QJsonObject root;
-		QJsonObject tagsObj;
-		for (auto it = map.begin(); it != map.end(); ++it) {
-			QJsonArray arr;
-			for (const auto &tag : it.value()) {
-				arr.append(tag);
-			}
-			tagsObj.insert(it.key(), arr);
-		}
-		root.insert(u"tags"_q, tagsObj);
+		root.insert(u"tags"_q, WriteTagMapObject(gTagsCache));
+		root.insert(u"reaction_tags"_q, WriteTagMapObject(gReactionTagsCache));
 		file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
 		file.commit();
 	}
+}
+
+void SaveTags(const QMap<QString, QStringList> &map) {
+	EnsureTagsLoaded();
+	gTagsCache = map;
+	SaveTagsFile();
 }
 
 } // namespace
@@ -142,7 +220,7 @@ std::vector<MsgId> GetMessagesByTag(const QString &tag) {
 	if (clean.startsWith('#')) {
 		clean = clean.mid(1).trimmed();
 	}
-	const auto map = LoadTags();
+	const auto &map = LoadTags();
 	std::vector<MsgId> result;
 	for (auto it = map.begin(); it != map.end(); ++it) {
 		bool match = false;
@@ -169,22 +247,133 @@ std::vector<MsgId> GetMessagesByTag(const QString &tag) {
 	return result;
 }
 
+void SetReactionTag(MsgId msgId, const QString &tagKey, bool added) {
+	const auto trimmed = tagKey.trimmed();
+	if (trimmed.isEmpty() || !msgId) {
+		return;
+	}
+	EnsureTagsLoaded();
+	const auto key = QString::number(msgId.bare);
+	auto list = gReactionTagsCache.value(key);
+	if (added) {
+		if (list.contains(trimmed)) {
+			return;
+		}
+		list.append(trimmed);
+		gReactionTagsCache.insert(key, list);
+	} else {
+		if (!list.removeAll(trimmed)) {
+			return;
+		}
+		if (list.isEmpty()) {
+			gReactionTagsCache.remove(key);
+		} else {
+			gReactionTagsCache.insert(key, list);
+		}
+	}
+	SaveTagsFile();
+}
+
+QStringList GetReactionTagsForMessage(MsgId msgId) {
+	if (!msgId) {
+		return {};
+	}
+	EnsureTagsLoaded();
+	return gReactionTagsCache.value(QString::number(msgId.bare));
+}
+
+QMap<QString, int> GetAllReactionTagCounts() {
+	EnsureTagsLoaded();
+	QMap<QString, int> counts;
+	for (auto it = gReactionTagsCache.begin(); it != gReactionTagsCache.end(); ++it) {
+		for (const auto &k : it.value()) {
+			counts[k]++;
+		}
+	}
+	return counts;
+}
+
+std::vector<MsgId> GetMessagesByReactionTags(const QStringList &tagKeys) {
+	EnsureTagsLoaded();
+	std::vector<MsgId> result;
+	if (tagKeys.isEmpty() || gReactionTagsCache.isEmpty()) {
+		return result;
+	}
+	for (auto it = gReactionTagsCache.begin(); it != gReactionTagsCache.end(); ++it) {
+		const auto match = ranges::any_of(tagKeys, [&](const QString &k) {
+			return it.value().contains(k, Qt::CaseInsensitive);
+		});
+		if (match) {
+			if (const auto id = it.key().toLongLong(); id > 0) {
+				result.push_back(MsgId(id));
+			}
+		}
+	}
+	ranges::sort(result, ranges::greater(), [](MsgId id) { return id.bare; });
+	return result;
+}
+
+std::vector<not_null<HistoryItem*>> CollectLocalReactionTagMatches(
+		History *history,
+		PeerData *savedPeer,
+		const std::vector<Data::ReactionId> &tags,
+		const QString &query,
+		std::vector<MsgId> *missingIds) {
+	std::vector<not_null<HistoryItem*>> out;
+	if (!history || tags.empty()) {
+		return out;
+	}
+	base::flat_set<not_null<HistoryItem*>> seen;
+	const auto matchesFilters = [&](not_null<HistoryItem*> item) {
+		if (savedPeer) {
+			const auto sublist = item->savedSublist();
+			if (!sublist || sublist->sublistPeer().get() != savedPeer) {
+				return false;
+			}
+		}
+		return query.isEmpty()
+			|| item->originalText().text.contains(query, Qt::CaseInsensitive);
+	};
+	for (auto b = history->blocks.rbegin(); b != history->blocks.rend(); ++b) {
+		const auto &list = (*b)->messages;
+		for (auto m = list.rbegin(); m != list.rend(); ++m) {
+			const auto item = (*m)->data();
+			const auto chosen = item->chosenReactions();
+			const auto hasTag = ranges::any_of(tags, [&](const Data::ReactionId &tag) {
+				return ranges::contains(chosen, tag);
+			});
+			if (hasTag && matchesFilters(item) && seen.emplace(item).second) {
+				out.push_back(item);
+			}
+		}
+	}
+	QStringList tagKeys;
+	tagKeys.reserve(tags.size());
+	for (const auto &tag : tags) {
+		tagKeys.append(Data::ReactionEntityData(tag));
+	}
+	for (const auto &msgId : GetMessagesByReactionTags(tagKeys)) {
+		if (const auto item = history->owner().message(history->peer->id, msgId)) {
+			if (matchesFilters(item) && seen.emplace(item).second) {
+				out.push_back(item);
+			}
+		} else if (missingIds) {
+			missingIds->push_back(msgId);
+		}
+	}
+	ranges::sort(out, ranges::greater(), [](not_null<HistoryItem*> item) {
+		return item->id.bare;
+	});
+	return out;
+}
+
 QMap<QString, QStringList> ExportAllTagsMap() {
 	return LoadTags();
 }
 
 void ImportAndMergeTagsMap(const QMap<QString, QStringList> &incoming) {
 	auto current = LoadTags();
-	for (auto it = incoming.begin(); it != incoming.end(); ++it) {
-		auto list = current.value(it.key());
-		for (const auto &tag : it.value()) {
-			const auto trimmed = tag.trimmed();
-			if (!trimmed.isEmpty() && !list.contains(trimmed)) {
-				list.append(trimmed);
-			}
-		}
-		current.insert(it.key(), list);
-	}
+	MergeTagMap(current, incoming);
 	SaveTags(current);
 }
 
@@ -194,6 +383,22 @@ SyncServer &SyncServer::Instance() {
 }
 
 SyncServer::SyncServer() {
+	auto logFile = QFile(DataFilePath(u"novagram_sync_log.txt"_q));
+	if (logFile.open(QIODevice::ReadOnly)) {
+		const auto text = QString::fromUtf8(logFile.readAll());
+		_logs = text.split('\n', Qt::SkipEmptyParts);
+		if (_logs.size() > 100) {
+			_logs = _logs.mid(_logs.size() - 100);
+		}
+	}
+	auto peerFile = QFile(DataFilePath(u"novagram_sync_peer"_q));
+	if (peerFile.open(QIODevice::ReadOnly)) {
+		_lastPeer = QString::fromUtf8(peerFile.readAll()).trimmed();
+	}
+	auto peerSecFile = QFile(DataFilePath(u"novagram_sync_peer_secret"_q));
+	if (peerSecFile.open(QIODevice::ReadOnly)) {
+		_lastPeerSecret = QString::fromUtf8(peerSecFile.readAll()).trimmed();
+	}
 	const auto secretPath = DataFilePath(u"novagram_sync_secret"_q);
 	auto file = QFile(secretPath);
 	if (file.open(QIODevice::ReadOnly)) {
@@ -227,12 +432,33 @@ bool SyncServer::start(quint16 port) {
 		connect(_server, &QTcpServer::newConnection, this, &SyncServer::onNewConnection);
 	}
 	_port = port;
-	return _server->listen(QHostAddress::AnyIPv4, _port);
+	const auto ok = _server->listen(QHostAddress::AnyIPv4, _port);
+	addLog(ok
+		? u"Сервер запущен на %1:%2"_q.arg(localAddress()).arg(_port)
+		: u"Ошибка запуска сервера на порту %1: %2"_q.arg(_port).arg(_server->errorString()));
+	if (ok && !_syncTimer) {
+		_lastAutoSyncMs = QDateTime::currentMSecsSinceEpoch();
+		_syncTimer = new QTimer(this);
+		connect(_syncTimer, &QTimer::timeout, this, [=] {
+			const auto mins = OptionSyncIntervalMinutes.value();
+			if (mins <= 0 || _lastPeer.isEmpty()) {
+				return;
+			}
+			const auto nowMs = QDateTime::currentMSecsSinceEpoch();
+			if (nowMs - _lastAutoSyncMs >= qint64(mins) * 60'000LL) {
+				_lastAutoSyncMs = nowMs;
+				syncWithPeer(_lastPeer, QString(), nullptr);
+			}
+		});
+		_syncTimer->start(60'000);
+	}
+	return ok;
 }
 
 void SyncServer::stop() {
-	if (_server) {
+	if (_server && _server->isListening()) {
 		_server->close();
+		addLog(u"Сервер остановлен"_q);
 	}
 }
 
@@ -272,9 +498,73 @@ QString SyncServer::pairingQrString() const {
 		.arg(_secret);
 }
 
+QString SyncServer::logsText() const {
+	return _logs.join('\n');
+}
+
+QString SyncServer::lastPeer() const {
+	return _lastPeer;
+}
+
+void SyncServer::refreshLocalState() {
+	Deleted::Apply(Core::App().maybePrimarySession());
+	Core::App().saveSettingsDelayed();
+	addLog(u"Локальное состояние обновлено (сервер %1:%2 ждёт телефон)"_q
+		.arg(localAddress())
+		.arg(_port));
+	_syncedEvents.fire(0);
+}
+
+void SyncServer::clearLogs() {
+	_logs.clear();
+	QFile::remove(DataFilePath(u"novagram_sync_log.txt"_q));
+	_logsChanged.fire({});
+}
+
+void SyncServer::addLog(const QString &entry) {
+	const auto line = u"[%1] %2"_q
+		.arg(QDateTime::currentDateTime().toString(u"dd.MM HH:mm:ss"_q))
+		.arg(entry);
+	_logs.append(line);
+	if (_logs.size() > 100) {
+		_logs.removeFirst();
+	}
+	auto out = QSaveFile(DataFilePath(u"novagram_sync_log.txt"_q));
+	if (out.open(QIODevice::WriteOnly)) {
+		out.write(_logs.join('\n').toUtf8());
+		out.commit();
+	}
+	_logsChanged.fire({});
+}
+
 namespace {
 
 constexpr auto kMaxSyncBodyBytes = 4 * 1024 * 1024;
+qint64 gDesktopSettingsTs = 0;
+bool gDesktopSettingsTsLoaded = false;
+
+qint64 EnsureDesktopSettingsTsLoaded() {
+	if (!gDesktopSettingsTsLoaded) {
+		gDesktopSettingsTsLoaded = true;
+		QFile f(DataFilePath(u"novagram_settings_ts"_q));
+		if (f.open(QIODevice::ReadOnly)) {
+			gDesktopSettingsTs = QString::fromUtf8(f.readAll()).trimmed().toLongLong();
+		}
+	}
+	return gDesktopSettingsTs;
+}
+
+void SaveDesktopSettingsTs(qint64 ts) {
+	gDesktopSettingsTs = ts;
+	gDesktopSettingsTsLoaded = true;
+	QSaveFile out(DataFilePath(u"novagram_settings_ts"_q));
+	if (out.open(QIODevice::WriteOnly)) {
+		out.write(QByteArray::number(ts));
+		out.commit();
+	}
+}
+
+} // namespace
 
 QJsonObject ExportSettingsJson() {
 	QJsonObject s;
@@ -289,6 +579,7 @@ QJsonObject ExportSettingsJson() {
 	s.insert(u"adblockEnabled"_q, AdBlock::IsEnabled());
 	s.insert(u"screenshotMode"_q, Privacy::IsScreenshotMode());
 	s.insert(u"localPremium"_q, OptionLocalPremium.value());
+	s.insert(u"localEmojiStatus"_q, OptionLocalEmojiStatus.value());
 	s.insert(u"showPollVotes"_q, OptionShowPollVotes.value());
 	s.insert(u"showForwardsCount"_q, OptionShowForwardsCount.value());
 	s.insert(u"hidePremium"_q, OptionHidePremium.value());
@@ -307,7 +598,80 @@ QJsonObject ExportSettingsJson() {
 	s.insert(u"ghostUsers"_q, OptionGhostUsers.value());
 	s.insert(u"ghostGroups"_q, OptionGhostGroups.value());
 	s.insert(u"ghostChannels"_q, OptionGhostChannels.value());
+	s.insert(u"hideShareButton"_q, OptionHideShareButton.value());
+	s.insert(u"hideStickerTime"_q, OptionHideStickerTime.value());
+	s.insert(u"hideReactions"_q, OptionHideReactions.value());
+	s.insert(u"showForwardDate"_q, OptionShowForwardDate.value());
+	s.insert(u"openLinksWithoutConfirm"_q, OptionOpenLinksWithoutConfirm.value());
+	s.insert(u"stripBotLinkParams"_q, OptionStripBotLinkParams.value());
+	s.insert(u"anonymizeFilenames"_q, OptionAnonymizeFilenames.value());
+	s.insert(u"sendLinksWithoutPreview"_q, OptionSendLinksWithoutPreview.value());
+	s.insert(u"quickRepeat"_q, OptionQuickRepeat.value());
+	s.insert(u"goToFirstMessage"_q, OptionGoToFirstMessage.value());
+	s.insert(u"skipOwnVoiceOnAutoplay"_q, OptionSkipOwnVoiceAutoplay.value());
+	s.insert(u"showIdAndDcInProfile"_q, OptionShowIdAndDcInProfile.value());
+	s.insert(u"showSecondsInMessages"_q, OptionShowSecondsInMessages.value());
+	s.insert(u"showVoiceFileSize"_q, OptionShowVoiceFileSize.value());
+	s.insert(u"addCommaAfterMention"_q, OptionAddCommaAfterMention.value());
+	s.insert(u"revealSpoilersImmediately"_q, OptionRevealSpoilersImmediately.value());
+	s.insert(u"hideSendAsButton"_q, OptionHideSendAsButton.value());
+	s.insert(u"hideSendGiftButton"_q, OptionHideSendGiftButton.value());
+	s.insert(u"disableGreetingSticker"_q, OptionDisableGreetingSticker.value());
+	s.insert(u"hideSimilarChannels"_q, OptionHideSimilarChannels.value());
+	s.insert(u"disableNumberRounding"_q, OptionDisableNumberRounding.value());
+	s.insert(u"stripExifOnSend"_q, OptionStripExifOnSend.value());
+	s.insert(u"disableQuickReaction"_q, OptionDisableQuickReaction.value());
+	s.insert(u"hidePhoneNumber"_q, OptionHidePhoneNumber.value());
+	s.insert(u"shareWithoutSound"_q, OptionShareWithoutSound.value());
+	s.insert(u"bubbleRadius"_q, OptionBubbleRadius.value());
+	s.insert(u"avatarCorners"_q, OptionAvatarRadius.value());
+	s.insert(u"recentOnlineDots"_q, OptionRecentOnlineDots.value());
+	s.insert(u"trackLastSeenLocally"_q, OptionTrackLastSeenLocally.value());
+	s.insert(u"disableCloudDrafts"_q, OptionDisableCloudDrafts.value());
+	s.insert(u"disableGlobalSearch"_q, OptionDisableGlobalSearch.value());
+	s.insert(u"openAsJson"_q, OptionOpenAsJson.value());
+	s.insert(u"localTranslate"_q, OptionLocalTranslate.value());
+	s.insert(u"hideOnlineCounter"_q, OptionHideOnlineCounter.value());
+	s.insert(u"hideBlockedMessages"_q, OptionHideBlockedMessages.value());
+	s.insert(u"hideSavedTags"_q, OptionHideSavedTags.value());
+	s.insert(u"showOwnAvatarInGroups"_q, OptionShowOwnAvatarInGroups.value());
+	s.insert(u"panguOnSend"_q, OptionPanguOnSend.value());
+	s.insert(u"panguOnReceive"_q, OptionPanguOnReceive.value());
+	s.insert(u"blockBotWebApps"_q, OptionBlockBotWebApps.value());
+	s.insert(u"blockBotHtmlWidgets"_q, OptionBlockBotHtmlWidgets.value());
+	s.insert(u"autoArchiveNonContacts"_q, OptionAutoArchiveNonContacts.value());
+	s.insert(u"hideAiButton"_q, base::options::lookup<bool>("hide-ai-button").value());
+	s.insert(u"disableStories"_q, OptionDisableStories.value());
+	s.insert(u"classicUi"_q, OptionClassicUi.value());
+	s.insert(u"disableAnimations"_q, OptionDisableAnimations.value());
+	s.insert(u"bottomFolderTabs"_q, OptionBottomFolderTabs.value());
+	s.insert(u"cfProxyEnabled"_q, OptionCfProxyEnabled.value());
+	s.insert(u"cfProxyHttp2"_q, OptionCfProxyHttp2.value());
+	s.insert(u"cfProxyCustomDomain"_q, OptionCfProxyCustomDomain.value());
+	s.insert(u"cfProxyDomain"_q, OptionCfProxyDomain.value());
+	s.insert(u"cfWorkerEnabled"_q, OptionCfWorkerEnabled.value());
+	s.insert(u"cfWorkerDomains"_q, OptionCfWorkerDomains.value());
+	s.insert(u"tgWsProxyEnabled"_q, OptionTgWsProxyEnabled.value());
+	s.insert(u"tgWsProxyPort"_q, OptionTgWsProxyPort.value());
+	s.insert(u"tgWsDcMap"_q, OptionTgWsDcMap.value());
+	s.insert(u"emergencyProxy"_q, OptionEmergencyProxy.value());
+	s.insert(u"hideAllChatsTab"_q, OptionHideAllChatsTab.value());
+	s.insert(u"sendWithoutFormatting"_q, OptionSendWithoutFormatting.value());
+	s.insert(u"nextUnreadShortcut"_q, OptionNextUnreadShortcut.value());
+	s.insert(u"boostNetworkSpeed"_q, OptionBoostNetworkSpeed.value());
+	s.insert(u"voiceFilterMode"_q, OptionVoiceFilterMode.value());
+	s.insert(u"voiceTranscribeMode"_q, OptionVoiceTranscribeMode.value());
+	s.insert(u"sttModel"_q, OptionSttModel.value());
+	s.insert(u"translateProvider"_q, OptionTranslateProvider.value());
+	s.insert(u"translateTargetLang"_q, OptionTranslateTargetLang.value());
+	s.insert(u"translateModel"_q, OptionTranslateModel.value());
+	s.insert(u"translatePrompt"_q, OptionTranslatePrompt.value());
+	s.insert(u"activeTheme"_q, Novagram::CurrentSyncThemeName());
 	return s;
+}
+
+void TouchSettingsTimestamp() {
+	SaveDesktopSettingsTs(QDateTime::currentMSecsSinceEpoch());
 }
 
 void ApplySettingsJson(const QJsonObject &s) {
@@ -325,6 +689,14 @@ void ApplySettingsJson(const QJsonObject &s) {
 	applyToggle(u"saveEditedGroups"_q, OptionSaveEditedGroups);
 	applyToggle(u"saveEditedChannels"_q, OptionSaveEditedChannels);
 	applyToggle(u"localPremium"_q, OptionLocalPremium);
+	if (s.contains(u"localEmojiStatus"_q)) {
+		OptionLocalEmojiStatus.set(s.value(u"localEmojiStatus"_q).toString());
+		if (const auto session = Core::App().maybePrimarySession()) {
+			session->changes().peerUpdated(
+				session->user(),
+				Data::PeerUpdate::Flag::EmojiStatus);
+		}
+	}
 	applyToggle(u"showPollVotes"_q, OptionShowPollVotes);
 	applyToggle(u"showForwardsCount"_q, OptionShowForwardsCount);
 	applyToggle(u"hidePremium"_q, OptionHidePremium);
@@ -343,6 +715,95 @@ void ApplySettingsJson(const QJsonObject &s) {
 	applyToggle(u"ghostUsers"_q, OptionGhostUsers);
 	applyToggle(u"ghostGroups"_q, OptionGhostGroups);
 	applyToggle(u"ghostChannels"_q, OptionGhostChannels);
+	applyToggle(u"hideShareButton"_q, OptionHideShareButton);
+	applyToggle(u"hideStickerTime"_q, OptionHideStickerTime);
+	applyToggle(u"hideReactions"_q, OptionHideReactions);
+	applyToggle(u"showForwardDate"_q, OptionShowForwardDate);
+	applyToggle(u"openLinksWithoutConfirm"_q, OptionOpenLinksWithoutConfirm);
+	applyToggle(u"stripBotLinkParams"_q, OptionStripBotLinkParams);
+	applyToggle(u"anonymizeFilenames"_q, OptionAnonymizeFilenames);
+	applyToggle(u"sendLinksWithoutPreview"_q, OptionSendLinksWithoutPreview);
+	applyToggle(u"quickRepeat"_q, OptionQuickRepeat);
+	applyToggle(u"goToFirstMessage"_q, OptionGoToFirstMessage);
+	applyToggle(u"skipOwnVoiceOnAutoplay"_q, OptionSkipOwnVoiceAutoplay);
+	applyToggle(u"showIdAndDcInProfile"_q, OptionShowIdAndDcInProfile);
+	applyToggle(u"showSecondsInMessages"_q, OptionShowSecondsInMessages);
+	applyToggle(u"showVoiceFileSize"_q, OptionShowVoiceFileSize);
+	applyToggle(u"addCommaAfterMention"_q, OptionAddCommaAfterMention);
+	applyToggle(u"revealSpoilersImmediately"_q, OptionRevealSpoilersImmediately);
+	applyToggle(u"hideSendAsButton"_q, OptionHideSendAsButton);
+	applyToggle(u"hideSendGiftButton"_q, OptionHideSendGiftButton);
+	applyToggle(u"disableGreetingSticker"_q, OptionDisableGreetingSticker);
+	applyToggle(u"hideSimilarChannels"_q, OptionHideSimilarChannels);
+	applyToggle(u"disableNumberRounding"_q, OptionDisableNumberRounding);
+	applyToggle(u"stripExifOnSend"_q, OptionStripExifOnSend);
+	applyToggle(u"disableQuickReaction"_q, OptionDisableQuickReaction);
+	applyToggle(u"hidePhoneNumber"_q, OptionHidePhoneNumber);
+	applyToggle(u"shareWithoutSound"_q, OptionShareWithoutSound);
+	if (s.contains(u"bubbleRadius"_q)) {
+		OptionBubbleRadius.set(s.value(u"bubbleRadius"_q).toInt(-1));
+	}
+	if (s.contains(u"avatarCorners"_q)) {
+		OptionAvatarRadius.set(std::clamp(s.value(u"avatarCorners"_q).toInt(100), 0, 100));
+	}
+	applyToggle(u"recentOnlineDots"_q, OptionRecentOnlineDots);
+	applyToggle(u"trackLastSeenLocally"_q, OptionTrackLastSeenLocally);
+	applyToggle(u"disableCloudDrafts"_q, OptionDisableCloudDrafts);
+	applyToggle(u"disableGlobalSearch"_q, OptionDisableGlobalSearch);
+	applyToggle(u"openAsJson"_q, OptionOpenAsJson);
+	applyToggle(u"localTranslate"_q, OptionLocalTranslate);
+	applyToggle(u"hideOnlineCounter"_q, OptionHideOnlineCounter);
+	applyToggle(u"hideBlockedMessages"_q, OptionHideBlockedMessages);
+	applyToggle(u"hideSavedTags"_q, OptionHideSavedTags);
+	applyToggle(u"showOwnAvatarInGroups"_q, OptionShowOwnAvatarInGroups);
+	applyToggle(u"panguOnSend"_q, OptionPanguOnSend);
+	applyToggle(u"panguOnReceive"_q, OptionPanguOnReceive);
+	applyToggle(u"blockBotWebApps"_q, OptionBlockBotWebApps);
+	applyToggle(u"blockBotHtmlWidgets"_q, OptionBlockBotHtmlWidgets);
+	applyToggle(u"autoArchiveNonContacts"_q, OptionAutoArchiveNonContacts);
+	applyToggle(u"hideAiButton"_q, base::options::lookup<bool>("hide-ai-button"));
+	applyToggle(u"disableStories"_q, OptionDisableStories);
+	applyToggle(u"classicUi"_q, OptionClassicUi);
+	applyToggle(u"disableAnimations"_q, OptionDisableAnimations);
+	applyToggle(u"bottomFolderTabs"_q, OptionBottomFolderTabs);
+	applyToggle(u"hideAllChatsTab"_q, OptionHideAllChatsTab);
+	applyToggle(u"sendWithoutFormatting"_q, OptionSendWithoutFormatting);
+	applyToggle(u"nextUnreadShortcut"_q, OptionNextUnreadShortcut);
+	applyToggle(u"boostNetworkSpeed"_q, OptionBoostNetworkSpeed);
+	if (s.contains(u"voiceFilterMode"_q)) {
+		const int m = std::clamp(s.value(u"voiceFilterMode"_q).toInt(0), 0, VoiceFilter::ModeCount - 1);
+		OptionVoiceFilterMode.set(m);
+		VoiceFilter::SetActiveMode(m);
+	}
+	if (s.contains(u"voiceTranscribeMode"_q)) {
+		OptionVoiceTranscribeMode.set(std::clamp(s.value(u"voiceTranscribeMode"_q).toInt(0), 0, 2));
+	}
+	if (s.contains(u"sttModel"_q)) {
+		OptionSttModel.set(s.value(u"sttModel"_q).toString());
+	}
+	if (s.contains(u"translateProvider"_q)) {
+		OptionTranslateProvider.set(std::clamp(s.value(u"translateProvider"_q).toInt(0), 0, 2));
+	}
+	if (s.contains(u"translateTargetLang"_q)) {
+		OptionTranslateTargetLang.set(s.value(u"translateTargetLang"_q).toString());
+	}
+	if (s.contains(u"translateModel"_q)) {
+		OptionTranslateModel.set(s.value(u"translateModel"_q).toString());
+	}
+	if (s.contains(u"translatePrompt"_q)) {
+		OptionTranslatePrompt.set(s.value(u"translatePrompt"_q).toString());
+	}
+	applyToggle(u"cfProxyHttp2"_q, OptionCfProxyHttp2);
+	if (s.contains(u"activeTheme"_q)) {
+		Novagram::ApplySyncThemeName(s.value(u"activeTheme"_q).toString());
+	}
+	applyToggle(u"tgWsProxyEnabled"_q, OptionTgWsProxyEnabled);
+	if (s.contains(u"tgWsProxyPort"_q)) {
+		const auto port = s.value(u"tgWsProxyPort"_q).toInt();
+		if (port > 0 && port <= 65535) {
+			OptionTgWsProxyPort.set(port);
+		}
+	}
 	if (s.contains(u"adblockEnabled"_q)) {
 		AdBlock::SetEnabled(s.value(u"adblockEnabled"_q).toBool());
 	}
@@ -352,8 +813,429 @@ void ApplySettingsJson(const QJsonObject &s) {
 	Core::App().saveSettingsDelayed();
 }
 
-void SendJsonResponse(QTcpSocket *socket, const QJsonObject &root) {
-	const auto data = QJsonDocument(root).toJson(QJsonDocument::Compact);
+namespace {
+
+int MergeSyncPayload(const QJsonObject &obj) {
+	int changed = 0;
+	if (OptionSyncTags.value() && obj.contains(u"tags"_q)) {
+		const auto incoming = ReadTagMapObject(obj.value(u"tags"_q).toObject());
+		ImportAndMergeTagsMap(incoming);
+		changed += int(incoming.size());
+		if (const auto session = Core::App().maybePrimarySession()) {
+			for (auto it = incoming.begin(); it != incoming.end(); ++it) {
+				if (const auto id = it.key().toLongLong(); id > 0) {
+					if (const auto item = session->data().message(session->userPeerId(), MsgId(id))) {
+						session->data().requestItemViewRefresh(item);
+						session->data().notifyItemDataChange(item);
+					}
+				}
+			}
+		}
+	}
+	if (OptionSyncTags.value() && obj.contains(u"reactionTags"_q)) {
+		EnsureTagsLoaded();
+		const auto incoming = ReadTagMapObject(
+			obj.value(u"reactionTags"_q).toObject());
+		if (const auto added = MergeTagMap(gReactionTagsCache, incoming); added > 0) {
+			SaveTagsFile();
+			changed += added;
+		}
+		if (const auto session = Core::App().maybePrimarySession()) {
+			for (auto it = incoming.begin(); it != incoming.end(); ++it) {
+				const auto rawId = it.key().toLongLong();
+				if (rawId <= 0) {
+					continue;
+				}
+				const auto msgId = MsgId(rawId);
+				if (const auto item = session->data().message(session->userPeerId(), msgId)) {
+					const auto existingChosen = item->chosenReactions();
+					const auto existingList = item->reactions();
+					QVector<MTPReactionCount> mergedMtp;
+					int order = 0;
+					for (const auto &r : existingList) {
+						if (r.id.paid()) {
+							continue;
+						}
+						using Flag = MTPDreactionCount::Flag;
+						mergedMtp.push_back(MTP_reactionCount(
+							MTP_flags(r.my ? Flag::f_chosen_order : Flag(0)),
+							MTP_int(r.my ? order++ : 0),
+							Data::ReactionToMTP(r.id),
+							MTP_int(std::max(1, r.count))));
+					}
+					bool needUpdate = false;
+					for (const auto &tagKey : it.value()) {
+						const auto tagId = Data::ReactionFromEntityData(tagKey);
+						if (tagId.empty() || tagId.paid()) {
+							continue;
+						}
+						if (!ranges::contains(existingChosen, tagId)) {
+							needUpdate = true;
+							const auto alreadyInList = ranges::any_of(existingList, [&](const Data::MessageReaction &r) {
+								return r.id == tagId;
+							});
+							if (!alreadyInList) {
+								mergedMtp.push_back(MTP_reactionCount(
+									MTP_flags(MTPDreactionCount::Flag::f_chosen_order),
+									MTP_int(order++),
+									Data::ReactionToMTP(tagId),
+									MTP_int(1)));
+							}
+							session->data().reactions().incrementMyTag(tagId, item->savedSublist());
+						}
+					}
+					if (needUpdate) {
+						const auto mtp = MTPMessageReactions(MTP_messageReactions(
+							MTP_flags(MTPDmessageReactions::Flag::f_reactions_as_tags),
+							MTP_vector<MTPReactionCount>(mergedMtp),
+							MTP_vector<MTPMessagePeerReaction>(),
+							MTP_vector<MTPMessageReactor>()));
+						item->updateReactions(&mtp);
+					}
+				} else {
+					session->api().requestMessageData(session->user(), msgId, [=] {
+					});
+				}
+			}
+		}
+	}
+	if (OptionSyncKeep.value()) {
+		if (obj.contains(u"keep"_q)) {
+			changed += Keep::MergeJson(
+				QJsonDocument(obj.value(u"keep"_q).toObject()).toJson(QJsonDocument::Compact));
+		}
+		if (obj.contains(u"ghost"_q)) {
+			changed += Ghost::MergeJson(
+				QJsonDocument(obj.value(u"ghost"_q).toObject()).toJson(QJsonDocument::Compact));
+		}
+		if (obj.contains(u"editHistory"_q)) {
+			changed += EditHistory::MergeJson(
+				QJsonDocument(obj.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
+		}
+		if (obj.contains(u"deleted"_q) || obj.contains(u"localDeleted"_q)) {
+			changed += Deleted::MergeJson(obj);
+		}
+	}
+	if (OptionSyncSettings.value() && obj.contains(u"adblockWhitelist"_q)) {
+		for (const auto &v : obj.value(u"adblockWhitelist"_q).toArray()) {
+			const auto id = v.isString()
+				? v.toString().toULongLong()
+				: uint64(v.toInteger());
+			if (id != 0 && !AdBlock::IsWhitelisted(id)) {
+				AdBlock::AddToWhitelist(id);
+				++changed;
+			}
+		}
+	}
+	const auto incomingTs = obj.value(u"settingsTs"_q).toInteger();
+	const auto curTs = EnsureDesktopSettingsTsLoaded();
+	if ((OptionSyncSettings.value() || OptionSyncAppearance.value())
+		&& obj.contains(u"settings"_q)
+		&& incomingTs > curTs) {
+		auto s = obj.value(u"settings"_q).toObject();
+		if (!OptionSyncAppearance.value()) {
+			s.remove(u"avatarCorners"_q);
+			s.remove(u"bubbleRadius"_q);
+			s.remove(u"activeTheme"_q);
+			s.remove(u"localEmojiStatus"_q);
+		}
+		if (!OptionSyncSettings.value()) {
+			QJsonObject appOnly;
+			for (const auto &k : { u"avatarCorners"_q, u"bubbleRadius"_q, u"activeTheme"_q, u"localEmojiStatus"_q }) {
+				if (s.contains(k)) appOnly.insert(k, s.value(k));
+			}
+			s = appOnly;
+		}
+		ApplySettingsJson(s);
+		if (incomingTs > curTs) {
+			SaveDesktopSettingsTs(incomingTs);
+		}
+		++changed;
+	}
+	return changed;
+}
+
+QJsonObject BuildSyncPayload() {
+	QJsonObject syncRoot;
+	syncRoot.insert(u"status"_q, u"ok"_q);
+	if (OptionSyncTags.value()) {
+		EnsureTagsLoaded();
+		if (const auto session = Core::App().maybePrimarySession()) {
+			if (const auto history = session->data().historyLoaded(session->user())) {
+				bool cacheUpdated = false;
+				for (const auto &block : history->blocks) {
+					for (const auto &view : block->messages) {
+						const auto item = view->data();
+						if (!IsServerMsgId(item->id)) {
+							continue;
+						}
+						const auto chosen = item->chosenReactions();
+						if (chosen.empty()) {
+							continue;
+						}
+						const auto key = QString::number(item->id.bare);
+						auto list = gReactionTagsCache.value(key);
+						bool entryModified = false;
+						for (const auto &tag : chosen) {
+							const auto tagKey = Data::ReactionEntityData(tag);
+							if (!tagKey.isEmpty() && !list.contains(tagKey)) {
+								list.append(tagKey);
+								entryModified = true;
+							}
+						}
+						if (entryModified && !list.isEmpty()) {
+							gReactionTagsCache.insert(key, list);
+							cacheUpdated = true;
+						}
+					}
+				}
+				if (cacheUpdated) {
+					SaveTagsFile();
+				}
+			}
+		}
+		syncRoot.insert(u"tags"_q, WriteTagMapObject(gTagsCache));
+		syncRoot.insert(u"reactionTags"_q, WriteTagMapObject(gReactionTagsCache));
+	}
+	if (OptionSyncKeep.value()) {
+		syncRoot.insert(u"keep"_q, QJsonDocument::fromJson(Keep::ExportJson()).object());
+		syncRoot.insert(u"ghost"_q, QJsonDocument::fromJson(Ghost::ExportJson()).object());
+		syncRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
+		const auto deletedJson = Deleted::ExportJson();
+		syncRoot.insert(u"deleted"_q, deletedJson.value(u"deleted"_q));
+		syncRoot.insert(u"localDeleted"_q, deletedJson.value(u"localDeleted"_q));
+	}
+	if (OptionSyncSettings.value()) {
+		QJsonArray wlArr;
+		for (const auto id : AdBlock::Whitelist()) {
+			wlArr.append(QString::number(id));
+		}
+		syncRoot.insert(u"adblockWhitelist"_q, wlArr);
+	}
+	if (OptionSyncSettings.value() || OptionSyncAppearance.value()) {
+		auto s = ExportSettingsJson();
+		if (!OptionSyncAppearance.value()) {
+			s.remove(u"avatarCorners"_q);
+			s.remove(u"bubbleRadius"_q);
+			s.remove(u"activeTheme"_q);
+			s.remove(u"localEmojiStatus"_q);
+		}
+		if (!OptionSyncSettings.value()) {
+			QJsonObject appOnly;
+			for (const auto &k : { u"avatarCorners"_q, u"bubbleRadius"_q, u"activeTheme"_q, u"localEmojiStatus"_q }) {
+				if (s.contains(k)) appOnly.insert(k, s.value(k));
+			}
+			s = appOnly;
+		}
+		syncRoot.insert(u"settings"_q, s);
+		syncRoot.insert(u"settingsTs"_q, EnsureDesktopSettingsTsLoaded());
+	}
+	return syncRoot;
+}
+
+[[nodiscard]] QByteArray DeriveSyncKey(const QString &secret) {
+	const auto input = QByteArray("novagram_sync_v1|") + secret.toUtf8();
+	QByteArray key(32, Qt::Uninitialized);
+	SHA256(
+		reinterpret_cast<const unsigned char*>(input.constData()),
+		size_t(input.size()),
+		reinterpret_cast<unsigned char*>(key.data()));
+	return key;
+}
+
+[[nodiscard]] QByteArray SealSyncJson(const QJsonObject &obj, const QString &secret) {
+	const auto plain = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+	if (secret.isEmpty()) {
+		return {};
+	}
+	const auto key = DeriveSyncKey(secret);
+	QByteArray nonce(12, Qt::Uninitialized);
+	base::RandomFill(nonce.data(), nonce.size());
+	QByteArray out(12 + plain.size() + 16, Qt::Uninitialized);
+	std::memcpy(out.data(), nonce.constData(), 12);
+
+	auto *ctx = EVP_CIPHER_CTX_new();
+	int len1 = 0, len2 = 0;
+	bool ok = ctx
+		&& EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1
+		&& EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, nullptr) == 1
+		&& EVP_EncryptInit_ex(
+			ctx,
+			nullptr,
+			nullptr,
+			reinterpret_cast<const unsigned char*>(key.constData()),
+			reinterpret_cast<const unsigned char*>(nonce.constData())) == 1
+		&& EVP_EncryptUpdate(
+			ctx,
+			reinterpret_cast<unsigned char*>(out.data()) + 12,
+			&len1,
+			reinterpret_cast<const unsigned char*>(plain.constData()),
+			plain.size()) == 1
+		&& EVP_EncryptFinal_ex(
+			ctx,
+			reinterpret_cast<unsigned char*>(out.data()) + 12 + len1,
+			&len2) == 1
+		&& EVP_CIPHER_CTX_ctrl(
+			ctx,
+			EVP_CTRL_GCM_GET_TAG,
+			16,
+			out.data() + 12 + len1 + len2) == 1;
+	EVP_CIPHER_CTX_free(ctx);
+	if (!ok) {
+		return {};
+	}
+	out.resize(12 + len1 + len2 + 16);
+	QJsonObject wrap;
+	wrap.insert(u"enc"_q, QString::fromLatin1(out.toBase64()));
+	return QJsonDocument(wrap).toJson(QJsonDocument::Compact);
+}
+
+[[nodiscard]] std::optional<QJsonObject> OpenSyncJson(
+		const QByteArray &raw,
+		const QString &secret) {
+	if (secret.isEmpty()) {
+		return std::nullopt;
+	}
+	const auto doc = QJsonDocument::fromJson(raw);
+	if (!doc.isObject()) {
+		return std::nullopt;
+	}
+	const auto obj = doc.object();
+	if (!obj.contains(u"enc"_q)) {
+		return std::nullopt;
+	}
+	const auto blob = QByteArray::fromBase64(obj.value(u"enc"_q).toString().toLatin1());
+	if (blob.size() < 12 + 16) {
+		return std::nullopt;
+	}
+	const auto key = DeriveSyncKey(secret);
+	const int cipherLen = blob.size() - 12 - 16;
+	QByteArray plain(cipherLen, Qt::Uninitialized);
+	QByteArray tag = blob.right(16);
+
+	auto *ctx = EVP_CIPHER_CTX_new();
+	int len1 = 0, len2 = 0;
+	bool ok = ctx
+		&& EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1
+		&& EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, nullptr) == 1
+		&& EVP_DecryptInit_ex(
+			ctx,
+			nullptr,
+			nullptr,
+			reinterpret_cast<const unsigned char*>(key.constData()),
+			reinterpret_cast<const unsigned char*>(blob.constData())) == 1
+		&& EVP_DecryptUpdate(
+			ctx,
+			reinterpret_cast<unsigned char*>(plain.data()),
+			&len1,
+			reinterpret_cast<const unsigned char*>(blob.constData()) + 12,
+			cipherLen) == 1
+		&& EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, 16, tag.data()) == 1
+		&& EVP_DecryptFinal_ex(
+			ctx,
+			reinterpret_cast<unsigned char*>(plain.data()) + len1,
+			&len2) == 1;
+	EVP_CIPHER_CTX_free(ctx);
+	if (!ok) {
+		return std::nullopt;
+	}
+	plain.resize(len1 + len2);
+	const auto inner = QJsonDocument::fromJson(plain);
+	return inner.isObject() ? std::optional<QJsonObject>(inner.object()) : std::nullopt;
+}
+
+[[nodiscard]] bool IsLocalSyncHost(const QString &host) {
+	const auto clean = host.trimmed();
+	if (clean.isEmpty() || clean.contains('@') || clean.contains('/') || clean.contains('?')) {
+		return false;
+	}
+	const auto lower = clean.toLower();
+	if (lower == u"localhost"_q || lower.endsWith(u".local"_q)) {
+		return true;
+	}
+	QHostAddress addr;
+	if (!addr.setAddress(clean)) {
+		return false;
+	}
+	if (addr.isLoopback() || addr.isLinkLocal()) {
+		return true;
+	}
+	if (addr.protocol() == QAbstractSocket::IPv4Protocol) {
+		const quint32 ip = addr.toIPv4Address();
+		// RFC1918 (10/8, 172.16/12, 192.168/16) or CGNAT/Tailscale (100.64/10)
+		return ((ip & 0xFF000000U) == 0x0A000000U)
+			|| ((ip & 0xFFF00000U) == 0xAC100000U)
+			|| ((ip & 0xFFFF0000U) == 0xC0A80000U)
+			|| ((ip & 0xFFC00000U) == 0x64400000U);
+	}
+	if (addr.protocol() == QAbstractSocket::IPv6Protocol) {
+		const auto v6 = addr.toIPv6Address();
+		return (v6.c[0] & 0xFE) == 0xFC; // fc00::/7 ULA
+	}
+	return false;
+}
+
+constexpr qint64 kSyncAuthWindowMs = 5 * 60'000LL;
+
+QByteArray SyncAuthTag(
+		const QString &secret,
+		const QByteArray &method,
+		const QByteArray &path,
+		const QByteArray &body,
+		const QByteArray &timestamp) {
+	auto data = QByteArray();
+	data += timestamp;
+	data += '\n';
+	data += method.toUpper();
+	data += '\n';
+	data += path;
+	data += '\n';
+	data += body;
+	return QMessageAuthenticationCode::hash(
+		data,
+		DeriveSyncKey(secret),
+		QCryptographicHash::Sha256);
+}
+
+QString BuildSyncAuth(
+		const QString &secret,
+		const QByteArray &method,
+		const QByteArray &path,
+		const QByteArray &body) {
+	const auto ts = QByteArray::number(QDateTime::currentMSecsSinceEpoch());
+	const auto tag = SyncAuthTag(secret, method, path, body, ts);
+	return QString::fromLatin1(ts + ':' + tag.toHex());
+}
+
+bool VerifySyncAuth(
+		const QString &secret,
+		const QByteArray &method,
+		const QByteArray &path,
+		const QByteArray &body,
+		const QString &header) {
+	if (secret.isEmpty() || header.isEmpty()) {
+		return false;
+	}
+	const auto colon = header.indexOf(':');
+	if (colon <= 0 || colon >= header.size() - 1) {
+		return false;
+	}
+	const auto ts = header.left(colon).trimmed();
+	const auto provided = header.mid(colon + 1).trimmed();
+	bool ok = false;
+	const auto tsMs = ts.toLongLong(&ok);
+	if (!ok
+		|| qAbs(QDateTime::currentMSecsSinceEpoch() - tsMs) > kSyncAuthWindowMs) {
+		return false;
+	}
+	const auto expected = QString::fromLatin1(
+		SyncAuthTag(secret, method, path, body, ts.toLatin1()).toHex());
+	return Novagram::ConstantTimeEquals(
+		expected.toLatin1(),
+		provided.toLower().toLatin1());
+}
+
+void SendHttpJsonBytes(QTcpSocket *socket, const QByteArray &data) {
 	QByteArray response;
 	response.append("HTTP/1.1 200 OK\r\n");
 	response.append("Content-Type: application/json; charset=utf-8\r\n");
@@ -364,15 +1246,17 @@ void SendJsonResponse(QTcpSocket *socket, const QJsonObject &root) {
 	socket->disconnectFromHost();
 }
 
-bool ConstantTimeEquals(const QByteArray &a, const QByteArray &b) {
-	if (a.size() != b.size()) {
-		return false;
+void SendEncryptedJsonResponse(
+		QTcpSocket *socket,
+		const QJsonObject &root,
+		const QString &secret) {
+	const auto data = SealSyncJson(root, secret);
+	if (data.isEmpty()) {
+		socket->write("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+		socket->disconnectFromHost();
+		return;
 	}
-	unsigned char diff = 0;
-	for (int i = 0; i < a.size(); ++i) {
-		diff |= static_cast<unsigned char>(a[i] ^ b[i]);
-	}
-	return diff == 0;
+	SendHttpJsonBytes(socket, data);
 }
 
 } // namespace
@@ -383,7 +1267,13 @@ void SyncServer::onNewConnection() {
 		connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
 		auto buffer = std::make_shared<QByteArray>();
 		auto handled = std::make_shared<bool>(false);
-		connect(socket, &QTcpSocket::readyRead, [this, socket, buffer, handled] {
+		QTimer::singleShot(10000, socket, [socket, handled] {
+			if (!*handled) {
+				*handled = true;
+				socket->abort();
+			}
+		});
+		connect(socket, &QTcpSocket::readyRead, socket, [this, socket, buffer, handled] {
 			if (*handled) {
 				return;
 			}
@@ -399,17 +1289,21 @@ void SyncServer::onNewConnection() {
 				return;
 			}
 			int contentLength = 0;
+			bool lengthOk = true;
+			bool chunked = false;
 			const auto headerLines = buffer->left(headerEnd).split('\n');
 			for (const auto &rawLine : headerLines) {
 				const auto line = QString::fromUtf8(rawLine).trimmed();
-				if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
-					contentLength = line.mid(15).trimmed().toInt();
-					break;
+				if (line.startsWith(u"Transfer-Encoding:"_q, Qt::CaseInsensitive)
+					&& line.contains(u"chunked"_q, Qt::CaseInsensitive)) {
+					chunked = true;
+				} else if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
+					contentLength = line.mid(15).trimmed().toInt(&lengthOk);
 				}
 			}
-			if (contentLength < 0 || contentLength > kMaxSyncBodyBytes) {
+			if (chunked || !lengthOk || contentLength < 0 || contentLength > kMaxSyncBodyBytes) {
 				*handled = true;
-				socket->write("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+				socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 				socket->disconnectFromHost();
 				return;
 			}
@@ -439,110 +1333,65 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	}
 	const auto method = parts[0].toUpper();
 	const auto url = QUrl(parts[1]);
-	const auto query = QUrlQuery(url.query());
-	const auto incomingSecret = query.queryItemValue(u"secret"_q);
-
+	QString incomingAuth;
 	int contentLength = 0;
 	for (const auto &rawLine : headers.split('\n')) {
 		const auto line = QString::fromUtf8(rawLine).trimmed();
-		if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
+		if (line.startsWith(u"X-Novagram-Auth:"_q, Qt::CaseInsensitive)) {
+			incomingAuth = line.mid(16).trimmed();
+		} else if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
 			contentLength = line.mid(15).trimmed().toInt();
-			break;
 		}
-	}
-
-	if (!ConstantTimeEquals(incomingSecret.toUtf8(), _secret.toUtf8())) {
-		const auto res = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-		socket->write(res);
-		socket->disconnectFromHost();
-		return;
 	}
 
 	const auto path = url.path();
 	const auto body = (contentLength > 0)
 		? raw.mid(headerEnd + 4, contentLength)
 		: raw.mid(headerEnd + 4);
+	if (_secret.isEmpty()
+		|| !VerifySyncAuth(
+			_secret,
+			method.toUtf8(),
+			path.toUtf8(),
+			body,
+			incomingAuth)) {
+		addLog(u"Отклонён запрос %1 от %2 (неверная подпись)"_q
+			.arg(path, socket->peerAddress().toString()));
+		const auto res = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+		socket->write(res);
+		socket->disconnectFromHost();
+		return;
+	}
 
 	if (path == u"/api/sync"_q) {
 		int changed = 0;
-		static qint64 desktopSettingsTs = 0;
 		if (method == u"POST"_q) {
-			const auto doc = QJsonDocument::fromJson(body);
-			if (doc.isObject()) {
-				const auto obj = doc.object();
-				if (obj.contains(u"tags"_q)) {
-					const auto tagsObj = obj.value(u"tags"_q).toObject();
-					QMap<QString, QStringList> incoming;
-					for (auto it = tagsObj.begin(); it != tagsObj.end(); ++it) {
-						QStringList list;
-						if (it.value().isArray()) {
-							for (const auto &v : it.value().toArray()) {
-								list.append(v.toString());
-							}
-						}
-						if (!list.isEmpty()) {
-							incoming.insert(it.key(), list);
-						}
-					}
-					ImportAndMergeTagsMap(incoming);
-					changed += int(incoming.size());
-				}
-				if (obj.contains(u"keep"_q)) {
-					changed += Keep::MergeJson(
-						QJsonDocument(obj.value(u"keep"_q).toObject()).toJson(QJsonDocument::Compact));
-				}
-				if (obj.contains(u"ghost"_q)) {
-					changed += Ghost::MergeJson(
-						QJsonDocument(obj.value(u"ghost"_q).toObject()).toJson(QJsonDocument::Compact));
-				}
-				if (obj.contains(u"editHistory"_q)) {
-					changed += EditHistory::MergeJson(
-						QJsonDocument(obj.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
-				}
-				if (obj.contains(u"adblockWhitelist"_q)) {
-					for (const auto &v : obj.value(u"adblockWhitelist"_q).toArray()) {
-						const auto id = v.isString()
-							? v.toString().toULongLong()
-							: uint64(v.toInteger());
-						if (id != 0 && !AdBlock::IsWhitelisted(id)) {
-							AdBlock::AddToWhitelist(id);
-							++changed;
-						}
-					}
-				}
-				const auto incomingTs = obj.value(u"settingsTs"_q).toInteger();
-				if (obj.contains(u"settings"_q) && incomingTs > desktopSettingsTs) {
-					ApplySettingsJson(obj.value(u"settings"_q).toObject());
-					desktopSettingsTs = incomingTs;
-					++changed;
-				}
+			const auto decrypted = OpenSyncJson(body, _secret);
+			if (!decrypted) {
+				socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+				socket->disconnectFromHost();
+				return;
+			}
+			changed = MergeSyncPayload(*decrypted);
+		}
+		Deleted::Apply(Core::App().maybePrimarySession());
+		auto peerIp = socket->peerAddress().toString();
+		if (peerIp.startsWith(u"::ffff:"_q)) {
+			peerIp = peerIp.mid(7);
+		}
+		if (!peerIp.isEmpty()) {
+			_lastPeer = peerIp;
+			auto out = QSaveFile(DataFilePath(u"novagram_sync_peer"_q));
+			if (out.open(QIODevice::WriteOnly)) {
+				out.write(_lastPeer.toUtf8());
+				out.commit();
 			}
 		}
 		_syncedEvents.fire(int(changed));
-
-		QJsonObject syncRoot;
-		syncRoot.insert(u"status"_q, u"ok"_q);
-		const auto currentMap = ExportAllTagsMap();
-		QJsonObject tagsObj;
-		for (auto it = currentMap.begin(); it != currentMap.end(); ++it) {
-			QJsonArray arr;
-			for (const auto &t : it.value()) {
-				arr.append(t);
-			}
-			tagsObj.insert(it.key(), arr);
-		}
-		syncRoot.insert(u"tags"_q, tagsObj);
-		syncRoot.insert(u"keep"_q, QJsonDocument::fromJson(Keep::ExportJson()).object());
-		syncRoot.insert(u"ghost"_q, QJsonDocument::fromJson(Ghost::ExportJson()).object());
-		syncRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
-		QJsonArray wlArr;
-		for (const auto id : AdBlock::Whitelist()) {
-			wlArr.append(QString::number(id));
-		}
-		syncRoot.insert(u"adblockWhitelist"_q, wlArr);
-		syncRoot.insert(u"settings"_q, ExportSettingsJson());
-		syncRoot.insert(u"settingsTs"_q, desktopSettingsTs);
-		SendJsonResponse(socket, syncRoot);
+		addLog(u"Входящая синхронизация (/api/sync) от %1: обновлено %2"_q
+			.arg(peerIp)
+			.arg(changed));
+		SendEncryptedJsonResponse(socket, BuildSyncPayload(), _secret);
 		return;
 	}
 
@@ -550,34 +1399,36 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	// Android client. Same pairing secret as the tag sync, different payload.
 	if (path == u"/api/keep"_q) {
 		if (method == u"POST"_q) {
-			const auto doc = QJsonDocument::fromJson(body);
-			if (doc.isObject()) {
-				const auto incoming = doc.object().value(u"keep"_q).toObject();
-				const auto changed = Keep::MergeJson(
+			if (const auto decrypted = OpenSyncJson(body, _secret)) {
+				const auto root = *decrypted;
+				const auto incoming = root.value(u"keep"_q).toObject();
+				auto changed = Keep::MergeJson(
 					QJsonDocument(incoming).toJson(QJsonDocument::Compact));
+				if (root.contains(u"deleted"_q) || root.contains(u"localDeleted"_q)) {
+					changed += Deleted::MergeJson(root);
+				}
+				if (root.contains(u"editHistory"_q)) {
+					changed += EditHistory::MergeJson(
+						QJsonDocument(root.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
+				}
+				Deleted::Apply(Core::App().maybePrimarySession());
 				_syncedEvents.fire(int(changed));
 			}
 		}
 		QJsonObject keepRoot;
 		keepRoot.insert(u"status"_q, u"ok"_q);
 		keepRoot.insert(u"keep"_q, QJsonDocument::fromJson(Keep::ExportJson()).object());
-		const auto keepData = QJsonDocument(keepRoot).toJson(QJsonDocument::Compact);
-
-		QByteArray keepResponse;
-		keepResponse.append("HTTP/1.1 200 OK\r\n");
-		keepResponse.append("Content-Type: application/json; charset=utf-8\r\n");
-		keepResponse.append("Content-Length: " + QByteArray::number(keepData.size()) + "\r\n");
-		keepResponse.append("Connection: close\r\n\r\n");
-		keepResponse.append(keepData);
-		socket->write(keepResponse);
-		socket->disconnectFromHost();
+		const auto keepDeletedJson = Deleted::ExportJson();
+		keepRoot.insert(u"deleted"_q, keepDeletedJson.value(u"deleted"_q));
+		keepRoot.insert(u"localDeleted"_q, keepDeletedJson.value(u"localDeleted"_q));
+		keepRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
+		SendEncryptedJsonResponse(socket, keepRoot, _secret);
 		return;
 	}
 
 	if (method == u"POST"_q) {
-		const auto doc = QJsonDocument::fromJson(body);
-		if (doc.isObject()) {
-			const auto obj = doc.object().value(u"tags"_q).toObject();
+		if (const auto decrypted = OpenSyncJson(body, _secret)) {
+			const auto obj = decrypted->value(u"tags"_q).toObject();
 			QMap<QString, QStringList> incoming;
 			for (auto it = obj.begin(); it != obj.end(); ++it) {
 				QStringList list;
@@ -592,6 +1443,9 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 			}
 			ImportAndMergeTagsMap(incoming);
 			_syncedEvents.fire(int(incoming.size()));
+			addLog(u"Синхронизация тегов (/api/tags) от %1: %2"_q
+				.arg(socket->peerAddress().toString())
+				.arg(incoming.size()));
 		}
 	}
 
@@ -608,17 +1462,108 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		tagsObj.insert(it.key(), arr);
 	}
 	root.insert(u"tags"_q, tagsObj);
-	const auto responseData = QJsonDocument(root).toJson(QJsonDocument::Compact);
+	SendEncryptedJsonResponse(socket, root, _secret);
+}
 
-	QByteArray response;
-	response.append("HTTP/1.1 200 OK\r\n");
-	response.append("Content-Type: application/json; charset=utf-8\r\n");
-	response.append("Content-Length: " + QByteArray::number(responseData.size()) + "\r\n");
-	response.append("Connection: close\r\n\r\n");
-	response.append(responseData);
-
-	socket->write(response);
-	socket->disconnectFromHost();
+void SyncServer::syncWithPeer(
+		const QString &hostPort,
+		const QString &peerSecret,
+		Fn<void(bool ok, QString message)> done) {
+	auto target = hostPort.trimmed();
+	auto sec = peerSecret.trimmed();
+	if (target.startsWith(u"owpg://"_q, Qt::CaseInsensitive)) {
+		const auto parsed = QUrl(target);
+		const auto q = QUrlQuery(parsed.query());
+		const auto ip = q.queryItemValue(u"ip"_q);
+		const auto p = q.queryItemValue(u"port"_q);
+		const auto s = q.queryItemValue(u"secret"_q);
+		if (!ip.isEmpty()) {
+			target = p.isEmpty() ? ip : (ip + u":"_q + p);
+		}
+		if (!s.isEmpty()) {
+			sec = s;
+		}
+	}
+	if (target.isEmpty()) {
+		if (done) done(false, u"Не указан адрес"_q);
+		return;
+	}
+	auto hostOnly = target;
+	int port = 24545;
+	if (const auto colon = target.lastIndexOf(':'); colon > 0 && !target.startsWith('[')) {
+		bool ok = false;
+		const int p = target.mid(colon + 1).toInt(&ok);
+		if (!ok || p <= 0 || p > 65535) {
+			if (done) done(false, u"Некорректный порт"_q);
+			return;
+		}
+		port = p;
+		hostOnly = target.left(colon);
+	}
+	if (!IsLocalSyncHost(hostOnly)) {
+		addLog(u"Отклонена синхронизация с не-LAN адресом: %1"_q.arg(hostOnly));
+		if (done) done(false, u"Разрешены только локальные/VPN адреса"_q);
+		return;
+	}
+	if (sec.isEmpty() && target == _lastPeer) {
+		sec = _lastPeerSecret;
+	}
+	if (sec.isEmpty()) {
+		if (done) done(false, u"Укажите секрет пары"_q);
+		return;
+	}
+	_lastPeer = target;
+	_lastPeerSecret = sec;
+	if (auto out = QSaveFile(DataFilePath(u"novagram_sync_peer_secret"_q)); out.open(QIODevice::WriteOnly)) {
+		out.write(_lastPeerSecret.toUtf8());
+		out.commit();
+	}
+	target = u"%1:%2"_q.arg(hostOnly).arg(port);
+	if (!_nam) {
+		_nam = new QNetworkAccessManager(this);
+	}
+	const auto url = QUrl(u"http://%1/api/sync"_q.arg(target));
+	const auto payload = SealSyncJson(BuildSyncPayload(), sec);
+	if (payload.isEmpty()) {
+		if (done) done(false, u"Ошибка шифрования синхронизации"_q);
+		return;
+	}
+	QNetworkRequest req(url);
+	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json; charset=utf-8"_q);
+	req.setRawHeader("X-Novagram-Auth", BuildSyncAuth(
+		sec,
+		QByteArray("POST"),
+		QByteArray("/api/sync"),
+		payload).toUtf8());
+	req.setTransferTimeout(6000);
+	addLog(u"Запуск синхронизации с %1..."_q.arg(target));
+	auto *reply = _nam->post(req, payload);
+	connect(reply, &QNetworkReply::finished, this, [=] {
+		reply->deleteLater();
+		if (reply->error() != QNetworkReply::NoError) {
+			const auto err = reply->errorString();
+			addLog(u"Ошибка синхронизации с %1: %2"_q.arg(target, err));
+			if (done) done(false, err);
+			return;
+		}
+		const auto raw = reply->read(kMaxSyncBodyBytes + 1);
+		if (raw.size() > kMaxSyncBodyBytes) {
+			addLog(u"Слишком большой ответ от %1"_q.arg(target));
+			if (done) done(false, u"Слишком большой ответ"_q);
+			return;
+		}
+		const auto decrypted = OpenSyncJson(raw, sec);
+		if (!decrypted) {
+			addLog(u"Некорректный/незашифрованный ответ от %1"_q.arg(target));
+			if (done) done(false, u"Некорректный или неподписанный ответ"_q);
+			return;
+		}
+		const auto changed = MergeSyncPayload(*decrypted);
+		Deleted::Apply(Core::App().maybePrimarySession());
+		_syncedEvents.fire(int(changed));
+		addLog(u"Синхронизация с %1 завершена: обновлено %2"_q.arg(target).arg(changed));
+		if (done) done(true, u"Обновлено элементов: %1"_q.arg(changed));
+	});
 }
 
 } // namespace Novagram::Tags

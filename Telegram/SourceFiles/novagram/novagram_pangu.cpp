@@ -55,12 +55,10 @@ QString Spacing(const QString &text) {
 	static const auto fixBracket = Rx(u"([(\\({\\[)]+)(\\s*)(.+?)(\\s*)([\\)}\\]]+)"_q);
 	static const auto cjkHash = Rx(u"(" + kCjk + ")(#(\\S+))"_q);
 	static const auto hashCjk = Rx(u"((\\S+)#)(" + kCjk + ")"_q);
-	static const auto hasUrl = QRegularExpression(u"://"_q);
-
 	// Split the text into URL and non-URL runs and only space the latter.
 	auto parts = QStringList();
 	auto plain = QString();
-	if (!hasUrl.match(text).hasMatch()) {
+	if (!text.contains(u"://"_q)) {
 		plain = text;
 	} else {
 		auto offset = 0;

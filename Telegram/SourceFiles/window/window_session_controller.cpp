@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_filters_menu.h"
 #include "window/window_separate_id.h"
+#include "novagram/novagram_options.h"
 //#include "history/view/reactions/history_view_reactions_button.h"
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_invite.h"
@@ -819,23 +820,29 @@ void SessionNavigation::showPeerByLinkResolved(
 	} else if (resolveType == ResolveType::HashtagSearch) {
 		searchMessages(info.text, peer->owner().history(peer));
 	} else if (info.storyParam == u"live"_q) {
-		parentController()->openPeerStories(peer->id, std::nullopt, true);
+		if (!Novagram::DisableStories()) {
+			parentController()->openPeerStories(peer->id, std::nullopt, true);
+		}
 	} else if (const auto storyId = info.storyParam.toInt()) {
-		const auto id = FullStoryId{ peer->id, storyId };
-		const auto context = (info.storyAlbumId > 0)
-			? Data::StoriesContext{ Data::StoriesContextAlbum{
-				info.storyAlbumId,
-			} }
-			: Data::StoriesContext{ Data::StoriesContextSingle() };
-		peer->owner().stories().resolve(id, crl::guard(this, [=] {
-			if (peer->owner().stories().lookup(id)) {
-				parentController()->openPeerStory(peer, id.story, context);
-			} else {
-				showToast(tr::lng_stories_link_invalid(tr::now));
-			}
-		}));
+		if (!Novagram::DisableStories()) {
+			const auto id = FullStoryId{ peer->id, storyId };
+			const auto context = (info.storyAlbumId > 0)
+				? Data::StoriesContext{ Data::StoriesContextAlbum{
+					info.storyAlbumId,
+				} }
+				: Data::StoriesContext{ Data::StoriesContextSingle() };
+			peer->owner().stories().resolve(id, crl::guard(this, [=] {
+				if (peer->owner().stories().lookup(id)) {
+					parentController()->openPeerStory(peer, id.story, context);
+				} else {
+					showToast(tr::lng_stories_link_invalid(tr::now));
+				}
+			}));
+		}
 	} else if (info.storyAlbumId > 0) {
-		showSection(Info::Stories::Make(peer, info.storyAlbumId));
+		if (!Novagram::DisableStories()) {
+			showSection(Info::Stories::Make(peer, info.storyAlbumId));
+		}
 	} else if (info.giftCollectionId > 0) {
 		showSection(Info::PeerGifts::Make(peer, info.giftCollectionId));
 	} else if (bot && resolveType == ResolveType::BotApp) {
@@ -1883,6 +1890,7 @@ SessionController::SessionController(
 		if (SessionNavigation::session().data().chatsFilters().has()) {
 			const auto isHorizontal
 				= Core::App().settings().chatFiltersHorizontal()
+					|| Novagram::OptionBottomFolderTabs.value()
 					|| !enoughSpaceForFilters();
 			content()->toggleFiltersMenu(isHorizontal);
 			toggleFiltersMenu(!isHorizontal);
@@ -1894,6 +1902,7 @@ SessionController::SessionController(
 	rpl::merge(
 		enoughSpaceForFiltersValue() | rpl::skip(1) | rpl::to_empty,
 		Core::App().settings().chatFiltersHorizontalChanges() | rpl::to_empty,
+		Novagram::OptionBottomFolderTabs.changes() | rpl::to_empty,
 		session->data().chatsFilters().changed()
 	) | rpl::on_next([=] {
 		if (!_filtersActivated) {
@@ -4229,6 +4238,9 @@ void SessionController::openPeerStory(
 	using namespace Media::View;
 	using namespace Data;
 
+	if (Novagram::DisableStories()) {
+		return;
+	}
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
 	const auto from = stories.lookup({ peer->id, storyId });
@@ -4258,6 +4270,9 @@ void SessionController::openPeerStories(
 	using namespace Media::View;
 	using namespace Data;
 
+	if (Novagram::DisableStories()) {
+		return;
+	}
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
 	if (const auto source = stories.source(peerId)) {

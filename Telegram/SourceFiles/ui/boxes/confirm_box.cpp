@@ -24,6 +24,14 @@ void ConfirmBox(not_null<Ui::GenericBox*> box, ConfirmBoxArgs &&args) {
 		box->setTitle(v::text::take_marked(std::move(args.title)));
 	}
 
+	if (args.preview) {
+		const auto padding = st::boxPadding;
+		box->addRow(
+			std::move(args.preview),
+			QMargins(padding.left(), 0, padding.right(), padding.bottom()),
+			style::al_center);
+	}
+
 	if (!v::is_null(args.text)) {
 		const auto padding = st::boxPadding;
 		const auto use = args.labelPadding

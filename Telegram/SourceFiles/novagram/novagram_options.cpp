@@ -3,6 +3,10 @@ This file is part of Novagram Desktop Client.
 */
 #include "novagram/novagram_options.h"
 
+#include "lang/lang_instance.h"
+
+#include <QtCore/QString>
+
 namespace Novagram {
 
 base::options::toggle OptionShowPollVotes({
@@ -152,6 +156,12 @@ base::options::toggle OptionLocalPremium({
 	.defaultValue = true,
 });
 
+base::options::option<QString> OptionLocalEmojiStatus({
+	.id = "local-emoji-status",
+	.name = "Local Premium emoji status",
+	.description = "Document id of the emoji status chosen with Local Premium.",
+});
+
 base::options::toggle OptionDeletedGhostIcon({
 	.id = "deleted-ghost-icon",
 	.name = "Show ghost icon on deleted accounts",
@@ -199,6 +209,473 @@ base::options::toggle OptionPanguOnReceive({
 	.id = "pangu-on-receive",
 	.name = "Add spaces between CJK and Latin in incoming messages",
 });
+
+base::options::toggle OptionShowMessageId({
+	.id = "show-message-id",
+	.name = "Show message ID in the time label",
+});
+
+base::options::toggle OptionShowServiceTime({
+	.id = "show-service-time",
+	.name = "Show time on service messages",
+});
+
+base::options::toggle OptionHideFolderCounters({
+	.id = "hide-folder-counters",
+	.name = "Hide unread counters on folders",
+});
+
+base::options::toggle OptionRemoveMessageTail({
+	.id = "remove-message-tail",
+	.name = "Remove message bubble tail",
+});
+
+base::options::toggle OptionSimpleQuotes({
+	.id = "simple-quotes",
+	.name = "Simple quote and reply backgrounds",
+});
+
+base::options::toggle OptionDisableStories({
+	.id = "disable-stories",
+	.name = "Disable stories",
+});
+
+base::options::option<QString> OptionEditedMark({
+	.id = "edited-mark",
+	.name = "Custom edited message mark",
+	.description = "Empty keeps the stock pencil icon.",
+});
+
+base::options::option<QString> OptionDeletedMark({
+	.id = "deleted-mark",
+	.name = "Custom deleted message mark",
+	.description = "Empty keeps the stock trash icon.",
+});
+
+base::options::toggle OptionTgWsProxyEnabled({
+	.id = "tg-ws-proxy-enabled",
+	.name = "Local WebSocket proxy (tg-ws-proxy)",
+});
+
+base::options::option<int> OptionTgWsProxyPort({
+	.id = "tg-ws-proxy-port",
+	.name = "tg-ws-proxy port",
+	.defaultValue = 1080,
+});
+
+base::options::option<QString> OptionTgWsDcMap({
+	.id = "tg-ws-dc-map",
+	.name = "tg-ws-proxy DC IP map or domain",
+});
+
+base::options::option<QString> OptionEmergencyProxy({
+	.id = "emergency-proxy",
+	.name = "Emergency proxy",
+});
+
+base::options::toggle OptionHideShareButton({
+	.id = "hide-share-button",
+	.name = "Hide share button on messages",
+});
+
+base::options::toggle OptionHideStickerTime({
+	.id = "hide-sticker-time",
+	.name = "Hide time on stickers",
+});
+
+base::options::toggle OptionHideReactions({
+	.id = "hide-reactions",
+	.name = "Hide reactions on messages",
+});
+
+base::options::toggle OptionShowForwardDate({
+	.id = "show-forward-date",
+	.name = "Show forward date",
+});
+
+base::options::toggle OptionOpenLinksWithoutConfirm({
+	.id = "open-links-without-confirm",
+	.name = "Open links without confirmation",
+});
+
+base::options::toggle OptionStripBotLinkParams({
+	.id = "strip-bot-link-params",
+	.name = "Strip bot link parameters",
+});
+
+base::options::toggle OptionAnonymizeFilenames({
+	.id = "anonymize-filenames",
+	.name = "Anonymize sent filenames",
+});
+
+base::options::toggle OptionSendLinksWithoutPreview({
+	.id = "send-links-without-preview",
+	.name = "Send links without webpage preview",
+});
+
+base::options::toggle OptionQuickRepeat({
+	.id = "quick-repeat",
+	.name = "Quick repeat message action",
+});
+
+base::options::toggle OptionGoToFirstMessage({
+	.id = "go-to-first-message",
+	.name = "Go to first message in chat menu",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionSkipOwnVoiceAutoplay({
+	.id = "skip-own-voice-autoplay",
+	.name = "Skip own voice messages on autoplay",
+});
+
+base::options::toggle OptionShowIdAndDcInProfile({
+	.id = "show-id-and-dc-in-profile",
+	.name = "Show ID and DC in profile",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionShowSecondsInMessages({
+	.id = "show-seconds-in-messages",
+	.name = "Show seconds in message timestamps",
+});
+
+base::options::toggle OptionShowVoiceFileSize({
+	.id = "show-voice-file-size",
+	.name = "Show voice message file size",
+});
+
+base::options::toggle OptionAddCommaAfterMention({
+	.id = "add-comma-after-mention",
+	.name = "Add comma after @mention",
+});
+
+base::options::toggle OptionRevealSpoilersImmediately({
+	.id = "reveal-spoilers-immediately",
+	.name = "Reveal spoilers immediately",
+});
+
+base::options::toggle OptionHideSendAsButton({
+	.id = "hide-send-as-button",
+	.name = "Hide Send As button",
+});
+
+base::options::toggle OptionHideSendGiftButton({
+	.id = "hide-send-gift-button",
+	.name = "Hide Send Gift button",
+});
+
+base::options::toggle OptionDisableGreetingSticker({
+	.id = "disable-greeting-sticker",
+	.name = "Disable greeting sticker in empty chats",
+});
+
+base::options::toggle OptionHideSimilarChannels({
+	.id = "hide-similar-channels",
+	.name = "Hide similar channels",
+});
+
+base::options::toggle OptionDisableNumberRounding({
+	.id = "disable-number-rounding",
+	.name = "Disable number rounding (12.3K -> 12 345)",
+});
+
+base::options::toggle OptionStripExifOnSend({
+	.id = "strip-exif-on-send",
+	.name = "Strip EXIF/GPS metadata from sent photos",
+});
+
+base::options::toggle OptionDisableQuickReaction({
+	.id = "disable-quick-reaction",
+	.name = "Disable double-click quick reaction",
+});
+
+base::options::toggle OptionHidePhoneNumber({
+	.id = "hide-phone-number",
+	.name = "Hide phone number in profile and menus",
+});
+
+base::options::toggle OptionShareWithoutSound({
+	.id = "share-without-sound",
+	.name = "Share and forward without sound by default",
+});
+
+base::options::option<int> OptionBubbleRadius({
+	.id = "bubble-radius",
+	.name = "Message bubble corner radius (-1 = default)",
+	.defaultValue = -1,
+});
+
+base::options::option<int> OptionAvatarRadius({
+	.id = "avatar-radius",
+	.name = "Avatar corner radius percent (100 = circle)",
+	.defaultValue = 100,
+});
+
+base::options::toggle OptionRecentOnlineDots({
+	.id = "recent-online-dots",
+	.name = "Show yellow dot for recently online users (3h)",
+});
+
+base::options::toggle OptionTrackLastSeenLocally({
+	.id = "track-last-seen-locally",
+	.name = "Record last seen time locally when users appear online",
+});
+
+base::options::toggle OptionDisableCloudDrafts({
+	.id = "disable-cloud-drafts",
+	.name = "Disable cloud draft synchronization",
+});
+
+base::options::toggle OptionDisableGlobalSearch({
+	.id = "disable-global-search",
+	.name = "Disable global peer search",
+});
+
+base::options::toggle OptionOpenAsJson({
+	.id = "open-as-json",
+	.name = "Show Open as JSON in message context menu",
+});
+
+base::options::toggle OptionLocalTranslate({
+	.id = "local-translate",
+	.name = "Show free client-side Translate in message menu",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionHideOnlineCounter({
+	.id = "hide-online-counter",
+	.name = "Hide online members counter in groups",
+});
+
+base::options::toggle OptionHideBlockedMessages({
+	.id = "hide-blocked-messages",
+	.name = "Hide messages from blocked users in groups",
+});
+
+base::options::toggle OptionHideSavedTags({
+	.id = "hide-saved-tags",
+	.name = "Hide tags bar in Saved Messages",
+});
+
+base::options::toggle OptionShowOwnAvatarInGroups({
+	.id = "show-own-avatar-in-groups",
+	.name = "Show own avatar on outgoing messages in groups",
+});
+
+base::options::toggle OptionAutoArchiveNonContacts({
+	.id = "auto-archive-non-contacts",
+	.name = "Auto-archive new incoming chats from non-contacts",
+});
+
+base::options::toggle OptionCfProxyEnabled({
+	.id = "cf-proxy-enabled",
+	.name = "Enable Cloudflare Proxy",
+});
+
+base::options::toggle OptionCfProxyHttp2({
+	.id = "cf-proxy-http2",
+	.name = "Cloudflare Proxy HTTP/2 media multiplexing",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionCfProxyCustomDomain({
+	.id = "cf-proxy-custom-domain",
+	.name = "Use custom Cloudflare Proxy domain",
+});
+
+base::options::option<QString> OptionCfProxyDomain({
+	.id = "cf-proxy-domain",
+	.name = "Custom Cloudflare Proxy domain",
+});
+
+base::options::toggle OptionCfWorkerEnabled({
+	.id = "cf-worker-enabled",
+	.name = "Enable Cloudflare Worker domains",
+});
+
+base::options::option<QString> OptionCfWorkerDomains({
+	.id = "cf-worker-domains",
+	.name = "Comma-separated Cloudflare Worker domains",
+});
+
+base::options::toggle OptionHideAllChatsTab({
+	.id = "hide-all-chats-tab",
+	.name = "Hide All Chats folder tab",
+});
+
+base::options::toggle OptionBottomFolderTabs({
+	.id = "bottom-folder-tabs",
+	.name = "Folder tabs at the bottom",
+	.description = "Show horizontal folder tabs below the chat list.",
+});
+
+base::options::toggle OptionClassicUi({
+	.id = "classic-ui",
+	.name = "Classic UI (no blur and new effects)",
+	.description = "Disable wallpaper blur, ripples and hover animations.",
+});
+
+base::options::toggle OptionDisableAnimations({
+	.id = "disable-animations",
+	.name = "Disable animations (reduce motion)",
+	.description = "Make transitions, ripples and hover animations instant.",
+});
+
+base::options::toggle OptionSendWithoutFormatting({
+	.id = "send-without-formatting",
+	.name = "Send messages without text formatting",
+});
+
+base::options::toggle OptionNextUnreadShortcut({
+	.id = "next-unread-shortcut",
+	.name = "Alt+Up/Down jumps to next unread chat",
+});
+
+base::options::toggle OptionBoostNetworkSpeed({
+	.id = "boost-network-speed",
+	.name = "Boost download speed (larger parallel window)",
+});
+
+base::options::option<int> OptionVoiceFilterMode({
+	.id = "voice-filter-mode",
+	.name = "Voice message filter mode (0=Normal..7=Telephone)",
+	.defaultValue = 0,
+});
+
+base::options::option<int> OptionVoiceTranscribeMode({
+	.id = "voice-transcribe-mode",
+	.name = "Voice transcription mode (0=Auto, 1=Offline, 2=Online Whisper)",
+	.defaultValue = 0,
+});
+
+base::options::option<QString> OptionSttApiUrl({
+	.id = "stt-api-url",
+	.name = "Online STT Whisper API endpoint",
+	.defaultValue = u"https://api.groq.com/openai/v1/audio/transcriptions"_q,
+});
+
+base::options::option<QString> OptionSttApiKey({
+	.id = "stt-api-key",
+	.name = "Online STT API key",
+});
+
+base::options::option<QString> OptionSttModel({
+	.id = "stt-model",
+	.name = "Online STT model name",
+	.defaultValue = u"whisper-large-v3-turbo"_q,
+});
+
+base::options::option<int> OptionTranslateProvider({
+	.id = "translate-provider",
+	.name = "Translator provider (0=Google, 1=DeepL, 2=LLM)",
+	.defaultValue = 0,
+});
+
+base::options::option<QString> OptionTranslateTargetLang({
+	.id = "translate-target-lang",
+	.name = "Translator target language",
+	.defaultValue = u"ru"_q,
+});
+
+base::options::option<QString> OptionTranslateApiUrl({
+	.id = "translate-api-url",
+	.name = "Translator API URL (DeepL / OpenAI-compatible)",
+	.defaultValue = u"https://api.openai.com/v1/chat/completions"_q,
+});
+
+base::options::option<QString> OptionTranslateApiKey({
+	.id = "translate-api-key",
+	.name = "Translator API key",
+});
+
+base::options::option<QString> OptionTranslateModel({
+	.id = "translate-model",
+	.name = "Translator LLM model",
+	.defaultValue = u"gpt-4o-mini"_q,
+});
+
+base::options::option<QString> OptionTranslatePrompt({
+	.id = "translate-prompt",
+	.name = "Translator AI system prompt",
+	.defaultValue = u"Translate the following message into {lang}. Return only the translation without explanations."_q,
+});
+
+base::options::toggle OptionSyncTags({
+	.id = "sync-tags",
+	.name = "Sync Saved Messages tags",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionSyncKeep({
+	.id = "sync-keep",
+	.name = "Sync deleted/edited history & Ghost Mode",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionSyncSettings({
+	.id = "sync-settings",
+	.name = "Sync NovaGram settings",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionSyncAppearance({
+	.id = "sync-appearance",
+	.name = "Sync theme, radii & local emoji status",
+	.defaultValue = true,
+});
+
+base::options::option<int> OptionSyncIntervalMinutes({
+	.id = "sync-interval-minutes",
+	.name = "Auto sync interval in minutes (0 = manual only)",
+	.defaultValue = 60,
+});
+
+QString EditedMark() {
+	return OptionEditedMark.value().trimmed();
+}
+
+QString DeletedMark() {
+	return OptionDeletedMark.value().trimmed();
+}
+
+bool ShowMessageId() {
+	return OptionShowMessageId.value();
+}
+
+bool ShowServiceTime() {
+	return OptionShowServiceTime.value();
+}
+
+bool HideFolderCounters() {
+	return OptionHideFolderCounters.value();
+}
+
+bool RemoveMessageTail() {
+	return OptionRemoveMessageTail.value();
+}
+
+bool SimpleQuotes() {
+	return OptionSimpleQuotes.value();
+}
+
+bool DisableStories() {
+	return OptionDisableStories.value();
+}
+
+bool ClassicUi() {
+	return OptionClassicUi.value();
+}
+
+bool AnimationsDisabled() {
+	return OptionDisableAnimations.value() || OptionClassicUi.value();
+}
+
+QString LocalFolderMark() {
+	return Lang::GetInstance().id().startsWith(u"ru"_q)
+		? u" (локальная)"_q
+		: u" (local)"_q;
+}
 
 namespace {
 bool GhostReadBypassed = false;

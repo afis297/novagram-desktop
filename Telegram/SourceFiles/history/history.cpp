@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 
 #include "novagram/novagram_adblock.h"
+#include "novagram/novagram_keep.h"
+#include "novagram/novagram_options.h"
 
 #include "api/api_ai_compose_styles.h"
 #include "history/view/history_view_element.h"
@@ -713,13 +715,52 @@ not_null<HistoryItem*> History::addNewMessage(
 		localFlags,
 		detachExisting,
 		newMessage);
+	const auto fullId = FullMsgId(peer->id, id);
+	if (Novagram::Deleted::IsKept(fullId)
+		&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
+		rememberDeletedMessage(id);
+		if (item->isRegular()) {
+			Novagram::Deleted::StoreItem(item);
+		}
+		item->markDeleted();
+	}
 	if (type == NewMessageType::Existing || item->mainView()) {
 		return item;
 	}
 	if (newMessage && item->isHistoryEntry()) {
 		applyMessageChanges(item, message);
+		if (!item->out()
+			&& !folder()
+			&& Novagram::OptionAutoArchiveNonContacts.value()) {
+			if (const auto user = peer->asUser(); user
+					&& !user->isContact()
+					&& !user->isSelf()
+					&& !user->isBot()
+					&& !user->isServiceUser()) {
+				static base::flat_set<PeerId> autoArchived;
+				if (autoArchived.emplace(peer->id).second) {
+					session().api().toggleHistoryArchived(this, true, [] {});
+				}
+			}
+		}
 	}
 	return addNewItem(item, newMessage);
+}
+
+not_null<HistoryItem*> History::addKeptDeletedMessage(
+		const MTPMessage &message) {
+	const auto id = IdFromMessage(message);
+	const auto item = createItem(
+		id,
+		message,
+		MessageFlags(),
+		false, // detachExistingItem
+		false); // newMessage
+	if (!item->mainView()) {
+		insertMessageToBlocks(item);
+	}
+	item->markDeleted();
+	return item;
 }
 
 not_null<HistoryItem*> History::insertItem(
@@ -1952,6 +1993,7 @@ void History::addOlderSlice(const QVector<MTPMessage> &slice) {
 	}
 	checkLocalMessages();
 	checkLastMessage();
+	Novagram::Deleted::ApplyForPeer(&session(), peer->id);
 }
 
 void History::addCreatedOlderSlice(
@@ -2005,6 +2047,7 @@ void History::addNewerSlice(const QVector<MTPMessage> &slice) {
 
 	checkLocalMessages();
 	checkLastMessage();
+	Novagram::Deleted::ApplyForPeer(&session(), peer->id);
 }
 
 void History::checkLastMessage() {

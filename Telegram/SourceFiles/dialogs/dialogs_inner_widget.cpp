@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_inner_widget.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_chat_filters.h"
 #include "api/api_feed_events.h"
 #include "api/api_read_metrics.h"
@@ -4643,7 +4645,7 @@ void InnerWidget::applySearchState(SearchState state) {
 	} else {
 		_searchInMigrated = nullptr;
 	}
-	if (peer && peer->isSelf()) {
+	if (peer && peer->isSelf() && !Novagram::OptionHideSavedTags.value()) {
 		const auto reactions = &peer->owner().reactions();
 		_searchTags = std::make_unique<SearchTags>(
 			&peer->owner(),
@@ -6731,12 +6733,33 @@ void InnerWidget::setupShortcuts() {
 			const auto jump = computeJump(to, JumpSkip::PreviousOrOriginal);
 			return (to == row || jump == row || to == next) ? to : jump;
 		}();
+		const auto findUnreadJump = [&](bool forward, RowDescriptor fallback) {
+			if (!Novagram::OptionNextUnreadShortcut.value()) {
+				return fallback;
+			}
+			auto cur = row;
+			for (int step = 0; step < 500; ++step) {
+				cur = forward
+					? computeJump(chatListEntryAfter(cur), JumpSkip::NextOrEnd)
+					: computeJump(chatListEntryBefore(cur), JumpSkip::PreviousOrBegin);
+				if (!cur.key || cur == row) {
+					break;
+				}
+				if (const auto entry = cur.key.entry(); entry) {
+					const auto unread = entry->chatListUnreadState();
+					if (unread.messages > 0 || unread.marks > 0) {
+						return cur;
+					}
+				}
+			}
+			return fallback;
+		};
 		if (row.key) {
 			request->check(Command::ChatPrevious) && request->handle([=] {
-				return jumpToDialogRow(previous);
+				return jumpToDialogRow(findUnreadJump(false, previous));
 			});
 			request->check(Command::ChatNext) && request->handle([=] {
-				return jumpToDialogRow(next);
+				return jumpToDialogRow(findUnreadJump(true, next));
 			});
 		} else if (_state == WidgetState::Default
 			? !_shownList->empty()

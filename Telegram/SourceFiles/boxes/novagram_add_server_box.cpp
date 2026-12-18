@@ -382,6 +382,14 @@ AddServerBox::AddServerBox(
 				tr::lng_novagram_server_rsa_key(tr::now),
 				st::boxLabel),
 			st::boxRowPadding);
+		advanced->add(
+			object_ptr<Ui::FlatLabel>(
+				advanced,
+				isRu
+					? u"Ключ RSA и DC не загружаются автоматически по HTTP. Вставьте ключ из доверенного источника."_q
+					: u"RSA key and DC are not fetched automatically over HTTP. Paste the key from a trusted source."_q,
+				st::boxDividerLabel),
+			st::boxRowPadding);
 		_rsaPublicKey = advanced->add(
 			object_ptr<Ui::InputField>(
 				advanced,
@@ -401,8 +409,9 @@ AddServerBox::AddServerBox(
 		_mainDcWrap->toggle(value == 0, anim::type::normal);
 	});
 
-	// ── auto-fetch the key + DC as the user types the address (debounced),
-	// and immediately on losing focus (covers paste-then-tab-away) ────────
+	// ── auto-fetch the cosmetic identity (name/description/icon) as the user
+	// types the address (debounced), and on losing focus. Key and DC are never
+	// auto-filled from this plain-HTTP endpoint. ───────────────────────────
 	_address->changes(
 	) | rpl::on_next([=] {
 		_fetchDebounce.callOnce(kFetchDebounceMs);
@@ -521,14 +530,8 @@ void AddServerBox::fetchPublicKeyForAddress() {
 		if (!result || _lastFetchedAddress != address) {
 			return;
 		}
-		// Always overwrite -- the server is the source of truth once it
-		// answers, even if the user had typed/pasted something already.
-		if (!result->rsaPublicKeyPem.isEmpty()) {
-			_rsaPublicKey->setText(result->rsaPublicKeyPem);
-		}
-		if (result->dcId > 0 && _mainDcField) {
-			_mainDcField->setText(QString::number(result->dcId));
-		}
+		// Cosmetic fields only: RSA key and DC arrived over plain HTTP, so they
+		// are never trusted or auto-filled. The user pastes the key by hand.
 		if (!result->name.isEmpty()) {
 			_name->setText(result->name);
 		}

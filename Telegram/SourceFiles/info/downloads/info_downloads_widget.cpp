@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/downloads/info_downloads_inner_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
@@ -105,6 +106,38 @@ void Widget::selectionAction(SelectionAction action) {
 }
 
 void Widget::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
+	auto hasLoaded = false;
+	for (const auto id : Core::App().downloadManager().loadedList()) {
+		hasLoaded = true;
+		break;
+	}
+	if (hasLoaded) {
+		const auto isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
+		addAction(
+			isRu ? u"Очистить историю"_q : u"Clear completed"_q,
+			[=] {
+				const auto window = controller()->parentController();
+				window->show(Ui::MakeConfirmBox({
+					.text = isRu
+						? u"Очистить список завершённых загрузок? Файлы останутся на диске."_q
+						: u"Clear completed downloads? Files will stay on disk."_q,
+					.confirmed = [] {
+						Core::App().downloadManager().clearCompleted();
+					},
+					.confirmText = isRu ? u"Очистить"_q : u"Clear"_q,
+				}));
+			},
+			&st::menuIconDelete);
+	}
+	if (Core::App().downloadManager().loadingInProgress()) {
+		addAction(
+			tr::lng_selected_upload_stop(tr::now),
+			[] {
+				Core::App().downloadManager().loadingStopWithConfirmation(
+					[] {});
+			},
+			&st::menuIconCancel);
+	}
 	AddDeleteAllAction(this, controller(), addAction);
 }
 

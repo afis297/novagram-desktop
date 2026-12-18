@@ -73,6 +73,10 @@ private:
 	Text::String _title;
 	Text::String _info;
 	RadialAnimation _radial;
+	crl::time _lastProgressTime = 0;
+	int64 _lastReady = 0;
+	int64 _lastTotal = 0;
+	float64 _speed = 0.;
 
 };
 

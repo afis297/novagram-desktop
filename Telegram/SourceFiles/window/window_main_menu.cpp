@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
 
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_privacy.h"
+#include "novagram/novagram_settings_box.h"
+#include "lang/lang_instance.h"
+
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
@@ -834,6 +839,14 @@ void MainMenu::setupMenu() {
 		});
 	}
 	addAction(
+		rpl::single(Lang::Id().startsWith(u"ru"_q)
+			? u"Настройки NovaGram"_q
+			: u"NovaGram Settings"_q),
+		{ &st::menuIconManage }
+	)->setClickedCallback([=] {
+		controller->show(Box(Novagram::NovaGramSettingsBox, controller));
+	});
+	addAction(
 		tr::lng_menu_settings(),
 		{ &st::menuIconSettings }
 	)->setClickedCallback([=] {
@@ -869,6 +882,40 @@ void MainMenu::setupMenu() {
 			&_controller->window(),
 			toggle);
 	}, _nightThemeToggle->lifetime());
+
+	{
+		const auto isRu = Lang::Id().startsWith(u"ru"_q);
+		const auto ghostActive = Novagram::OptionGhostReadMessages.value()
+			|| Novagram::OptionGhostOnline.value()
+			|| Novagram::OptionGhostTyping.value()
+			|| Novagram::OptionGhostReadStories.value();
+		const auto ghostToggle = addAction(
+			rpl::single(isRu ? u"Режим призрака"_q : u"Ghost Mode"_q),
+			{ &st::menuIconUserShow }
+		)->toggleOn(rpl::single(ghostActive));
+		ghostToggle->toggledChanges(
+		) | rpl::on_next([=](bool on) {
+			Novagram::OptionGhostReadMessages.set(on);
+			Novagram::OptionGhostOnline.set(on);
+			Novagram::OptionGhostTyping.set(on);
+			Novagram::OptionGhostReadStories.set(on);
+		}, ghostToggle->lifetime());
+	}
+
+	{
+		const auto isRu = Lang::Id().startsWith(u"ru"_q);
+		const auto streamerToggle = addAction(
+			rpl::single(isRu ? u"Режим стримера"_q : u"Streamer Mode"_q),
+			{ &st::menuIconManage }
+		)->toggleOn(Novagram::Privacy::ScreenshotModeValue());
+		streamerToggle->toggledChanges(
+		) | rpl::filter([=](bool on) {
+			return on != Novagram::Privacy::IsScreenshotMode();
+		}) | rpl::on_next([=](bool on) {
+			Novagram::Privacy::SetScreenshotMode(on);
+			Novagram::OptionHidePhoneNumber.set(on);
+		}, streamerToggle->lifetime());
+	}
 
 	Core::App().settings().systemDarkModeValue(
 	) | rpl::on_next([=](std::optional<bool> darkMode) {

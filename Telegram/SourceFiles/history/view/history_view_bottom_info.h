@@ -59,6 +59,7 @@ public:
 		QDateTime date;
 		QDateTime editedDate;
 		QString author;
+		MsgId id = 0;
 		EffectId effectId = 0;
 		int64 tonStake = 0;
 		int stars = 0;

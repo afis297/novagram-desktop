@@ -137,14 +137,42 @@ void DownloadBar::refreshIcon() {
 }
 
 void DownloadBar::refreshInfo(const DownloadBarProgress &progress) {
-	_info.setMarkedText(
-		st::downloadInfoStyle,
-		(progress.ready < progress.total
-			? tr::marked(
-				FormatDownloadText(progress.ready, progress.total))
-			: Text::Link((_content.count > 1)
-				? tr::lng_downloads_view_in_section(tr::now)
-				: tr::lng_downloads_view_in_chat(tr::now))));
+	const auto now = crl::now();
+	if (progress.total != _lastTotal || progress.ready < _lastReady) {
+		_speed = 0.;
+		_lastReady = progress.ready;
+		_lastTotal = progress.total;
+		_lastProgressTime = now;
+	} else if (progress.ready > _lastReady) {
+		const auto elapsed = now - _lastProgressTime;
+		if (elapsed > 0) {
+			const auto current = (progress.ready - _lastReady)
+				/ float64(elapsed);
+			_speed = (_speed > 0.)
+				? (_speed * 0.7 + current * 0.3)
+				: current;
+			_lastReady = progress.ready;
+			_lastProgressTime = now;
+		}
+	}
+	if (progress.ready < progress.total) {
+		auto text = FormatDownloadText(progress.ready, progress.total);
+		if (_speed > 0.) {
+			text += u" • "_q + FormatSizeText(int64(_speed)) + u"/s"_q;
+			const auto left = int64((progress.total - progress.ready) / _speed);
+			if (left > 0 && left < 24 * 3600) {
+				text += u" • "_q + FormatDurationText(left);
+			}
+		}
+		_info.setMarkedText(st::downloadInfoStyle, tr::marked(text));
+	} else {
+		_speed = 0.;
+		_info.setMarkedText(
+			st::downloadInfoStyle,
+			(_content.count > 1)
+				? Text::Link(tr::lng_downloads_view_in_section(tr::now))
+				: Text::Link(tr::lng_downloads_view_in_chat(tr::now)));
+	}
 	_button.entity()->update();
 }
 

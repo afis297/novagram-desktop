@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_tag.h"
 
+#include "novagram/novagram_options.h"
+
 #include "core/credits_amount.h"
 #include "lang/lang_keys.h"
 #include "ui/text/text.h"
@@ -919,6 +921,10 @@ int NonZeroPartToInt(QString value) {
 
 ShortenedCount FormatCountToShort(int64 number, bool onlyK) {
 	auto result = ShortenedCount{ number };
+	if (Novagram::OptionDisableNumberRounding.value()) {
+		result.string = QLocale().toString(number);
+		return result;
+	}
 	const auto abs = std::abs(number);
 	const auto shorten = [&](int64 divider, char multiplier) {
 		const auto sign = (number > 0) ? 1 : -1;

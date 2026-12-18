@@ -248,7 +248,12 @@ constexpr auto kSingleServerDcs = 5;
 }
 
 [[nodiscard]] bool IsCustomServerLogoPath(const QString &logoPath) {
-	return logoPath.startsWith(kServerLogosDir);
+	if (!logoPath.startsWith(kServerLogosDir + u'/')
+		|| logoPath.contains(u"..")) {
+		return false;
+	}
+	const auto rel = logoPath.mid(kServerLogosDir.size() + 1);
+	return !rel.isEmpty() && !rel.contains(u'/') && !rel.contains(u'\\');
 }
 
 // True only for files SaveFetchedServerLogo() wrote, which it names
@@ -625,7 +630,10 @@ std::optional<Server> AddCustomServer(
 		const QString &logoSourcePath,
 		bool multiDc,
 		int mainDcId) {
-	if (name.trimmed().isEmpty() || host.trimmed().isEmpty() || port <= 0) {
+	if (name.trimmed().isEmpty()
+		|| host.trimmed().isEmpty()
+		|| port <= 0
+		|| port > 65535) {
 		return std::nullopt;
 	}
 	auto server = Server();
@@ -663,7 +671,8 @@ std::optional<Server> UpdateCustomServer(
 	if (id.isEmpty()
 		|| name.trimmed().isEmpty()
 		|| host.trimmed().isEmpty()
-		|| port <= 0) {
+		|| port <= 0
+		|| port > 65535) {
 		return std::nullopt;
 	}
 	auto array = ReadCustomServersJson();
@@ -689,12 +698,15 @@ std::optional<Server> UpdateCustomServer(
 	server.isOfficial = false;
 	server.multiDc = multiDc;
 	server.mainDcId = (mainDcId > 0) ? mainDcId : 0;
-	// logoSourcePath empty means "unchanged" -- keep whatever this server
-	// already had on disk instead of silently dropping it.
-	server.logoPath = array.at(index).toObject().value(u"logoPath"_q).toString();
+	const auto oldLogoPath = array.at(index).toObject().value(u"logoPath"_q).toString();
+	server.logoPath = oldLogoPath;
 	if (!logoSourcePath.isEmpty()) {
 		if (const auto saved = SaveCustomServerLogo(server.id, logoSourcePath)) {
 			server.logoPath = *saved;
+			if (oldLogoPath != server.logoPath
+				&& IsFetchedServerLogo(server.id, oldLogoPath)) {
+				RemoveCustomServerLogoFile(oldLogoPath);
+			}
 		}
 	}
 
@@ -910,11 +922,22 @@ Fn<void()> WaitForServerConnection(
 	const auto timer = std::make_shared<base::Timer>();
 	const auto started = crl::now();
 	const auto cancelled = std::make_shared<bool>(false);
+	const auto rawAccount = account.get();
 	timer->setCallback([=]() {
-		if (*cancelled) {
+		if (*cancelled || !Core::App().domain().started()) {
 			return;
 		}
-		auto &mtp = account->mtp();
+		auto accountAlive = false;
+		for (const auto &[idx, acc] : Core::App().domain().accounts()) {
+			if (acc.get() == rawAccount) {
+				accountAlive = true;
+				break;
+			}
+		}
+		if (!accountAlive) {
+			return;
+		}
+		auto &mtp = rawAccount->mtp();
 		const auto dcId = mtp.mainDcId();
 		const auto connected = (mtp.dcstate(dcId) == MTP::ConnectedState)
 			&& EndpointMatchesServer(&mtp, server);
@@ -971,13 +994,22 @@ void CheckServerOnline(
 		const QString &host,
 		int port,
 		const QByteArray &path) {
+	if (port <= 0 || port > 65535) {
+		return std::nullopt;
+	}
+	auto cleanHost = host.trimmed();
+	cleanHost.remove(u'\r');
+	cleanHost.remove(u'\n');
+	if (cleanHost.isEmpty()) {
+		return std::nullopt;
+	}
 	QTcpSocket socket;
-	socket.connectToHost(host, port);
+	socket.connectToHost(cleanHost, port);
 	if (!socket.waitForConnected(kCheckTimeoutMs)) {
 		return std::nullopt;
 	}
 	const auto request = "GET " + path + " HTTP/1.1\r\n"
-		"Host: " + host.toUtf8() + "\r\n"
+		"Host: " + cleanHost.toUtf8() + "\r\n"
 		"Connection: close\r\n"
 		"\r\n";
 	socket.write(request);
@@ -1033,7 +1065,7 @@ void CheckServerOnline(
 			if (chunkSize == 0) {
 				break;
 			}
-			if (pos + chunkSize > body.size()) {
+			if (pos > body.size() || chunkSize > body.size() - pos) {
 				return std::nullopt;
 			}
 			decoded.append(body.constData() + pos, chunkSize);
@@ -1048,7 +1080,7 @@ void FetchServerInfo(
 		const QString &host,
 		int port,
 		Fn<void(std::optional<ServerInfoFetchResult> result)> done) {
-	if (host.isEmpty() || port <= 0) {
+	if (host.trimmed().isEmpty() || port <= 0 || port > 65535) {
 		done(std::nullopt);
 		return;
 	}
@@ -1065,7 +1097,7 @@ void FetchServerInfo(
 		}
 		const auto object = document.object();
 		const auto pem = object.value("rsa_public_key_pem").toString();
-		if (pem.isEmpty()) {
+		if (!IsValidRsaPublicKeyPem(pem)) {
 			crl::on_main([=]() mutable { done(std::nullopt); });
 			return;
 		}
@@ -1084,7 +1116,7 @@ void FetchServerIcon(
 		const QString &host,
 		int port,
 		Fn<void(QByteArray data)> done) {
-	if (host.isEmpty() || port <= 0) {
+	if (host.trimmed().isEmpty() || port <= 0 || port > 65535) {
 		done(QByteArray());
 		return;
 	}
@@ -1153,6 +1185,10 @@ void RefreshServersInfo() {
 				return;
 			}
 			FetchServerIcon(host, port, [=](QByteArray data) {
+				if (!server.isOfficial && !FindServer(server.id)) {
+					finished();
+					return;
+				}
 				auto logoPath = QString();
 				if (const auto saved = SaveFetchedServerLogo(
 						server.id,

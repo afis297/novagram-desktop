@@ -120,6 +120,7 @@ public:
 	void removeLoadingExternal(not_null<const HistoryItem*> item);
 
 	void clearIfFinished();
+	void clearCompleted();
 	void deleteFiles(const std::vector<GlobalMsgId> &ids);
 	void deleteAll();
 	[[nodiscard]] bool loadedHasNonCloudFile() const;

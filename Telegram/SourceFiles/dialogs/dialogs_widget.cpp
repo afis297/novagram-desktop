@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_widget.h"
 
 #include "novagram/novagram_tags.h"
+#include "novagram/novagram_options.h"
 #include "history/view/history_view_element.h"
 
 #include "base/call_delayed.h"
@@ -676,9 +677,21 @@ Widget::Widget(
 
 	if (session().settings().dialogsFiltersEnabled()
 		&& (Core::App().settings().chatFiltersHorizontal()
+			|| Novagram::OptionBottomFolderTabs.value()
 			|| !controller->enoughSpaceForFilters())) {
 		toggleFiltersMenu(true);
 	}
+
+	Novagram::OptionDisableStories.changes(
+	) | rpl::on_next([=] {
+		updateStoriesVisibility();
+		updateControlsGeometry();
+		_inner->update();
+	}, lifetime());
+	Novagram::OptionBottomFolderTabs.changes(
+	) | rpl::on_next([=] {
+		updateControlsGeometry();
+	}, lifetime());
 
 	setupFrozenAccountBar();
 	setupTopBarSuggestions();
@@ -938,6 +951,7 @@ void Widget::chosenRow(const ChosenRow &row) {
 	} else if (history
 		&& row.userpicClick
 		&& (row.message.fullId.msg == ShowAtUnreadMsgId)
+		&& !Novagram::DisableStories()
 		&& history->peer->hasActiveStories()
 		&& !history->peer->isSelf()) {
 		controller()->openPeerStories(history->peer->id);
@@ -1027,7 +1041,7 @@ void Widget::chosenRow(const ChosenRow &row) {
 			hideChildList();
 		}
 	} else if (const auto folder = row.key.folder()) {
-		if (row.userpicClick) {
+		if (row.userpicClick && !Novagram::DisableStories()) {
 			const auto list = Data::StorySourcesList::Hidden;
 			const auto &sources = session().data().stories().sources(list);
 			if (!sources.empty()) {
@@ -1670,6 +1684,9 @@ void Widget::setupStories() {
 
 	_stories->clicks(
 	) | rpl::on_next([=](uint64 id) {
+		if (Novagram::DisableStories()) {
+			return;
+		}
 		const auto peerId = PeerId(int64(id));
 		const auto peer = session().data().peer(peerId);
 		if (Media::Stories::CanPostStory(peer)
@@ -1683,6 +1700,9 @@ void Widget::setupStories() {
 
 	_stories->addStoryClicks(
 	) | rpl::on_next([=](uint64 id) {
+		if (Novagram::DisableStories()) {
+			return;
+		}
 		const auto peer = session().data().peer(PeerId(int64(id)));
 		if (Media::Stories::CanPostStory(peer)) {
 			Media::Stories::PostStory(controller(), peer);
@@ -1735,6 +1755,9 @@ void Widget::setupAddStory() {
 		return tr::lng_story_add_button(tr::now);
 	});
 	button->setClickedCallback([=] {
+		if (Novagram::DisableStories()) {
+			return;
+		}
 		const auto self = session().user();
 		if (Media::Stories::CanPostStory(self)) {
 			Media::Stories::PostStory(controller(), self);
@@ -2039,13 +2062,23 @@ void Widget::toggleFiltersMenu(bool enabled) {
 		raw->resizeToWidth(width());
 		const auto shadow = Ui::CreateChild<Ui::PlainShadow>(raw);
 		shadow->show();
-		inner->sizeValue() | rpl::on_next([=, this](const QSize &s) {
-			raw->resize(s);
+		const auto placeShadow = [=](const QSize &s) {
 			shadow->setGeometry(
 				0,
-				s.height() - shadow->height(),
+				Novagram::OptionBottomFolderTabs.value()
+					? 0
+					: (s.height() - shadow->height()),
 				s.width(),
 				shadow->height());
+		};
+		inner->sizeValue() | rpl::on_next([=, this](const QSize &s) {
+			raw->resize(s);
+			placeShadow(s);
+			updateControlsGeometry();
+		}, _chatFilters->lifetime());
+		Novagram::OptionBottomFolderTabs.changes(
+		) | rpl::on_next([=] {
+			placeShadow(raw->size());
 			updateControlsGeometry();
 		}, _chatFilters->lifetime());
 		updateControlsGeometry();
@@ -2871,6 +2904,7 @@ void Widget::updateStoriesVisibility(anim::type animated) {
 		|| showingSuggestionsDuringWidthAnimation()
 		|| (widthAnimation && _openedFolder)
 		|| _childList
+		|| Novagram::DisableStories()
 		|| _stories->empty()
 		|| (pulledDown && hiddenAnimated);
 	const auto hidden = hiddenInstant || hiddenAnimated;
@@ -3758,7 +3792,7 @@ void Widget::searchReceived(
 		process->full = true;
 		return std::vector<not_null<HistoryItem*>>();
 	});
-	if (type.start && !_searchQuery.isEmpty()) {
+	if (type.start && !_searchQuery.isEmpty() && (!searchInPeer() || searchInPeer()->isSelf())) {
 		const auto tagMsgIds = Novagram::Tags::GetMessagesByTag(_searchQuery);
 		for (const auto &msgId : tagMsgIds) {
 			auto item = session().data().message(session().userPeerId(), msgId);
@@ -3778,36 +3812,53 @@ void Widget::searchReceived(
 				session().api().requestMessageData(
 					session().user(),
 					msgId,
-					[=] {
-						if (_searchQuery == query) {
-							searchRequested(SearchRequestDelay::Instant);
+					[=, weak = base::make_weak(this)] {
+						if (const auto w = weak.get(); w && w->_searchQuery == query) {
+							w->searchRequested(SearchRequestDelay::Instant);
 						}
 					});
 			}
 		}
 	}
-	if (type.start && !_searchQueryTags.empty() && messages.empty()) {
+	if (type.start && !_searchQueryTags.empty()) {
 		const auto peer = searchInPeer() ? searchInPeer() : session().user().get();
+		const auto sublist = _openedForum ? nullptr : _searchState.inChat.sublist();
+		const auto savedPeer = sublist ? sublist->sublistPeer().get() : nullptr;
 		if (const auto history = session().data().historyLoaded(peer)) {
-			for (auto b = history->blocks.rbegin(); b != history->blocks.rend(); ++b) {
-				const auto &list = (*b)->messages;
-				for (auto m = list.rbegin(); m != list.rend(); ++m) {
-					const auto item = (*m)->data();
-					const auto chosen = item->chosenReactions();
-					auto hasTag = false;
-					for (const auto &tag : _searchQueryTags) {
-						if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
-							hasTag = true;
-							break;
-						}
-					}
-					if (hasTag
-						&& (_searchQuery.isEmpty()
-							|| item->originalText().text.contains(_searchQuery, Qt::CaseInsensitive))) {
-						messages.push_back(item);
-						++fullCount;
-					}
+			auto missingIds = std::vector<MsgId>();
+			const auto localMatches = Novagram::Tags::CollectLocalReactionTagMatches(
+				history,
+				savedPeer,
+				_searchQueryTags,
+				_searchQuery,
+				&missingIds);
+			for (const auto &item : localMatches) {
+				if (!ranges::contains(messages, item)) {
+					messages.push_back(item);
+					++fullCount;
 				}
+			}
+			ranges::sort(messages, ranges::greater(), [](not_null<HistoryItem*> i) {
+				return i->id.bare;
+			});
+			static base::flat_set<MsgId> RequestedMissingTagMsgs;
+			const auto queryCopy = _searchQuery;
+			const auto tagsCopy = _searchQueryTags;
+			for (const auto &msgId : missingIds) {
+				if (!RequestedMissingTagMsgs.emplace(msgId).second) {
+					continue;
+				}
+				session().api().requestMessageData(
+					peer,
+					msgId,
+					[=, weak = base::make_weak(this)] {
+						if (const auto w = weak.get()) {
+							if (w->_searchQuery == queryCopy && w->_searchQueryTags == tagsCopy) {
+								w->_searchQueryTags.clear();
+								w->searchRequested(SearchRequestDelay::Instant);
+							}
+						}
+					});
 			}
 		}
 	}
@@ -3842,32 +3893,18 @@ void Widget::searchFailed(
 		SearchRequestType type,
 		const MTP::Error &error,
 		not_null<SearchProcessState*> process) {
-	if (error.type() == u"SEARCH_QUERY_EMPTY"_q) {
+	if (error.type() == u"SEARCH_QUERY_EMPTY"_q && _searchQueryTags.empty()) {
 		searchApplyEmpty(type, process);
 	} else if (!_searchQueryTags.empty()) {
-		auto messages = std::vector<not_null<HistoryItem*>>();
 		const auto peer = searchInPeer() ? searchInPeer() : session().user().get();
-		if (const auto history = session().data().historyLoaded(peer)) {
-			for (auto b = history->blocks.rbegin(); b != history->blocks.rend(); ++b) {
-				const auto &list = (*b)->messages;
-				for (auto m = list.rbegin(); m != list.rend(); ++m) {
-					const auto item = (*m)->data();
-					const auto chosen = item->chosenReactions();
-					auto hasTag = false;
-					for (const auto &tag : _searchQueryTags) {
-						if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
-							hasTag = true;
-							break;
-						}
-					}
-					if (hasTag
-						&& (_searchQuery.isEmpty()
-							|| item->originalText().text.contains(_searchQuery, Qt::CaseInsensitive))) {
-						messages.push_back(item);
-					}
-				}
-			}
-		}
+		const auto sublist = _openedForum ? nullptr : _searchState.inChat.sublist();
+		const auto savedPeer = sublist ? sublist->sublistPeer().get() : nullptr;
+		const auto history = session().data().historyLoaded(peer);
+		auto messages = Novagram::Tags::CollectLocalReactionTagMatches(
+			history,
+			savedPeer,
+			_searchQueryTags,
+			_searchQuery);
 		process->requestId = 0;
 		process->full = true;
 		_inner->searchReceived(messages, {}, type, int(messages.size()));
@@ -4697,6 +4734,7 @@ void Widget::updateTopBarActionsVisibility(anim::type animated) {
 			&& _scroll->position().overscroll
 				< -st::dialogsFilterSkip);
 	const auto storyHiddenInstant = hiddenInstant
+		|| Novagram::DisableStories()
 		|| !_stories
 		|| hasStories
 		|| !session().data().stories().sourcesKnown(
@@ -4879,6 +4917,23 @@ void Widget::updateControlsGeometry() {
 	putBottomButton(_updateTelegram);
 	putBottomButton(_downloadBar);
 	putBottomButton(_loadMoreChats);
+	if (_chatFilters) {
+		_chatFilters->resizeToWidth(barw);
+	}
+	const auto filtersVisible = _chatFilters
+		&& _searchState.query.isEmpty()
+		&& !_openedForum
+		&& !_searchState.community
+		&& !searchInPeer();
+	const auto bottomFolderTabs = filtersVisible
+		&& Novagram::OptionBottomFolderTabs.value();
+	if (bottomFolderTabs) {
+		const auto tabsHeight = _chatFilters->height();
+		_chatFilters->move(
+			0,
+			height() - bottomSkip - tabsHeight);
+		bottomSkip += tabsHeight;
+	}
 	if (_connecting) {
 		_connecting->setBottomSkip(bottomSkip);
 	}
@@ -4902,9 +4957,6 @@ void Widget::updateControlsGeometry() {
 	}
 	if (_forumRequestsBar) {
 		_forumRequestsBar->resizeToWidth(barw);
-	}
-	if (_chatFilters) {
-		_chatFilters->resizeToWidth(barw);
 	}
 	if (_frozenAccountBar) {
 		_frozenAccountBar->resize(barw, _frozenAccountBar->height());
@@ -4937,11 +4989,12 @@ void Widget::updateControlsGeometry() {
 		}
 		const auto chatFiltersTop = forumReportTop
 			+ (_forumReportBar ? _forumReportBar->bar().height() : 0);
-		if (_chatFilters) {
+		if (_chatFilters && !bottomFolderTabs) {
 			_chatFilters->move(0, chatFiltersTop);
 		}
 		const auto scrollTop = chatFiltersTop
 			+ ((_chatFilters
+				&& !bottomFolderTabs
 				&& _searchState.query.isEmpty()
 				&& !_openedForum
 				&& !_searchState.community

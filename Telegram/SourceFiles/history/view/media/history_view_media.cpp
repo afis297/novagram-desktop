@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media.h"
 
+#include "novagram/novagram_options.h"
+
 #include "boxes/send_credits_box.h" // CreditsEmoji.
 #include "core/ui_integration.h"
 #include "data/data_document.h"
@@ -528,6 +530,10 @@ ClickHandlerPtr Media::spoilerTagLink(
 }
 
 void Media::createSpoilerLink(not_null<MediaSpoiler*> spoiler) {
+	if (Novagram::OptionRevealSpoilersImmediately.value()
+		&& !parent()->data()->isTtlCoveredMedia()) {
+		spoiler->revealed = true;
+	}
 	const auto weak = base::make_weak(this);
 	spoiler->link = std::make_shared<LambdaClickHandler>([weak, spoiler](
 			const ClickContext &context) {

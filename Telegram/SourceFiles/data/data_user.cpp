@@ -153,7 +153,9 @@ Data::LastseenStatus LastseenFromMTP(
 	return status.match([](const MTPDuserStatusEmpty &data) {
 		return Data::LastseenStatus::LongAgo();
 	}, [&](const MTPDuserStatusRecently &data) {
-		return currentStatus.isLocalOnlineValue()
+		return (currentStatus.isLocalOnlineValue()
+				|| (Novagram::OptionTrackLastSeenLocally.value()
+					&& currentStatus.onlineTill() > 0))
 			? Data::LastseenStatus::OnlineTill(
 				currentStatus.onlineTill(),
 				true,

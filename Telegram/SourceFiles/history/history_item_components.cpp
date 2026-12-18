@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item_components.h"
 
+#include "novagram/novagram_options.h"
+#include "base/unixtime.h"
+#include "ui/text/format_values.h"
 #include "api/api_bot.h"
 #include "api/api_text_entities.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -381,6 +384,9 @@ TextWithEntities HistoryMessageForwarded::phrase(
 				Ui::Text::Wrapped(result, EntityType::CustomUrl, QString()), // Link 1.
 				tr::marked);
 		}
+	}
+	if (Novagram::OptionShowForwardDate.value() && originalDate > 0) {
+		result.append(u" ("_q + Ui::FormatDateTimeSavedFrom(base::unixtime::parse(originalDate)) + u")"_q);
 	}
 	return result;
 }

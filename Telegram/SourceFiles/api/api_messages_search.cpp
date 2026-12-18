@@ -149,28 +149,18 @@ void MessagesSearch::searchRequest() {
 			if (_requestId == id) {
 				_requestId = 0;
 			}
-			if (error.type() == u"SEARCH_QUERY_EMPTY"_q) {
+			if (error.type() == u"SEARCH_QUERY_EMPTY"_q && _request.tags.empty()) {
 				_messagesFounds.fire({ 0, MessageIdsList(), nextToken });
 			} else if (!_request.tags.empty()) {
+				const auto localMatches = Novagram::Tags::CollectLocalReactionTagMatches(
+					_history,
+					savedPeer,
+					_request.tags,
+					_request.query);
 				auto found = MessageIdsList();
-				for (auto b = _history->blocks.rbegin(); b != _history->blocks.rend(); ++b) {
-					const auto &list = (*b)->messages;
-					for (auto m = list.rbegin(); m != list.rend(); ++m) {
-						const auto item = (*m)->data();
-						const auto chosen = item->chosenReactions();
-						auto hasTag = false;
-						for (const auto &tag : _request.tags) {
-							if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
-								hasTag = true;
-								break;
-							}
-						}
-						if (hasTag
-							&& (_request.query.isEmpty()
-								|| item->originalText().text.contains(_request.query, Qt::CaseInsensitive))) {
-							found.push_back(item->fullId());
-						}
-					}
+				found.reserve(localMatches.size());
+				for (const auto &item : localMatches) {
+					found.push_back(item->fullId());
 				}
 				_messagesFounds.fire({ int(found.size()), std::move(found), nextToken });
 			}
@@ -246,27 +236,23 @@ void MessagesSearch::searchReceived(
 			}
 		}
 	}
-	if (!_offsetId && !_request.tags.empty() && found.messages.empty()) {
-		for (auto b = _history->blocks.rbegin(); b != _history->blocks.rend(); ++b) {
-			const auto &list = (*b)->messages;
-			for (auto m = list.rbegin(); m != list.rend(); ++m) {
-				const auto item = (*m)->data();
-				const auto chosen = item->chosenReactions();
-				auto hasTag = false;
-				for (const auto &tag : _request.tags) {
-					if (std::find(chosen.begin(), chosen.end(), tag) != chosen.end()) {
-						hasTag = true;
-						break;
-					}
-				}
-				if (hasTag
-					&& (_request.query.isEmpty()
-						|| item->originalText().text.contains(_request.query, Qt::CaseInsensitive))) {
-					found.messages.push_back(item->fullId());
-					++found.total;
-				}
+	if (!_offsetId && !_request.tags.empty()) {
+		const auto savedPeer = _history->peer->isSelf() ? _request.from : nullptr;
+		const auto localMatches = Novagram::Tags::CollectLocalReactionTagMatches(
+			_history,
+			savedPeer,
+			_request.tags,
+			_request.query);
+		for (const auto &item : localMatches) {
+			const auto fullId = item->fullId();
+			if (!ranges::contains(found.messages, fullId)) {
+				found.messages.push_back(fullId);
+				++found.total;
 			}
 		}
+		ranges::sort(found.messages, ranges::greater(), [](const FullMsgId &id) {
+			return id.msg.bare;
+		});
 	}
 	if (!_offsetId) {
 		_cacheOfStartByToken.emplace(nextToken, result);

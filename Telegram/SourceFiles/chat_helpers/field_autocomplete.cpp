@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/field_autocomplete.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_chat_participants.h"
 #include "api/api_common.h"
 #include "apiwrap.h"
@@ -2042,7 +2044,7 @@ void InitFieldAutocomplete(
 				user->firstName.isEmpty() ? user->name() : user->firstName,
 				PrepareMentionTag(user));
 		} else {
-			field->insertTag('@' + data.mention);
+			field->insertTag('@' + data.mention + (Novagram::OptionAddCommaAfterMention.value() ? u","_q : QString()));
 		}
 	}, raw->lifetime());
 

@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "novagram/novagram_options.h"
 #include "info/profile/info_profile_top_bar.h"
 
 #include "api/api_news_feed.h"
@@ -579,7 +580,8 @@ TopBar::TopBar(
 			Api::NewsAvailableValue(&_peer->session())
 				| rpl::skip(1)
 				| rpl::filter([=] { return _peer->isBroadcast(); })
-				| rpl::to_empty
+				| rpl::to_empty,
+			Novagram::OptionDisableStories.changes() | rpl::to_empty
 		) | rpl::on_next([=] {
 			setupActions(controller);
 		}, lifetime());
@@ -977,6 +979,9 @@ void TopBar::finalizeActions(
 void TopBar::setupStoryDrop(
 		not_null<TopBarActionButton*> button,
 		not_null<Window::SessionController*> controller) {
+	if (Novagram::DisableStories()) {
+		return;
+	}
 	const auto peer = _peer;
 	const auto accepts = [=](not_null<const QMimeData*> data) {
 		return !button->isDisabled()
@@ -1091,6 +1096,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 			&& channel
 			&& channel->amIn()
 			&& !channel->isMonoforum()
+			&& !Novagram::DisableStories()
 			&& ::Media::Stories::CanPostStory(peer);
 	};
 
@@ -2991,7 +2997,11 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 		return;
 	}
 	if (_savedMessages) {
-		const auto key = InMemoryKey(1, 1);
+		const auto avatarRadius = std::clamp(
+			Novagram::OptionAvatarRadius.value(),
+			0,
+			100);
+		const auto key = InMemoryKey(1, 1 + avatarRadius);
 		if (_userpicUniqueKey != key) {
 			_userpicUniqueKey = key;
 			_cachedUserpic = Ui::EmptyUserpic::GenerateSavedMessages(
@@ -3019,9 +3029,17 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 	const auto overlayActive = _uploadOverlay && _uploadOverlay->shown();
 	const auto awaitingCloud = _waitingUserpicCloudLoad
 		&& !_peer->userpicCloudImage(_userpicView);
-	if (!overlayActive && !awaitingCloud && _userpicUniqueKey != key) {
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
+	if (!overlayActive
+		&& !awaitingCloud
+		&& (_userpicUniqueKey != key
+			|| _userpicAvatarRadius != avatarRadius)) {
 		_waitingUserpicCloudLoad = false;
 		_userpicUniqueKey = key;
+		_userpicAvatarRadius = avatarRadius;
 		const auto fullSize = st::infoProfileTopBarPhotoSize;
 		const auto scaled = fullSize * style::DevicePixelRatio();
 		auto image = QImage();
@@ -3937,6 +3955,7 @@ void TopBar::setupStoryOutline(const QRect &geometry) {
 		rpl::merge(
 			rpl::single(rpl::empty_value()),
 			style::PaletteChanged(),
+			Novagram::OptionDisableStories.changes() | rpl::to_empty,
 			_peer->session().changes().peerUpdates(
 				Data::PeerUpdate::Flag::StoriesState
 					| Data::PeerUpdate::Flag::ColorProfile
@@ -3975,12 +3994,18 @@ void TopBar::updateStoryOutline(std::optional<QColor> edgeColor) {
 		return;
 	}
 
-	const auto hasActiveStories = (_source == Source::Preview)
+	auto hasActiveStories = (_source == Source::Preview)
 		? true
 		: (user ? user->hasActiveStories() : channel->hasActiveStories());
-	const auto hasLiveStories = (_source == Source::Preview)
+	if (Novagram::DisableStories()) {
+		hasActiveStories = false;
+	}
+	auto hasLiveStories = (_source == Source::Preview)
 		? false
 		: (user ? user->hasActiveVideoStream() : false);
+	if (Novagram::DisableStories()) {
+		hasLiveStories = false;
+	}
 
 	if (_hasStories != hasActiveStories
 		|| _hasLiveStories != hasLiveStories) {
@@ -4080,15 +4105,12 @@ void TopBar::paintStoryOutline(QPainter &p, const QRect &geometry) {
 		padding + outlineWidth / 2,
 		padding + outlineWidth / 2);
 
-	if (_peer->isForum() || _source == Source::Community) {
-		const auto radius = geometry.width()
-			* Ui::ForumUserpicRadiusMultiplier()
-			+ padding
-			+ outlineWidth / 2;
-		Ui::PaintOutlineSegments(p, outlineRect, radius, _storySegments);
-	} else {
-		Ui::PaintOutlineSegments(p, outlineRect, _storySegments);
-	}
+	const auto radius = (_peer->isForum() || _source == Source::Community)
+		? geometry.width() * Ui::ForumUserpicRadiusMultiplier()
+			+ padding + outlineWidth / 2
+		: Ui::UserpicOutlineRadius(geometry.width())
+			+ padding + outlineWidth / 2;
+	Ui::PaintOutlineSegments(p, outlineRect, radius, _storySegments);
 
 	if (_hasLiveStories) {
 		const auto outline = _edgeColor.current().value_or(

@@ -26,8 +26,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_voice_record_button.h"
 #include "history/view/controls/history_view_voice_record_keys.h"
 #include "history/history_item_components.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "novagram/novagram_voice_filter.h"
 #include "mainwidget.h" // MainWidget::stopAndClosePlayer
 #include "mainwindow.h"
 #include "media/audio/media_audio.h"
@@ -52,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h" // ShouldSubmit.
+#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/dynamic_image.h"
 #include "ui/painter.h"
@@ -2654,6 +2657,7 @@ void VoiceRecordBar::init() {
 		}
 		_cancel->moveToLeft((size.width() - _cancel->width()) / 2, 0);
 		updateMessageGeometry();
+		updateVoiceFilterGeometry();
 	}, lifetime());
 
 	_inField.changes(
@@ -2702,6 +2706,7 @@ void VoiceRecordBar::init() {
 		}
 		_level->requestPaintProgress(1. - value);
 		_lock->requestPaintPauseToInputProgress(value);
+		updateVoiceFilterGeometry();
 		update();
 	};
 
@@ -2842,8 +2847,81 @@ void VoiceRecordBar::init() {
 		hideAnimated();
 	});
 
+	_voiceFilterButton = std::make_unique<Ui::AbstractButton>(this);
+	_voiceFilterButton->setCursor(style::cur_pointer);
+	_voiceFilterButton->paintRequest(
+	) | rpl::on_next([=](const QRect &) {
+		auto p = QPainter(_voiceFilterButton.get());
+		auto hq = PainterHighQualityEnabler(p);
+		const bool isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
+		const int mode = Novagram::VoiceFilter::ActiveMode();
+		const bool active = (mode != Novagram::VoiceFilter::Normal);
+		const QString label = active
+			? Novagram::VoiceFilter::ShortModeName(mode, isRu)
+			: (isRu ? u"Фильтр"_q : u"Filter"_q);
+		QColor fill = active ? st::windowActiveTextFg->c : _st.durationFg->c;
+		fill.setAlpha(active ? 46 : 26);
+		QColor border = active ? st::windowActiveTextFg->c : _st.cancel->c;
+		border.setAlpha(active ? 140 : 75);
+		const auto r = QRectF(_voiceFilterButton->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+		p.setPen(QPen(border, 1.0));
+		p.setBrush(fill);
+		p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+		p.setFont(_cancelFont);
+		p.setPen(active ? st::windowActiveTextFg : _st.durationFg);
+		p.drawText(_voiceFilterButton->rect(), Qt::AlignCenter, label);
+	}, _voiceFilterButton->lifetime());
+	_voiceFilterButton->setClickedCallback([=] {
+		openVoiceFilterMenu();
+	});
+
+	base::install_event_filter(this, [=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::ContextMenu && !_recordingVideo && !_listen) {
+			openVoiceFilterMenu();
+			return base::EventFilterResult::Cancel;
+		}
+		return base::EventFilterResult::Continue;
+	});
+
 	initLockGeometry();
 	initLevelGeometry();
+	updateVoiceFilterGeometry();
+}
+
+void VoiceRecordBar::updateVoiceFilterGeometry() {
+	if (!_voiceFilterButton) {
+		return;
+	}
+	if (_recordingVideo || _listen != nullptr) {
+		_voiceFilterButton->hide();
+		return;
+	}
+	const bool isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
+	const int mode = Novagram::VoiceFilter::ActiveMode();
+	const QString label = (mode == Novagram::VoiceFilter::Normal)
+		? (isRu ? u"Фильтр"_q : u"Filter"_q)
+		: Novagram::VoiceFilter::ShortModeName(mode, isRu);
+	const int w = std::max(58, _cancelFont->width(label) + 20);
+	const int h = 26;
+	const int rightEdge = width() - _send->width() - st::historyRecordTextRight;
+	const int left = std::max(_durationRect.x() + _durationRect.width() + 8, rightEdge - w);
+	if (left + w > rightEdge) {
+		_voiceFilterButton->hide();
+		return;
+	}
+	_voiceFilterButton->setGeometry(left, (height() - h) / 2, w, h);
+	_voiceFilterButton->show();
+	_voiceFilterButton->raise();
+	_voiceFilterButton->update();
+}
+
+void VoiceRecordBar::openVoiceFilterMenu() {
+	if (!_voiceFilterButton) {
+		return;
+	}
+	Novagram::VoiceFilter::ShowPopupMenu(_voiceFilterButton.get(), _voiceFilterMenu, [=](int) {
+		updateVoiceFilterGeometry();
+	});
 }
 
 void VoiceRecordBar::prepareOnSendPress() {
@@ -2852,6 +2930,7 @@ void VoiceRecordBar::prepareOnSendPress() {
 	_recordingVideo = (_send->type() == Ui::SendButton::Type::Round);
 	_fullRecord = false;
 	_ttlButton = nullptr;
+	updateVoiceFilterGeometry();
 	clearResumeState();
 	_lock->setRecordingVideo(_recordingVideo);
 }
@@ -3365,6 +3444,7 @@ void VoiceRecordBar::finish() {
 	_showAnimation.stop();
 	_lockToStopAnimation.stop();
 	_showListenAnimation.stop();
+	_voiceFilterMenu = nullptr;
 
 	_level->hide();
 	_listen = nullptr;

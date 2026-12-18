@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_folder.h"
 
+#include "novagram/novagram_options.h"
+
 #include "apiwrap.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -26,6 +28,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 
 #include "styles/style_dialogs.h"
+
+#include <algorithm>
+#include <QtCore/QRectF>
 
 namespace Data {
 namespace {
@@ -274,7 +279,18 @@ void Folder::paintUserpic(
 	p.setBrush(overrideBg ? *overrideBg : st::historyPeerArchiveUserpicBg);
 	{
 		auto hq = PainterHighQualityEnabler(p);
-		p.drawEllipse(x, y, size, size);
+		const auto pct = std::clamp(
+			Novagram::OptionAvatarRadius.value(),
+			0,
+			100);
+		if (pct >= 100) {
+			p.drawEllipse(x, y, size, size);
+		} else if (pct <= 0) {
+			p.drawRect(x, y, size, size);
+		} else {
+			const auto radius = (size / 2.0) * (pct / 100.0);
+			p.drawRoundedRect(QRectF(x, y, size, size), radius, radius);
+		}
 	}
 	if (size == st::defaultDialogRow.photoSize) {
 		const auto rect = QRect{ x, y, size, size };

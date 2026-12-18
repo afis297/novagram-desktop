@@ -13,6 +13,11 @@ namespace {
 Flags Data/* = {}*/;
 rpl::event_stream<> Events;
 bool AllForced/* = false*/;
+bool AnimationsForced/* = false*/;
+
+void UpdateAnimationsDisabled() {
+	anim::SetDisabled(AnimationsForced || On(kAnimations));
+}
 
 } // namespace
 
@@ -21,7 +26,7 @@ void Set(Flags flags) {
 		Data = flags;
 		if (!AllForced) {
 			if (diff & kAnimations) {
-				anim::SetDisabled(On(kAnimations));
+				UpdateAnimationsDisabled();
 			}
 			Events.fire({});
 		}
@@ -39,7 +44,7 @@ void SetForceAll(bool force) {
 	AllForced = force;
 	if (const auto diff = Data ^ kAll) {
 		if (diff & kAnimations) {
-			anim::SetDisabled(On(kAnimations));
+			UpdateAnimationsDisabled();
 		}
 		Events.fire({});
 	}
@@ -47,6 +52,19 @@ void SetForceAll(bool force) {
 
 bool ForceAll() {
 	return AllForced;
+}
+
+void SetForceAnimationsDisabled(bool disabled) {
+	if (AnimationsForced == disabled) {
+		return;
+	}
+	AnimationsForced = disabled;
+	UpdateAnimationsDisabled();
+	Events.fire({});
+}
+
+bool ForceAnimationsDisabled() {
+	return AnimationsForced;
 }
 
 rpl::producer<> Changes() {

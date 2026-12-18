@@ -50,7 +50,7 @@ struct Server {
 	int mainDcId = 0;
 
 	[[nodiscard]] bool valid() const {
-		return !id.isEmpty() && !host.isEmpty() && port > 0;
+		return !id.isEmpty() && !host.isEmpty() && port > 0 && port <= 65535;
 	}
 };
 

@@ -314,8 +314,12 @@ void SetupBox::prepare() {
 			st::boxRowPadding);
 		_toggle->setFullRadius(true);
 		_toggle->setClickedCallback([=] {
-			const auto enabled = IsEnabled(_session, _peer);
-			SetEnabled(_session, _peer, !enabled);
+			if (!IsVerified(_session, _peer)) {
+				SetVerified(_session, _peer, true);
+			} else {
+				const auto enabled = IsEnabled(_session, _peer);
+				SetEnabled(_session, _peer, !enabled);
+			}
 			refresh();
 		});
 		_forget = inner->add(
@@ -373,13 +377,20 @@ void SetupBox::refresh() {
 	_acceptWrap->toggle(state != State::Ready, anim::type::normal);
 
 	if (state == State::Ready) {
+		const auto verified = IsVerified(_session, _peer);
 		const auto enabled = IsEnabled(_session, _peer);
-		_status->setText(enabled
-			? tr::lng_owp_e2ee_status_ready(tr::now)
-			: u"Сквозное шифрование приостановлено (выключено). Сообщения отправляются обычным текстом."_q);
-		_toggle->setText(rpl::single(enabled
-			? u"Отключить шифрование"_q
-			: u"Включить шифрование"_q));
+		if (!verified) {
+			_status->setText(u"Сравните отпечаток с собеседником по другому каналу связи. Пока отпечаток не подтверждён, сообщения не шифруются."_q);
+		} else {
+			_status->setText(enabled
+				? tr::lng_owp_e2ee_status_ready(tr::now)
+				: u"Сквозное шифрование приостановлено (выключено). Сообщения отправляются обычным текстом."_q);
+		}
+		_toggle->setText(rpl::single(!verified
+			? u"Подтвердить отпечаток"_q
+			: enabled
+				? u"Отключить шифрование"_q
+				: u"Включить шифрование"_q));
 		_fingerprintEmoji->setText(
 			FingerprintEmoji(_session, _peer));
 		_fingerprintText->setText(FingerprintText(_session, _peer));
@@ -438,7 +449,10 @@ void ShowSetupBox(not_null<Main::Session*> session, PeerId peer) {
 
 QString MenuLabel(not_null<Main::Session*> session, PeerId peer) {
 	switch (PeerState(session, peer)) {
-	case State::Ready: return tr::lng_owp_e2ee_menu_ready(tr::now);
+	case State::Ready:
+		return IsVerified(session, peer)
+			? tr::lng_owp_e2ee_menu_ready(tr::now)
+			: u"E2EE: подтвердите отпечаток"_q;
 	case State::Pending: return tr::lng_owp_e2ee_menu_pending(tr::now);
 	case State::None: return tr::lng_owp_e2ee_menu(tr::now);
 	}

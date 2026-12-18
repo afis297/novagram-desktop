@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_document.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_transcribes.h"
 #include "apiwrap.h"
 #include "base/random.h"
@@ -532,7 +534,9 @@ QSize Document::countOptimalSize() {
 				: entry.toolong
 				? tr::italic(tr::lng_audio_transcribe_long(tr::now))
 				: entry.failed
-				? tr::italic(tr::lng_attach_failed(tr::now))
+				? (entry.result.isEmpty()
+					? tr::italic(tr::lng_attach_failed(tr::now))
+					: TextWithEntities{ entry.result })
 				: entry.unrecognized
 				? tr::italic(tr::lng_dictation_no_words(tr::now))
 				: TextWithEntities{ entry.result }.append(
@@ -1077,6 +1081,12 @@ void Document::draw(
 	}
 
 	auto statusText = voiceStatusOverride.isEmpty() ? _statusText : voiceStatusOverride;
+	if (Novagram::OptionShowVoiceFileSize.value()
+		&& _data->isVoiceMessage()
+		&& voiceStatusOverride.isEmpty()
+		&& _data->size > 0) {
+		statusText += u" · "_q + Ui::FormatSizeText(_data->size);
+	}
 	p.setFont(st::normalFont);
 	p.setPen(stm->mediaFg);
 	Ui::DrawTextLeft(p, nameleft, statustop, width, statusText);

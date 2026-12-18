@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_story.h"
 #include "layout/layout_document_generic_preview.h"
 #include "main/main_session.h"
+#include "novagram/novagram_options.h"
 #include "ui/image/image_prepare.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/dynamic_image.h"
@@ -29,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "styles/style_overview.h"
+
+#include <algorithm>
 
 namespace Ui {
 namespace {
@@ -58,6 +61,7 @@ private:
 		Fn<void()> callback;
 		InMemoryKey key;
 		int paletteVersion = 0;
+		int avatarRadius = -1;
 		rpl::lifetime photoLifetime;
 		rpl::lifetime downloadLifetime;
 	};
@@ -183,6 +187,7 @@ public:
 private:
 	QImage _frame;
 	int _paletteVersion = 0;
+	int _avatarRadius = -1;
 
 };
 
@@ -196,6 +201,7 @@ public:
 private:
 	QImage _frame;
 	int _paletteVersion = 0;
+	int _avatarRadius = -1;
 
 };
 
@@ -209,6 +215,7 @@ public:
 private:
 	QImage _frame;
 	int _paletteVersion = 0;
+	int _avatarRadius = -1;
 
 };
 
@@ -319,12 +326,18 @@ QImage PeerUserpic::image(int size) {
 	const auto good = (_frame.width() == size * _frame.devicePixelRatio());
 	const auto key = _peer->userpicUniqueKey(_subscribed->view);
 	const auto paletteVersion = style::PaletteVersion();
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
 	if (!good
 		|| (_subscribed->paletteVersion != paletteVersion
 			&& _peer->useEmptyUserpic(_subscribed->view))
+		|| _subscribed->avatarRadius != avatarRadius
 		|| (_subscribed->key != key && !waitingUserpicLoad())) {
 		_subscribed->key = key;
 		_subscribed->paletteVersion = paletteVersion;
+		_subscribed->avatarRadius = avatarRadius;
 
 		const auto ratio = style::DevicePixelRatio();
 		if (!good) {
@@ -613,8 +626,15 @@ std::shared_ptr<DynamicImage> SavedMessagesUserpic::clone() {
 QImage SavedMessagesUserpic::image(int size) {
 	const auto good = (_frame.width() == size * _frame.devicePixelRatio());
 	const auto paletteVersion = style::PaletteVersion();
-	if (!good || _paletteVersion != paletteVersion) {
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
+	if (!good
+		|| _paletteVersion != paletteVersion
+		|| _avatarRadius != avatarRadius) {
 		_paletteVersion = paletteVersion;
+		_avatarRadius = avatarRadius;
 
 		const auto ratio = style::DevicePixelRatio();
 		if (!good) {
@@ -644,8 +664,15 @@ std::shared_ptr<DynamicImage> RepliesUserpic::clone() {
 QImage RepliesUserpic::image(int size) {
 	const auto good = (_frame.width() == size * _frame.devicePixelRatio());
 	const auto paletteVersion = style::PaletteVersion();
-	if (!good || _paletteVersion != paletteVersion) {
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
+	if (!good
+		|| _paletteVersion != paletteVersion
+		|| _avatarRadius != avatarRadius) {
 		_paletteVersion = paletteVersion;
+		_avatarRadius = avatarRadius;
 
 		const auto ratio = style::DevicePixelRatio();
 		if (!good) {
@@ -675,8 +702,15 @@ std::shared_ptr<DynamicImage> HiddenAuthorUserpic::clone() {
 QImage HiddenAuthorUserpic::image(int size) {
 	const auto good = (_frame.width() == size * _frame.devicePixelRatio());
 	const auto paletteVersion = style::PaletteVersion();
-	if (!good || _paletteVersion != paletteVersion) {
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
+	if (!good
+		|| _paletteVersion != paletteVersion
+		|| _avatarRadius != avatarRadius) {
 		_paletteVersion = paletteVersion;
+		_avatarRadius = avatarRadius;
 
 		const auto ratio = style::DevicePixelRatio();
 		if (!good) {

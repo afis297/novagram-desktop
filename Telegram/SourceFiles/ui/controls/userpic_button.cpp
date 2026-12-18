@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "novagram/novagram_options.h"
 #include "ui/controls/userpic_button.h"
 
 #include "api/api_peer_photo.h"
@@ -58,6 +59,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_userpic_button.h"
+
+#include <algorithm>
+#include <cmath>
 
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
@@ -165,6 +169,10 @@ void SetupSubButtonBackground(
 		{ 1.0, st::historyPeer4UserpicBg2->c },
 	});
 	return QBrush(std::move(gradient));
+}
+
+[[nodiscard]] int AvatarRadiusPercent() {
+	return std::clamp(Novagram::OptionAvatarRadius.value(), 0, 100);
 }
 
 } // namespace
@@ -757,10 +765,20 @@ void UserpicButton::paintUserpicFrame(QPainter &p, QPoint photoPosition) {
 			}
 			request.rounding = Images::CornersMaskRef(_roundingCorners);
 		} else {
-			if (_ellipseMask.size() != request.outer) {
-				_ellipseMask = Images::EllipseMask(size);
+			const auto pct = AvatarRadiusPercent();
+			if (pct >= 100) {
+				if (_ellipseMask.size() != request.outer) {
+					_ellipseMask = Images::EllipseMask(size);
+				}
+				request.mask = _ellipseMask;
+			} else if (pct > 0) {
+				const auto radius = int(std::round(
+					(_st.photoSize / 2.0) * (pct / 100.0)));
+				if (_roundingCorners[0].width() != radius * ratio) {
+					_roundingCorners = Images::CornersMask(radius);
+				}
+				request.rounding = Images::CornersMaskRef(_roundingCorners);
 			}
-			request.mask = _ellipseMask;
 		}
 		auto frame = _streamed->frame(request);
 
@@ -800,11 +818,20 @@ QPoint UserpicButton::countPhotoPosition() const {
 
 QImage UserpicButton::prepareRippleMask() const {
 	const auto size = QSize(_st.photoSize, _st.photoSize);
-	return useForumShape()
-		? Ui::RippleAnimation::RoundRectMask(
+	if (useForumShape()) {
+		return Ui::RippleAnimation::RoundRectMask(
 			size,
-			int(_st.photoSize * Ui::ForumUserpicRadiusMultiplier()))
-		: Ui::RippleAnimation::EllipseMask(size);
+			int(_st.photoSize * Ui::ForumUserpicRadiusMultiplier()));
+	}
+	const auto pct = AvatarRadiusPercent();
+	if (pct >= 100) {
+		return Ui::RippleAnimation::EllipseMask(size);
+	} else if (pct <= 0) {
+		return Ui::RippleAnimation::RoundRectMask(size, 0);
+	}
+	return Ui::RippleAnimation::RoundRectMask(
+		size,
+		int(std::round((_st.photoSize / 2.0) * (pct / 100.0))));
 }
 
 QPoint UserpicButton::prepareRippleStartPosition() const {
@@ -1151,12 +1178,26 @@ void UserpicButton::showCustom(QImage &&image) {
 			size * style::DevicePixelRatio(),
 			Qt::IgnoreAspectRatio,
 			Qt::SmoothTransformation);
-		_userpic = Ui::PixmapFromImage(useForumShape()
-			? Images::Round(
+		if (useForumShape()) {
+			_userpic = Ui::PixmapFromImage(Images::Round(
 				std::move(small),
 				Images::CornersMask(_st.photoSize
-					* Ui::ForumUserpicRadiusMultiplier()))
-			: Images::Circle(std::move(small)));
+					* Ui::ForumUserpicRadiusMultiplier())));
+		} else {
+			const auto pct = AvatarRadiusPercent();
+			if (pct >= 100) {
+				_userpic = Ui::PixmapFromImage(Images::Circle(std::move(small)));
+			} else if (pct > 0) {
+				const auto r = int(std::round(
+					(_st.photoSize / 2.0) * (pct / 100.0)
+					/ style::DevicePixelRatio()));
+				_userpic = Ui::PixmapFromImage(r > 0
+					? Images::Round(std::move(small), Images::CornersMask(r))
+					: std::move(small));
+			} else {
+				_userpic = Ui::PixmapFromImage(std::move(small));
+			}
+		}
 	} else {
 		_userpic = CreateSquarePixmap(_st.photoSize, [&](QPainter &p) {
 			fillShape(p, CreateDefaultGradientBrush(_st.photoSize));
@@ -1236,7 +1277,15 @@ void UserpicButton::fillShape(QPainter &p, QBrush brush) const {
 		const auto radius = size * Ui::ForumUserpicRadiusMultiplier();
 		p.drawRoundedRect(0, 0, size, size, radius, radius);
 	} else {
-		p.drawEllipse(0, 0, size, size);
+		const auto pct = AvatarRadiusPercent();
+		if (pct >= 100) {
+			p.drawEllipse(0, 0, size, size);
+		} else if (pct <= 0) {
+			p.drawRect(0, 0, size, size);
+		} else {
+			const auto radius = (size / 2.0) * (pct / 100.0);
+			p.drawRoundedRect(0, 0, size, size, radius, radius);
+		}
 	}
 }
 
@@ -1268,12 +1317,26 @@ void UserpicButton::prepareUserpicPixmap() {
 						QSize(size, size) * ratio,
 						Qt::IgnoreAspectRatio,
 						Qt::SmoothTransformation);
-					image = useForumShape()
-						? Images::Round(
+					if (useForumShape()) {
+						image = Images::Round(
 							std::move(image),
 							Images::CornersMask(size
-								* Ui::ForumUserpicRadiusMultiplier()))
-						: Images::Circle(std::move(image));
+								* Ui::ForumUserpicRadiusMultiplier()));
+					} else {
+						const auto pct = AvatarRadiusPercent();
+						if (pct >= 100) {
+							image = Images::Circle(std::move(image));
+						} else if (pct > 0) {
+							const auto r = int(std::round(
+								(size / 2.0) * (pct / 100.0)
+								/ style::DevicePixelRatio()));
+							if (r > 0) {
+								image = Images::Round(
+									std::move(image),
+									Images::CornersMask(r));
+							}
+						}
+					}
 					image.setDevicePixelRatio(style::DevicePixelRatio());
 					p.drawImage(0, 0, image);
 				}
@@ -1293,7 +1356,20 @@ void UserpicButton::prepareUserpicPixmap() {
 						size,
 						size * Ui::ForumUserpicRadiusMultiplier());
 				} else {
-					empty.paintCircle(p, 0, 0, size, size);
+					const auto pct = AvatarRadiusPercent();
+					if (pct >= 100) {
+						empty.paintCircle(p, 0, 0, size, size);
+					} else if (pct <= 0) {
+						empty.paintSquare(p, 0, 0, size, size);
+					} else {
+						empty.paintRounded(
+							p,
+							0,
+							0,
+							size,
+							size,
+							int(std::round((size / 2.0) * (pct / 100.0))));
+					}
 				}
 			}
 		} else {

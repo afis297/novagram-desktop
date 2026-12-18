@@ -3,8 +3,25 @@ This file is part of Novagram Desktop Client.
 */
 #pragma once
 
+#include <QtCore/QJsonObject>
 #include <QtCore/QMap>
 #include <QtCore/QSet>
+
+struct FullMsgId;
+struct PeerId;
+class HistoryItem;
+
+namespace Main {
+class Session;
+} // namespace Main
+
+namespace Window {
+class SessionController;
+} // namespace Window
+
+namespace Novagram::Archive {
+struct Snapshot;
+} // namespace Novagram::Archive
 
 namespace Novagram::Keep {
 
@@ -24,8 +41,6 @@ enum class Scope {
 	Channel = 2,
 };
 
-[[nodiscard]] bool KeepDeleted(quint64 dialogId);
-[[nodiscard]] bool KeepEdited(quint64 dialogId);
 [[nodiscard]] bool KeepDeleted(quint64 dialogId, Scope scope);
 [[nodiscard]] bool KeepEdited(quint64 dialogId, Scope scope);
 
@@ -41,18 +56,62 @@ void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow);
 void SetEditedOverride(quint64 dialogId, std::optional<bool> allow);
 [[nodiscard]] std::optional<bool> GetDeletedOverride(quint64 dialogId);
 [[nodiscard]] std::optional<bool> GetEditedOverride(quint64 dialogId);
-[[nodiscard]] bool HasOverride(quint64 dialogId);
 
 // Compact JSON in the shape Android expects: {"always":[...],"deleted_off":[...],"edited_off":[...]}
 [[nodiscard]] QByteArray ExportJson();
 // Merges incoming JSON; local entries win on conflict. Returns the number of chats changed.
 int MergeJson(const QByteArray &json);
 
-[[nodiscard]] const QSet<quint64> &AlwaysSet();
-[[nodiscard]] const QSet<quint64> &DeletedOffSet();
-[[nodiscard]] const QSet<quint64> &EditedOffSet();
-
 } // namespace Novagram::Keep
+
+namespace Novagram::Deleted {
+
+// Kept deleted messages and the tombstones created when the user removes one of
+// them. Both sets are stored in tdata/novagram_deleted.json and exchanged with
+// the phone over the pairing server.
+void Load();
+void Save();
+void BeginBatch();
+void EndBatch();
+
+void MarkKept(FullMsgId id);
+void MarkLocalDeleted(FullMsgId id);
+[[nodiscard]] bool IsKept(FullMsgId id);
+[[nodiscard]] bool IsLocallyDeleted(FullMsgId id);
+
+// Text content of a kept message. It lets the desktop restore a deleted
+// message after a restart even though the server no longer returns it.
+void StoreContent(
+	FullMsgId id,
+	const QString &text,
+	qint32 date,
+	quint64 from,
+	bool out,
+	bool post);
+
+// Stores a full snapshot (text with entities, media metadata, forward/reply,
+// topic/group, views, etc.) for a kept deleted message.
+void StoreItem(HistoryItem *item);
+void StoreSnapshot(FullMsgId id, const Archive::Snapshot &snapshot);
+[[nodiscard]] bool HasForPeer(quint64 peerId);
+void ShowDeletedBox(
+	not_null<Window::SessionController*> controller,
+	quint64 peerId,
+	qint64 topicId = 0);
+int ClearForPeer(quint64 peerId, qint64 topicId = -1);
+
+// Compact JSON: {"deleted":[{"p":"<peer>","m":<msg>,"t":<ts>}],"localDeleted":[...]}
+[[nodiscard]] QJsonObject ExportJson();
+int MergeJson(const QJsonObject &json);
+
+// Applies stored markers to a loaded session: kept messages are marked as
+// deleted, tombstones are removed from the chat and from the local storage.
+void Apply(Main::Session *session);
+
+// Same for one peer, called when its history slice finishes loading.
+void ApplyForPeer(Main::Session *session, PeerId peer);
+
+} // namespace Novagram::Deleted
 
 namespace Window {
 class SessionController;
@@ -76,7 +135,9 @@ int MergeJson(const QByteArray &json);
 
 namespace Novagram::EditHistory {
 
+void Load();
 void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate);
+void RecordItem(HistoryItem *item);
 [[nodiscard]] bool Has(quint64 peerId, int64 msgId);
 [[nodiscard]] QByteArray ExportJson();
 int MergeJson(const QByteArray &json);

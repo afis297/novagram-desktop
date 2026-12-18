@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_config.h"
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_servers.h"
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -225,6 +226,11 @@ void FiltersMenu::setup() {
 		}
 		return base::EventFilterResult::Continue;
 	});
+
+	Novagram::OptionHideAllChatsTab.changes(
+	) | rpl::on_next([=] {
+		refresh();
+	}, _outer.lifetime());
 
 	Core::App().settings().chatFiltersTabsModeValue(
 	) | rpl::skip(1) | rpl::on_next([=] {
@@ -482,16 +488,21 @@ void FiltersMenu::refresh() {
 	}
 	_reorder->cancel();
 
+	const auto hideAllChats = Novagram::OptionHideAllChatsTab.value()
+		&& (filters->list().size() > 1);
+	const auto offset = hideAllChats ? 1 : 0;
+	const auto visibleCount = int(filters->list().size()) - offset;
 	_reorder->clearPinnedIntervals();
 	const auto maxLimit = (reorderAll ? 1 : 0)
 		+ Data::PremiumLimits(&_session->session()).dialogFiltersCurrent();
 	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
-	if (!reorderAll) {
+	const auto lockedFrom = std::max(0, premiumFrom - offset);
+	if (!reorderAll && !hideAllChats) {
 		_reorder->addPinnedInterval(0, 1);
 	}
 	_reorder->addPinnedInterval(
-		premiumFrom,
-		std::max(1, int(filters->list().size()) - maxLimit));
+		lockedFrom,
+		std::max(1, visibleCount - maxLimit));
 
 	// Remember which folder holds keyboard focus so the roving Tab-stop can be
 	// re-established on its replacement after the rebuild: the new buttons are
@@ -511,11 +522,32 @@ void FiltersMenu::refresh() {
 	const auto withIcons = (tabsMode() != Mode::TextOnly);
 	_titleIconsLifetime.destroy();
 	for (const auto &filter : filters->list()) {
-		const auto nextIsLocked = (now.size() >= premiumFrom);
+		if (hideAllChats && !filter.id()) {
+			if (currentFilter == FilterId(0)) {
+				for (const auto &candidate : filters->list()) {
+					if (candidate.id()) {
+						_session->setActiveChatsFilter(candidate.id());
+						break;
+					}
+				}
+			}
+			continue;
+		}
+		const auto nextIsLocked = (now.size() >= lockedFrom);
 		if (nextIsLocked && (currentFilter == filter.id())) {
 			_session->setActiveChatsFilter(FilterId(0));
 		}
-		const auto title = filter.title();
+		const auto filterTitle = filter.title();
+		const auto title = (filter.id() >= 1000)
+			? Data::ChatFilterTitle{
+				.text = [&] {
+					auto result = filterTitle.text;
+					result.text += Novagram::LocalFolderMark();
+					return result;
+				}(),
+				.isStatic = filterTitle.isStatic,
+			}
+			: filterTitle;
 		const auto titleIcon = (withIcons && filter.id())
 			? Ui::ResolveFilterTitleIcon(
 				&_session->session(),
@@ -951,14 +983,19 @@ void FiltersMenu::applyReorder(
 
 	const auto filters = &_session->session().data().chatsFilters();
 	const auto &list = filters->list();
+	const auto offset = (Novagram::OptionHideAllChatsTab.value()
+		&& list.size() > 1
+		&& list.front().id() == FilterId(0)) ? 1 : 0;
+	const auto oldActual = oldPosition + offset;
+	const auto newActual = newPosition + offset;
 	if (!premium()) {
 		if (list[0].id() != FilterId()) {
 			filters->moveAllToFront();
 		}
 	}
-	Assert(oldPosition >= 0 && oldPosition < list.size());
-	Assert(newPosition >= 0 && newPosition < list.size());
-	const auto id = list[oldPosition].id();
+	Assert(oldActual >= 0 && oldActual < int(list.size()));
+	Assert(newActual >= 0 && newActual < int(list.size()));
+	const auto id = list[oldActual].id();
 	const auto i = _filters.find(id);
 	Assert(i != end(_filters));
 	Assert(i->second == widget);
@@ -968,7 +1005,7 @@ void FiltersMenu::applyReorder(
 	) | ranges::views::transform(
 		&Data::ChatFilter::id
 	) | ranges::to_vector;
-	base::reorder(order, oldPosition, newPosition);
+	base::reorder(order, oldActual, newActual);
 
 	_ignoreRefresh = true;
 	filters->saveOrder(order);

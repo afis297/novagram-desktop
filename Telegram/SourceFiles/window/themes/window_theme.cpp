@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h" // Domain::activeSessionValue.
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "novagram/novagram_options.h"
 #include "platform/platform_specific.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
@@ -842,7 +843,10 @@ void ChatBackground::setPrepared(
 	Expects(prepared.isNull() || GoodImageFormatAndSize(prepared));
 	Expects(gradient.isNull() || GoodImageFormatAndSize(gradient));
 
-	if (!prepared.isNull() && !_paper.isPattern() && _paper.isBlurred()) {
+	if (!prepared.isNull()
+		&& !_paper.isPattern()
+		&& _paper.isBlurred()
+		&& !Novagram::ClassicUi()) {
 		prepared = Ui::PrepareBlurredBackground(std::move(prepared));
 	}
 	if (adjustPaletteRequired()) {

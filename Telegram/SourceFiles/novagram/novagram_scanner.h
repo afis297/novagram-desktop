@@ -58,6 +58,7 @@ private:
 
 	QStringList _sources;
 	bool _scanning = false;
+	uint64 _scanGeneration = 0;
 	std::vector<MTP::ProxyData> _candidates;
 	int _currentCandidateIndex = 0;
 	int _activeSockets = 0;

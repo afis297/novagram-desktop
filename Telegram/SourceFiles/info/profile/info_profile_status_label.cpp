@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_status_label.h"
 
+#include "novagram/novagram_options.h"
+
 #include "base/unixtime.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -39,7 +41,9 @@ namespace {
 		int fullCount,
 		int onlineCount,
 		bool isGroup) {
-	if (onlineCount > 1 && onlineCount <= fullCount) {
+	if (!Novagram::OptionHideOnlineCounter.value()
+		&& onlineCount > 1
+		&& onlineCount <= fullCount) {
 		return tr::lng_chat_status_members_online(
 			tr::now,
 			lt_members_count,

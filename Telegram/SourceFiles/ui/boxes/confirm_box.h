@@ -39,6 +39,8 @@ struct ConfirmBoxArgs {
 	// If strict cancel is set the cancel.callback() is only called
 	// if the cancel button was pressed.
 	bool strictCancel = false;
+
+	object_ptr<Ui::RpWidget> preview = nullptr;
 };
 
 void ConfirmBox(not_null<GenericBox*> box, ConfirmBoxArgs &&args);

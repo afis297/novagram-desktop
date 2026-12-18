@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_element.h"
 
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_e2ee.h"
 
 #include "api/api_read_metrics.h"
@@ -1767,7 +1768,8 @@ void Element::refreshMedia(Element *replacing) {
 		_media = media->createView(this, replacing);
 	} else if (item->Has<HistoryServiceGramTransfer>()) {
 		_media = CreateGramTransferMedia(this, replacing);
-	} else if (item->showSimilarChannels()) {
+	} else if (item->showSimilarChannels()
+		&& !Novagram::OptionHideSimilarChannels.value()) {
 		_media = std::make_unique<SimilarChannels>(this);
 	} else if (isOnlyCustomEmoji()
 		&& Core::App().settings().largeEmoji()
@@ -3020,6 +3022,10 @@ void Element::setupReactions(Element *replacing) {
 }
 
 void Element::refreshReactions() {
+	if (Novagram::OptionHideReactions.value()) {
+		setReactions(nullptr);
+		return;
+	}
 	using namespace Reactions;
 	auto reactionsData = InlineListDataFromMessage(this);
 	if (reactionsData.reactions.empty()

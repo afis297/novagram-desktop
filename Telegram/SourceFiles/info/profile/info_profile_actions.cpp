@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_actions.h"
 
+#include "novagram/novagram_options.h"
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_participants.h"
 #include "api/api_credits.h"
@@ -1922,11 +1923,13 @@ BlockPart DetailsFiller::makeInfo() {
 		}
 		const auto idText = QString::number(bareId)
 			+ (dcId > 0 ? u" (DC %1)"_q.arg(dcId) : QString());
-		const auto idLine = addInfoOneLine(
-			u"ID"_q,
-			rpl::single(TextWithEntities{ idText }),
-			QString::number(bareId));
-		idLine.text->setContextMenuHook(lnkHook);
+		if (Novagram::OptionShowIdAndDcInProfile.value()) {
+			const auto idLine = addInfoOneLine(
+				u"ID"_q,
+				rpl::single(TextWithEntities{ idText }),
+				QString::number(bareId));
+			idLine.text->setContextMenuHook(lnkHook);
+		}
 	}
 	raw->toggleOn(tracker.atLeastOneShownValue());
 	raw->finishAnimating();

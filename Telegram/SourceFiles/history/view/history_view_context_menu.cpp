@@ -7,7 +7,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_context_menu.h"
 
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_keep.h"
+#include "novagram/novagram_message_details.h"
+#include "lang/lang_instance.h"
+#include "ui/layers/generic_box.h"
+#include "ui/widgets/labels.h"
+#include "ui/toast/toast.h"
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QUrl>
+#include <QtCore/QUrlQuery>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 #include "api/api_attached_stickers.h"
 #include "api/api_editing.h"
 #include "api/api_global_privacy.h"
@@ -1492,8 +1506,7 @@ void AddTopMessageActions(
 		const auto peerId = request.item->history()->peer->id.value;
 		const auto msgId = request.item->id.bare;
 		const auto currentText = request.item->originalText().text;
-		if (Novagram::EditHistory::Has(peerId, msgId)
-			|| currentText.contains(u"✏️ [Было: "_q)) {
+		if (Novagram::EditHistory::Has(peerId, msgId)) {
 			const auto isRu = Lang::Id().startsWith(u"ru"_q);
 			const auto controller = list->controller();
 			menu->addAction(
@@ -1531,6 +1544,75 @@ void AddMessageActions(
 	}
 	AddSelectionAction(menu, request, list);
 	if (request.item && request.selectedItems.empty()) {
+		const auto item = request.item;
+		const auto itemId = item->fullId();
+		menu->addAction(u"Скопировать ID"_q, [=] {
+			QGuiApplication::clipboard()->setText(
+				QString::number(itemId.msg.bare));
+		}, &st::menuIconCopy);
+		menu->addAction(u"Детали сообщения"_q, [=] {
+			Novagram::ShowMessageDetails(list->controller(), item);
+		}, &st::menuIconInfo);
+		menu->addAction(u"Снимок сообщения"_q, [=] {
+			Novagram::CopyMessageShot(item);
+		}, &st::menuIconCopy);
+		if (const auto media = item->media()) {
+			if (const auto doc = media->document();
+				doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
+				menu->addAction(u"Расшифровать (оффлайн)"_q, [=] {
+					item->history()->session().api().transcribes().transcribeOffline(item);
+				}, &st::menuIconInfo);
+				menu->addAction(u"Расшифровать (онлайн)"_q, [=] {
+					item->history()->session().api().transcribes().transcribeOnline(item);
+				}, &st::menuIconInfo);
+			}
+		}
+		if (Novagram::OptionOpenAsJson.value()) {
+			menu->addAction(u"Открыть как JSON"_q, [=] {
+				QJsonObject obj;
+				obj.insert(u"id"_q, qint64(itemId.msg.bare));
+				obj.insert(u"peerId"_q, qint64(itemId.peer.value));
+				obj.insert(u"date"_q, qint64(item->date()));
+				obj.insert(u"fromId"_q, qint64(item->from()->id.value));
+				obj.insert(u"text"_q, item->originalText().text);
+				if (const auto views = item->viewsCount(); views >= 0) {
+					obj.insert(u"views"_q, views);
+				}
+				const auto json = QString::fromUtf8(
+					QJsonDocument(obj).toJson(QJsonDocument::Indented));
+				list->controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+					box->setTitle(rpl::single(u"JSON"_q));
+					const auto lbl = box->addRow(
+						object_ptr<Ui::FlatLabel>(box, json, st::boxLabel));
+					lbl->setSelectable(true);
+					box->addButton(rpl::single(u"Копировать"_q), [=] {
+						QGuiApplication::clipboard()->setText(json);
+						Ui::Toast::Show(u"JSON скопирован"_q);
+					});
+					box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+				}));
+			}, &st::menuIconInfo);
+		}
+		if (Novagram::OptionLocalTranslate.value()
+				&& !item->originalText().text.trimmed().isEmpty()) {
+			menu->addAction(u"Перевести (NovaGram)"_q, [=] {
+				Novagram::TranslateMessage(
+					list->controller(),
+					item->originalText().text);
+			}, &st::menuIconTranslate);
+		}
+		if (Novagram::OptionQuickRepeat.value() && item->allowsForward()) {
+			menu->addAction(u"Повторить"_q, [=] {
+				auto draft = Data::ResolvedForwardDraft{
+					.items = { item },
+					.options = Data::ForwardOptions::NoSenderNames,
+				};
+				auto action = Api::SendAction(item->history());
+				item->history()->session().api().forwardMessages(
+					std::move(draft),
+					std::move(action));
+			}, &st::menuIconForward);
+		}
 		AddEphemeralAboutAction(menu, request.item);
 	}
 	AddRescheduleAction(menu, request, list);

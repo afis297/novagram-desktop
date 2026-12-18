@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "novagram/novagram_options.h"
 #include "mainwindow.h"
 #include "payments/ui/payments_reaction_box.h"
 #include "settings/sections/settings_premium.h"
@@ -607,6 +608,10 @@ void PeerListStories::process(not_null<PeerListRow*> row) {
 	if (!user) {
 		return;
 	}
+	if (Novagram::DisableStories()) {
+		applyForRow(row, {}, true);
+		return;
+	}
 	const auto stories = &_session->data().stories();
 	const auto source = stories->source(user->id);
 	const auto count = source
@@ -626,6 +631,9 @@ void PeerListStories::process(not_null<PeerListRow*> row) {
 }
 
 bool PeerListStories::handleClick(not_null<PeerData*> peer) {
+	if (Novagram::DisableStories()) {
+		return false;
+	}
 	const auto point = _delegate->peerListLastRowMousePosition();
 	const auto &st = _controller->computeListSt().item;
 	if (point && point->x() < st.photoPosition.x() + st.photoSize) {

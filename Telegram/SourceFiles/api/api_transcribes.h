@@ -7,10 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "mtproto/sender.h"
 #include "spellcheck/spellcheck_types.h"
 
+#include <QtCore/QByteArray>
+#include <rpl/lifetime.h>
+
 class ApiWrap;
+class DocumentData;
 
 namespace Main {
 class Session;
@@ -32,7 +37,7 @@ struct SummaryEntry {
 	mtpRequestId requestId = 0;
 };
 
-class Transcribes final {
+class Transcribes final : public base::has_weak_ptr {
 public:
 	explicit Transcribes(not_null<ApiWrap*> api);
 	~Transcribes();
@@ -59,6 +64,8 @@ public:
 	};
 
 	void toggle(not_null<HistoryItem*> item);
+	void transcribeOffline(not_null<HistoryItem*> item);
+	void transcribeOnline(not_null<HistoryItem*> item);
 	[[nodiscard]] const Entry &entry(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool onDevice(not_null<HistoryItem*> item) const;
 
@@ -81,6 +88,10 @@ public:
 private:
 	void load(not_null<HistoryItem*> item);
 	void transcribeLocally(not_null<HistoryItem*> item);
+	void sendOnlineTranscription(
+		FullMsgId id,
+		not_null<DocumentData*> document,
+		const QByteArray &audioBytes);
 	void localFinished(FullMsgId id, Speech::TranscriptionResult result);
 	void setOnDevice(bool onDevice);
 	void forget(FullMsgId id);
@@ -98,6 +109,7 @@ private:
 	base::flat_map<uint64, FullMsgId> _ids;
 	std::unique_ptr<Speech::Transcriber> _local;
 	FullMsgId _localId;
+	base::flat_map<FullMsgId, rpl::lifetime> _onlineLoads;
 	bool _onDevice = false;
 
 	base::flat_map<FullMsgId, SummaryEntry> _summaries;

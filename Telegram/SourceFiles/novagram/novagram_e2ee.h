@@ -68,6 +68,15 @@ struct AcceptResult {
 	not_null<Main::Session*> session,
 	PeerId peer);
 
+[[nodiscard]] bool IsVerified(
+	not_null<Main::Session*> session,
+	PeerId peer);
+
+void SetVerified(
+	not_null<Main::Session*> session,
+	PeerId peer,
+	bool verified);
+
 void SetEnabled(
 	not_null<Main::Session*> session,
 	PeerId peer,
@@ -112,13 +121,20 @@ void SetEnabled(
 
 // Plaintext for display only. The returned value is never cached in tdata.
 // Falls back to a marker line when the keys are gone or the blob is broken.
+// |outgoing| must be true only for messages sent by the current account so a
+// peer/server cannot reflect our own ciphertext back as an incoming message.
 [[nodiscard]] QString DecryptForDisplay(
 	not_null<Main::Session*> session,
 	PeerId peer,
-	const QString &text);
+	const QString &text,
+	bool outgoing = false);
 
 void Forget(not_null<Main::Session*> session, PeerId peer);
 void ForgetAll();
+
+// Incremented whenever the decrypted-plaintext cache is dropped (keys reset,
+// pairing changed), so per-item display caches can be invalidated.
+[[nodiscard]] quint64 CacheEpoch();
 
 // Registers the panic wipe. Called once, from a static initializer in the
 // translation unit, so a panic can't run before the hook exists.

@@ -8,6 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_compose_controls.h"
 
 #include "novagram/novagram_e2ee.h"
+#include "novagram/novagram_confirm.h"
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_tags.h"
+#include "novagram/novagram_voice_filter.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_compose_with_ai.h"
@@ -102,6 +106,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/inline_results_widget.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_rich_page.h"
+#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/session/send_as_peers.h"
 #include "main/main_app_config.h"
@@ -130,6 +135,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/click_handler.h"
 #include "ui/color_int_conversion.h"
 #include "ui/item_text_options.h"
@@ -4274,11 +4280,7 @@ void ComposeControls::initTabbedSelector() {
 		Ui::InsertEmojiAtCursor(_field->textCursor(), data.emoji);
 	}, wrap->lifetime());
 
-	rpl::merge(
-		_selector->fileChosen(),
-		_selector->customEmojiChosen(),
-		_stickerOrEmojiChosen.events()
-	) | rpl::on_next([=](ChatHelpers::FileChosen &&data) {
+	auto processChosen = [=](ChatHelpers::FileChosen &&data) {
 		if (const auto info = data.document->sticker()
 			; info && info->setType == Data::StickersType::Emoji) {
 			if (data.document->isPremiumEmoji()
@@ -4324,6 +4326,32 @@ void ComposeControls::initTabbedSelector() {
 		} else {
 			_fileChosen.fire(std::move(data));
 		}
+	};
+
+	rpl::merge(
+		_selector->fileChosen(),
+		_selector->customEmojiChosen(),
+		_stickerOrEmojiChosen.events()
+	) | rpl::on_next([=](ChatHelpers::FileChosen &&data) {
+		const auto info = data.document->sticker();
+		if (!info || info->setType != Data::StickersType::Emoji) {
+			const auto sticker = (info != nullptr);
+			const auto needs = sticker
+				? Novagram::Confirm::NeedsStickerConfirm(data.document)
+				: Novagram::Confirm::NeedsGifConfirm(data.document);
+			if (needs) {
+				const auto document = data.document;
+				Novagram::Confirm::Ask(
+					_regularWindow,
+					document,
+					sticker,
+					crl::guard(wrap, [=, data = std::move(data)]() mutable {
+						processChosen(std::move(data));
+					}));
+				return;
+			}
+		}
+		processChosen(std::move(data));
 	}, wrap->lifetime());
 
 	_selector->photoChosen(
@@ -4389,6 +4417,18 @@ void ComposeControls::initSendButton() {
 		_sendCustomRequests.fire(std::move(options));
 	});
 	setupSendMenu(_send.get(), send);
+
+	{
+		auto filterMenu = std::make_shared<base::unique_qptr<Ui::PopupMenu>>();
+		base::install_event_filter(_send.get(), [=](not_null<QEvent*> e) {
+			if (e->type() != QEvent::ContextMenu
+				|| _send->type() != Ui::SendButton::Type::Record) {
+				return base::EventFilterResult::Continue;
+			}
+			Novagram::VoiceFilter::ShowPopupMenu(_send.get(), *filterMenu);
+			return base::EventFilterResult::Cancel;
+		});
+	}
 
 	_send->widthValue() | rpl::skip(1) | rpl::on_next([=] {
 		updateControlsGeometry(_wrap->size());
@@ -4884,6 +4924,10 @@ void ComposeControls::initVoiceRecordBar() {
 }
 
 void ComposeControls::initAiButton() {
+	base::options::lookup<bool>(Ui::kOptionHideAiButton).changes(
+	) | rpl::on_next([=] {
+		updateAiButtonVisibility();
+	}, _aiButton->lifetime());
 	_aiButton->hide();
 	_aiButton->setAccessibleName(tr::lng_ai_compose_title(tr::now));
 	_aiButton->setClickedCallback([=] {
@@ -5975,6 +6019,7 @@ void ComposeControls::refreshSendGiftToggle() {
 		| Type::Unique;
 	const auto has = _regularWindow
 		&& user
+		&& !Novagram::OptionHideSendGiftButton.value()
 		&& !_writeRestriction.current()
 		&& !user->isServiceUser()
 		&& !user->isSelf()
@@ -6008,6 +6053,7 @@ bool ComposeControls::updateSendAsButton(
 		? Main::SendAsType::VideoStream
 		: Main::SendAsType::Message;
 	if (!_features.sendAs
+		|| Novagram::OptionHideSendAsButton.value()
 		|| !peer
 		|| isEditingMessage()
 		|| !session().sendAsPeers().shouldChoose({ peer, type })) {

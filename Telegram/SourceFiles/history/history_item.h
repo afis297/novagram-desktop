@@ -831,6 +831,7 @@ private:
 
 	TextWithEntities _text;
 	mutable TextWithEntities _e2eeDecryptedText;
+	mutable quint64 _e2eeDecryptedEpoch = 0;
 	mutable TextWithEntities _maskedText;
 	mutable TextWithEntities _panguText;
 

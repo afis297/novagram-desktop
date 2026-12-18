@@ -355,12 +355,14 @@ void BottomInfo::paint(
 	const auto &fg = inverted ? st->msgDateImgFg() : stm->msgDateFg;
 	const auto iconY = firstLineBottom - st::msgDateFont->height + (st::msgDateFont->height - kBottomInfoIconSize) / 2;
 
-	if (_data.flags & Data::Flag::Edited) {
+	if ((_data.flags & Data::Flag::Edited)
+		&& (!(_data.flags & Data::Flag::EditedPrimary)
+			|| Novagram::EditedMark().isEmpty())) {
 		right -= kBottomInfoIconSpace;
 		auto svg = QSvgRenderer(ThemedPencilIconSvg(fg->c));
 		svg.render(&p, QRect(right + 1, iconY, kBottomInfoIconSize, kBottomInfoIconSize));
 	}
-	if (_data.flags & Data::Flag::Deleted) {
+	if ((_data.flags & Data::Flag::Deleted) && Novagram::DeletedMark().isEmpty()) {
 		right -= kBottomInfoIconSpace;
 		auto svg = QSvgRenderer(ThemedTrashIconSvg(fg->c));
 		svg.render(&p, QRect(right + 1, iconY, kBottomInfoIconSize, kBottomInfoIconSize));
@@ -587,8 +589,23 @@ void BottomInfo::layoutDateText() {
 		: edited + ((_data.flags
 			& (Data::Flag::ForwardedDate | Data::Flag::FullDate))
 		? Ui::FormatDateTimeSavedFrom(_data.date)
-		: _data.date.time().toString(u"hh:mm:ss"_q));
-	const auto afterAuthor = prefix + date;
+		: _data.date.time().toString(
+			Novagram::OptionShowSecondsInMessages.value()
+				? u"hh:mm:ss"_q
+				: u"hh:mm"_q));
+	auto dateText = date;
+	const auto editedMark = Novagram::EditedMark();
+	const auto deletedMark = Novagram::DeletedMark();
+	if (editedPrimary && !editedMark.isEmpty()) {
+		dateText = editedMark + u" "_q + dateText;
+	}
+	if ((_data.flags & Data::Flag::Deleted) && !deletedMark.isEmpty()) {
+		dateText = deletedMark + u" "_q + dateText;
+	}
+	if (Novagram::ShowMessageId() && _data.id) {
+		dateText += u" | "_q + QString::number(_data.id.bare);
+	}
+	const auto afterAuthor = prefix + dateText;
 	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
 	const auto authorWidth = st::msgDateFont->width(author);
 	const auto maxWidth = st::maxSignatureSize;
@@ -600,9 +617,9 @@ void BottomInfo::layoutDateText() {
 	const auto full = (_data.flags & Data::Flag::Sponsored)
 		? QString()
 		: (_data.flags & Data::Flag::Imported)
-		? (date + ' ' + tr::lng_imported(tr::now))
+		? (dateText + ' ' + tr::lng_imported(tr::now))
 		: name.isEmpty()
-		? date
+		? dateText
 		: (name + afterAuthor);
 	auto helper = Ui::Text::CustomEmojiHelper(
 		Core::TextContext({ .session = &_reactionsOwner->session() }));
@@ -699,10 +716,12 @@ QSize BottomInfo::countOptimalSize() {
 	if (_data.flags & Data::Flag::Ephemeral) {
 		width += st::historyEphemeralStateWidth;
 	}
-	if (_data.flags & Data::Flag::Edited) {
+	if ((_data.flags & Data::Flag::Edited)
+		&& (!(_data.flags & Data::Flag::EditedPrimary)
+			|| Novagram::EditedMark().isEmpty())) {
 		width += kBottomInfoIconSpace;
 	}
-	if (_data.flags & Data::Flag::Deleted) {
+	if ((_data.flags & Data::Flag::Deleted) && Novagram::DeletedMark().isEmpty()) {
 		width += kBottomInfoIconSpace;
 	}
 	_effectMaxWidth = countEffectMaxWidth();
@@ -756,6 +775,7 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 
 	auto result = BottomInfo::Data();
 	result.date = message->dateTime();
+	result.id = item->id;
 	result.effectId = item->effectId();
 	if (item->isDeleted()) {
 		result.flags |= Flag::Deleted;

@@ -94,8 +94,10 @@ include(cmake/test_wallet_phrase_shares.cmake)
 
 set_target_properties(Telegram PROPERTIES AUTOMOC ON)
 
+find_package(SQLite3 REQUIRED)
 target_link_libraries(Telegram
 PRIVATE
+    SQLite3::SQLite3
     tdesktop::lib_fido2
     tdesktop::lib_widget_renderer_platform
     tdesktop::lib_widget_sandbox_host
@@ -1981,6 +1983,12 @@ PRIVATE
     novagram/novagram_tags.h
     novagram/novagram_keep.cpp
     novagram/novagram_keep.h
+    novagram/novagram_keep_util.h
+    novagram/novagram_deleted.cpp
+    novagram/novagram_history.cpp
+    novagram/novagram_history_ui.cpp
+    novagram/novagram_ghost.cpp
+    novagram/novagram_edit_history.cpp
     novagram/novagram_filters.cpp
     novagram/novagram_filters.h
     novagram/novagram_filters_box.cpp
@@ -1992,8 +2000,14 @@ PRIVATE
     novagram/novagram_tags_box.h
     novagram/novagram_options.cpp
     novagram/novagram_options.h
+    novagram/novagram_message_details.cpp
+    novagram/novagram_message_details.h
     novagram/novagram_settings_box.cpp
     novagram/novagram_settings_box.h
+    novagram/novagram_tgws.cpp
+    novagram/novagram_tgws.h
+    novagram/novagram_voice_filter.cpp
+    novagram/novagram_voice_filter.h
     mtproto/proxy_check.cpp
     mtproto/proxy_check.h
     mtproto/sender.h

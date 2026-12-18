@@ -10,12 +10,16 @@ This file is part of Novagram Desktop Client.
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "history/history.h"
+#include "main/main_session.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QSaveFile>
 
 #include <unordered_map>
 #include <vector>
@@ -76,11 +80,14 @@ void RefreshFlags(State &state) {
 void WriteToDisk(State &state) {
 	auto root = QJsonObject();
 	root.insert(u"patterns"_q, QJsonArray::fromStringList(state.patterns));
-	auto file = QFile(FilePath());
+	const auto path = FilePath();
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	auto file = QSaveFile(path);
 	if (!file.open(QIODevice::WriteOnly)) {
 		return;
 	}
 	file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+	file.commit();
 }
 
 void Compile(State &state) {
@@ -92,7 +99,7 @@ void Compile(State &state) {
 		options |= QRegularExpression::CaseInsensitiveOption;
 	}
 	for (const auto &pattern : state.patterns) {
-		if (pattern.trimmed().isEmpty()) {
+		if (pattern.trimmed().isEmpty() || pattern.size() > 512) {
 			continue;
 		}
 		auto expression = QRegularExpression(pattern, options);
@@ -171,20 +178,33 @@ void Rebuild() {
 
 void Observe(not_null<Data::Session*> data) {
 	auto &state = Current();
-	if (state.observed.contains(data.get())) {
+	const auto key = data.get();
+	if (state.observed.contains(key)) {
 		return;
 	}
+	auto &lifetime = state.observed[key];
+	data->session().lifetime().add([key] {
+		auto &st = Current();
+		st.observed.erase(key);
+		for (auto it = st.cache.begin(); it != st.cache.end();) {
+			if (it->first.owner == key) {
+				it = st.cache.erase(it);
+			} else {
+				++it;
+			}
+		}
+	});
 	// Edited messages may start or stop matching, so their cached verdict is
 	// dropped instead of being trusted until restart.
 	data->itemDataChanges(
-	) | rpl::on_next([=](not_null<HistoryItem*> item) {
-		Forget(Current(), Key{ data.get(), item->fullId() });
-	}, state.observed[data.get()]);
+	) | rpl::on_next([key](not_null<HistoryItem*> item) {
+		Forget(Current(), Key{ key, item->fullId() });
+	}, lifetime);
 
 	data->itemRemoved(
-	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
-		Forget(Current(), Key{ data.get(), item->fullId() });
-	}, state.observed[data.get()]);
+	) | rpl::on_next([key](not_null<const HistoryItem*> item) {
+		Forget(Current(), Key{ key, item->fullId() });
+	}, lifetime);
 }
 
 int CachedVerdicts() {

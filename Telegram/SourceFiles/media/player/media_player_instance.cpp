@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_instance.h"
 
+#include "novagram/novagram_options.h"
 #include "base/options.h"
 #include "base/power_save_blocker.h"
 #include "base/random.h"
@@ -719,6 +720,17 @@ bool Instance::moveInPlaylist(
 		: ((newIndex + int(data->playlistSlice->size()))
 			% int(data->playlistSlice->size()));
 	if (const auto item = itemByIndex(data, useIndex)) {
+		if (Novagram::OptionSkipOwnVoiceAutoplay.value()
+				&& item->out()
+				&& item->media()
+				&& item->media()->document()
+				&& item->media()->document()->isVoiceMessage()) {
+			const auto nextIdx = useIndex
+				+ (order(data) == OrderMode::Reverse ? -delta : delta);
+			if (const auto nextItem = itemByIndex(data, nextIdx)) {
+				return jumpByItem(nextItem);
+			}
+		}
 		return jumpByItem(item);
 	} else if (repeatAll
 		&& data->playlistOtherSlice

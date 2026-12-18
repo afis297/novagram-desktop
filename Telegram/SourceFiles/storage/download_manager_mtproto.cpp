@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_response.h"
+#include "novagram/novagram_options.h"
 
 namespace Storage {
 namespace {
@@ -24,8 +25,22 @@ constexpr auto kStartWaitedInSession = 8 * kDownloadPartSize;
 constexpr auto kMaxWaitedInSession = 32 * kDownloadPartSize;
 constexpr auto kStartSessionsCount = 2;
 constexpr auto kMaxSessionsCount = 12;
-constexpr auto kMaxTaskDataParts = 2 * kMaxSessionsCount
-	* (kMaxWaitedInSession / kDownloadPartSize);
+
+[[nodiscard]] int StartWaitedInSession() {
+	return Novagram::OptionBoostNetworkSpeed.value()
+		? (2 * kStartWaitedInSession)
+		: kStartWaitedInSession;
+}
+
+[[nodiscard]] int MaxWaitedInSession() {
+	return Novagram::OptionBoostNetworkSpeed.value()
+		? (2 * kMaxWaitedInSession)
+		: kMaxWaitedInSession;
+}
+
+[[nodiscard]] int MaxTaskDataParts() {
+	return 2 * kMaxSessionsCount * (MaxWaitedInSession() / kDownloadPartSize);
+}
 constexpr auto kMaxTrackedSessionRemoves = 64;
 constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
 constexpr auto kRetryAddSessionSuccesses = 3;
@@ -112,7 +127,7 @@ void DownloadManagerMtproto::Queue::removeSession(int index) {
 }
 
 DownloadManagerMtproto::DcSessionBalanceData::DcSessionBalanceData()
-: maxWaitedAmount(kStartWaitedInSession) {
+: maxWaitedAmount(StartWaitedInSession()) {
 }
 
 DownloadManagerMtproto::DcBalanceData::DcBalanceData()
@@ -186,7 +201,7 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		const auto proj = [](const DcSessionBalanceData &data) {
 			return (data.requested < data.maxWaitedAmount)
 				? data.requested
-				: kMaxWaitedInSession;
+				: MaxWaitedInSession();
 		};
 		const auto j = ranges::min_element(sessions, ranges::less(), proj);
 		return (j->requested + kDownloadPartSize <= j->maxWaitedAmount)
@@ -264,10 +279,10 @@ void DownloadManagerMtproto::requestSucceeded(
 		return;
 	}
 	if (amountAtRequestStart == data.maxWaitedAmount
-		&& data.maxWaitedAmount < kMaxWaitedInSession) {
+		&& data.maxWaitedAmount < MaxWaitedInSession()) {
 		data.maxWaitedAmount = std::min(
 			data.maxWaitedAmount + kDownloadPartSize,
-			kMaxWaitedInSession);
+			MaxWaitedInSession());
 		DEBUG_LOG(("Download (%1,%2) increased max waited amount %3."
 			).arg(dcId
 			).arg(index
@@ -354,9 +369,10 @@ void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 	auto &session = dc.sessions.back();
 
 	// Make sure we don't send anything to that session while redirecting.
-	session.requested += kMaxWaitedInSession * kMaxSessionsCount;
+	const auto block = MaxWaitedInSession() * kMaxSessionsCount;
+	session.requested += block;
 	queue.removeSession(index);
-	Assert(session.requested == kMaxWaitedInSession * kMaxSessionsCount);
+	Assert(session.requested == block);
 
 	dc.sessions.pop_back();
 	// A part migrated here from another datacenter keeps the session alive.
@@ -504,7 +520,7 @@ bool DownloadMtprotoTask::readyToLoadPart() const {
 	const auto parts = int(_sentRequests.size())
 		- (_cdnHashesRequestId ? 1 : 0)
 		+ int(_cdnUncheckedParts.size());
-	if (parts >= kMaxTaskDataParts) {
+	if (parts >= MaxTaskDataParts()) {
 		return false;
 	}
 	return !_resendOffsets.empty() || readyToRequest();

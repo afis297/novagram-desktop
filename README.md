@@ -102,18 +102,18 @@ On the **server selection screen** (shown when you log in or add a new account),
 click **➕ Add server** and type the address — `chat.example.com:2398`, or
 `203.0.113.10:2398`. That is the only field you have to fill in.
 
-The client then asks the server who it is (`/owpengram/server-info` on that same
-port) and fills in the rest by itself: RSA public key, data-centre id, and the
-name, description and icon the server's operator set. Rename it or swap the icon
-if you like — those are yours to edit. Save, pick the server, log in as usual.
+The client then asks the server for its cosmetic identity (`/novagram/server-info`
+on that same port) and fills in the display name, description and icon the
+server's operator set. Rename it or swap the icon if you like — those are yours
+to edit. The RSA public key and data-centre id are **not** fetched automatically:
+that endpoint is plain HTTP and cannot be trusted for key material. Enter the
+RSA key under **Advanced** from a trusted source, save, pick the server and log
+in as usual.
 
-Everything it fetched is still editable under **Advanced** — server type, DC id,
-RSA key — for a server that doesn't answer that endpoint, or when you want to
-pin the key yourself.
-
-> Only `host:port` is ever taken from a link or typed in. The identity a server
-> claims is fetched from that address directly, so nobody can hand you a link
-> that misrepresents whose server you're about to trust.
+> Only `host:port` is ever taken from a link or typed in. Cosmetic identity
+> (name, description, icon) is fetched from that address directly, but the RSA
+> key and DC id are never auto-trusted from plain HTTP — paste the key yourself
+> from a trusted source.
 
 Operators can hand out a ready-made **`owpg://addserver?host=...&port=...`**
 link: opening it pops the Add server box pre-filled with the address. By design

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "base/timer.h"
+#include "base/unique_qptr.h"
 #include "base/weak_ptr.h"
 #include "history/view/controls/compose_controls_common.h"
 #include "media/audio/media_audio_capture_common.h"
@@ -28,6 +29,10 @@ struct RecordBar;
 namespace Media::Capture {
 enum class Error : uchar;
 } // namespace Media::Capture
+
+namespace Ui {
+class PopupMenu;
+} // namespace Ui
 
 namespace Speech {
 class Recognizer;
@@ -149,6 +154,8 @@ private:
 	void initLevelGeometry();
 
 	void updateMessageGeometry();
+	void updateVoiceFilterGeometry();
+	void openVoiceFilterMenu();
 	void updateLockGeometry();
 	void updateTTLGeometry(TTLAnimationType type, float64 progress);
 
@@ -206,6 +213,8 @@ private:
 	const std::unique_ptr<VoiceRecordButton> _level;
 	const std::unique_ptr<CancelButton> _cancel;
 	std::unique_ptr<Ui::AbstractButton> _ttlButton;
+	std::unique_ptr<Ui::AbstractButton> _voiceFilterButton;
+	base::unique_qptr<Ui::PopupMenu> _voiceFilterMenu;
 	std::unique_ptr<ListenWrap> _listen;
 
 	Ui::RoundVideoResult _data;

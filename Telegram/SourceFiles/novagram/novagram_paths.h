@@ -3,6 +3,7 @@ This file is part of Novagram Desktop Client.
 */
 #pragma once
 
+#include <QtCore/QByteArray>
 #include <QtCore/QString>
 
 namespace Novagram {
@@ -14,5 +15,11 @@ namespace Novagram {
 // moves (or copies) the legacy file to the new name, so tags, privacy
 // settings, adblock state and scanner sources survive the update.
 [[nodiscard]] QString DataFilePath(const QString &name);
+
+// Overwrites small files (<= maxOverwriteBytes) with zeros before deleting.
+void EraseFileSecure(const QString &path, qint64 maxOverwriteBytes = -1);
+
+// Constant-time equality for secret tokens/hashes.
+[[nodiscard]] bool ConstantTimeEquals(const QByteArray &a, const QByteArray &b);
 
 } // namespace Novagram

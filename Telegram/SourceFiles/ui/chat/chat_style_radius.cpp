@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/chat_style_radius.h"
 
+#include "novagram/novagram_options.h"
+
 #include "base/options.h"
 #include "ui/chat/message_bubble.h"
 
@@ -31,14 +33,14 @@ int BubbleRadiusSmall() {
 }
 
 int BubbleRadiusLarge() {
-	static const auto result = [] {
-		if (UseSmallMsgBubbleRadius.value()) {
-			return st::bubbleRadiusSmall;
-		} else {
-			return st::bubbleRadiusLarge;
-		}
-	}();
-	return result;
+	if (Novagram::OptionBubbleRadius.value() >= 0) {
+		return std::clamp(Novagram::OptionBubbleRadius.value(), 0, 24);
+	}
+	if (UseSmallMsgBubbleRadius.value()) {
+		return st::bubbleRadiusSmall;
+	} else {
+		return st::bubbleRadiusLarge;
+	}
 }
 
 int BubbleCornerRadius(BubbleCornerRounding corner) {

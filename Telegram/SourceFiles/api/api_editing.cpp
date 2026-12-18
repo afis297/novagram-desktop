@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/toast/toast.h"
 
 namespace Api {
 namespace {
@@ -170,10 +171,12 @@ mtpRequestId SuggestMedia(
 		if (Novagram::E2ee::PeerState(session, peer->id) == Novagram::E2ee::State::Ready
 			&& Novagram::E2ee::IsEnabled(session, peer->id)) {
 			const auto encrypted = Novagram::E2ee::Encrypt(session, peer->id, text);
-			if (!encrypted.isEmpty()) {
-				text = encrypted;
-				entities.clear();
+			if (encrypted.isEmpty()) {
+				Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+				return 0;
 			}
+			text = encrypted;
+			entities.clear();
 		}
 	}
 
@@ -333,10 +336,12 @@ mtpRequestId EditMessage(
 		if (Novagram::E2ee::PeerState(session, peer->id) == Novagram::E2ee::State::Ready
 			&& Novagram::E2ee::IsEnabled(session, peer->id)) {
 			const auto encrypted = Novagram::E2ee::Encrypt(session, peer->id, text);
-			if (!encrypted.isEmpty()) {
-				text = encrypted;
-				entities.clear();
+			if (encrypted.isEmpty()) {
+				Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+				return 0;
 			}
+			text = encrypted;
+			entities.clear();
 		}
 	}
 

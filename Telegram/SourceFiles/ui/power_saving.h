@@ -33,6 +33,9 @@ void Set(Flags flags);
 void SetForceAll(bool force);
 [[nodiscard]] bool ForceAll();
 
+void SetForceAnimationsDisabled(bool disabled);
+[[nodiscard]] bool ForceAnimationsDisabled();
+
 [[nodiscard]] rpl::producer<> Changes();
 
 [[nodiscard]] inline bool On(Flag flag) {

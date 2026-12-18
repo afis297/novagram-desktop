@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_quick_action_context.h"
 #include "dialogs/dialogs_quick_action.h"
 #include "history/view/history_view_quick_action.h"
+#include "novagram/novagram_theme.h"
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
@@ -732,6 +733,36 @@ void BuildThemeOptionsSection(SectionBuilder &builder) {
 	builder.addSkip(st::settingsThemesTopSkip);
 	builder.add([controller, highlights](const WidgetContext &ctx) {
 		SetupDefaultThemes(&controller->window(), ctx.container, highlights);
+		const auto btn = ctx.container->add(object_ptr<Ui::SettingsButton>(
+			ctx.container,
+			rpl::single(u"Темы NovaGram (AMOLED, Чёрная, NovaGold...)"_q),
+			st::settingsButtonNoIcon));
+		btn->setClickedCallback([=] {
+			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+				box->setTitle(rpl::single(u"Темы NovaGram"_q));
+				const std::pair<QString, QString> list[] = {
+					{ u"AMOLED (чисто чёрная)"_q, u"amoled"_q },
+					{ u"Чёрная (без синего)"_q, u"black"_q },
+					{ u"NovaGold (больше жёлтого)"_q, u"novagold"_q },
+					{ u"NovaGold AMOLED"_q, u"novagold_amoled"_q },
+					{ u"NovaAmber Soft (мягкий жёлтый)"_q, u"novaamber_soft"_q },
+					{ u"NovaAmber AMOLED (мягкий)"_q, u"novaamber_amoled"_q },
+					{ u"NovaNeon (кибер-тёмная)"_q, u"novaneon"_q },
+					{ u"Catppuccin Mocha"_q, u"catppuccin"_q },
+					{ u"Dracula"_q, u"dracula"_q },
+				};
+				for (const auto &[label, id] : list) {
+					const auto item = box->addRow(object_ptr<Ui::SettingsButton>(
+						box,
+						rpl::single(label),
+						st::settingsButtonNoIcon));
+					item->setClickedCallback([=, id = id] {
+						Novagram::ApplyForkTheme(id);
+					});
+				}
+				box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+			}));
+		});
 		return SectionBuilder::WidgetToAdd{};
 	});
 	builder.addSkip();

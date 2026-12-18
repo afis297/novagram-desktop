@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/userpic_view.h"
 
+#include "novagram/novagram_options.h"
+
 #include "ui/image/image_prepare.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
@@ -142,17 +144,23 @@ void ValidateUserpicCache(
 	const auto full = QSize(size, size);
 	const auto version = style::PaletteVersion();
 	const auto shapeValue = static_cast<uint32>(shape) & 3;
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
+	const auto packedVersion = uint32(
+		((uint32(version) & 0xFFFU) << 8) | uint32(avatarRadius));
 	const auto regenerate = (view.cached.size() != QSize(size, size))
 		|| (view.shape != shapeValue)
+		|| (view.paletteVersion != packedVersion)
 		|| (cloud && !view.empty.null())
-		|| (empty && empty != view.empty.get())
-		|| (empty && view.paletteVersion != version);
+		|| (empty && empty != view.empty.get());
 	if (!regenerate) {
 		return;
 	}
 	view.empty = empty;
 	view.shape = shapeValue;
-	view.paletteVersion = version;
+	view.paletteVersion = packedVersion;
 
 	if (cloud) {
 		view.cached = cloud->scaled(
@@ -168,7 +176,18 @@ void ValidateUserpicCache(
 					* Ui::ForumUserpicRadiusMultiplier()
 					/ style::DevicePixelRatio()));
 		} else {
-			view.cached = Images::Circle(std::move(view.cached));
+			const auto pct = avatarRadius;
+			if (pct < 100) {
+				const auto r = int(std::round(
+					(size / 2.0) * (pct / 100.0) / style::DevicePixelRatio()));
+				if (r > 0) {
+					view.cached = Images::Round(
+						std::move(view.cached),
+						Images::CornersMask(r));
+				}
+			} else {
+				view.cached = Images::Circle(std::move(view.cached));
+			}
 		}
 	} else {
 		if (view.cached.size() != full) {
@@ -188,7 +207,18 @@ void ValidateUserpicCache(
 				size,
 				size * Ui::ForumUserpicRadiusMultiplier());
 		} else {
-			empty->paintCircle(p, 0, 0, size, size);
+			const auto pct = avatarRadius;
+			if (pct < 100) {
+				empty->paintRounded(
+					p,
+					0,
+					0,
+					size,
+					size,
+					(size / 2.0) * (pct / 100.0));
+			} else {
+				empty->paintCircle(p, 0, 0, size, size);
+			}
 		}
 	}
 }

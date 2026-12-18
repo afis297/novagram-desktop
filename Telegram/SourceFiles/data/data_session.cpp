@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 
 #include "novagram/novagram_keep.h"
+#include "novagram/novagram_e2ee.h"
 #include "novagram/novagram_options.h"
 
 #include "main/main_session.h"
@@ -80,6 +81,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
+#include "history/history_item_edition.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_streamed_drafts.h"
@@ -3211,6 +3213,26 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 	if (existing->isLocalUpdateMedia() && data.type() == mtpc_message) {
 		updateExistingMessage(data.c_message());
 	}
+	if (data.type() == mtpc_message) {
+		const auto edition = HistoryMessageEdition(_session, data.c_message());
+		const auto scope = existing->history()->peer->isUser()
+			? Novagram::Keep::Scope::User
+			: existing->history()->peer->isBroadcast()
+			? Novagram::Keep::Scope::Channel
+			: Novagram::Keep::Scope::Group;
+		if (Novagram::Keep::KeepEdited(
+				existing->history()->peer->id.value,
+				scope)
+			&& !existing->out()
+			&& !existing->isLocal()
+			&& !edition.isEditHide
+			&& !Novagram::E2ee::LooksEncrypted(edition.textWithEntities.text)) {
+			const auto old = existing->originalText();
+			if (!old.text.isEmpty() || existing->media()) {
+				Novagram::EditHistory::RecordItem(existing);
+			}
+		}
+	}
 	data.match([](const MTPDmessageEmpty &) {
 	}, [&](const MTPDmessageService &data) {
 		existing->applyEdition(data);
@@ -3253,11 +3275,20 @@ void Session::processMessages(
 void Session::processExistingMessages(
 		ChannelData *channel,
 		const MTPmessages_Messages &data) {
+	auto affectedPeers = base::flat_set<PeerId>();
+	if (channel) {
+		affectedPeers.emplace(channel->id);
+	}
 	data.match([&](const MTPDmessages_messagesNotModified&) {
 		LOG(("API Error: received messages.messagesNotModified!"));
 	}, [&](const auto &data) {
 		processUsers(data.vusers());
 		processChats(data.vchats());
+		for (const auto &message : data.vmessages().v) {
+			if (const auto peer = PeerFromMessage(message)) {
+				affectedPeers.emplace(peer);
+			}
+		}
 		processMessages(data.vmessages(), NewMessageType::Existing);
 	});
 	data.match([&](const MTPDmessages_channelMessages &data) {
@@ -3273,6 +3304,9 @@ void Session::processExistingMessages(
 			channel->processTopics(data.vtopics());
 		}
 	});
+	for (const auto &peer : affectedPeers) {
+		Novagram::Deleted::ApplyForPeer(_session, peer);
+	}
 }
 
 const Session::Messages *Session::messagesList(PeerId peerId) const {
@@ -3481,16 +3515,40 @@ void Session::checkFormattedDateUpdates() {
 void Session::processMessagesDeleted(
 		PeerId peerId,
 		const QVector<MTPint> &data) {
-	Tgw::ClearMessagesStorage(_session, peerId, data);
+	Novagram::Deleted::BeginBatch();
+	const auto endDeletedBatch = gsl::finally([] {
+		Novagram::Deleted::EndBatch();
+	});
 	const auto list = messagesList(peerId);
 	const auto affected = historyLoaded(peerId);
 	if (!list && !affected) {
+		// No loaded history, but still clear the local storage for messages
+		// that are not kept.
+		auto clearIds = QVector<MTPint>();
+		for (const auto &messageId : data) {
+			const auto fullId = FullMsgId(peerId, messageId.v);
+			const auto scope = peerIsChannel(peerId)
+				? Novagram::Keep::Scope::Channel
+				: Novagram::Keep::Scope::Group;
+			if (Novagram::Keep::KeepDeleted(peerId.value, scope)
+				&& !isLocallyDeleted(fullId)
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
+				Novagram::Deleted::MarkKept(fullId);
+			} else {
+				clearIds.push_back(messageId);
+			}
+		}
+		if (!clearIds.isEmpty()) {
+			Tgw::ClearMessagesStorage(_session, peerId, clearIds);
+		}
 		return;
 	}
 
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
+	auto clearIds = QVector<MTPint>();
 	auto historiesToCheck = base::flat_set<not_null<History*>>();
 	for (const auto &messageId : data) {
+		const auto fullId = FullMsgId(peerId, messageId.v);
 		const auto i = list ? list->find(messageId.v) : Messages::iterator();
 		if (list && i != list->end()) {
 			const auto history = i->second->history();
@@ -3499,15 +3557,36 @@ void Session::processMessagesDeleted(
 				: Novagram::Keep::Scope::Group;
 			history->rememberDeletedMessage(messageId.v);
 			if (Novagram::Keep::KeepDeleted(history->peer->id.value, scope)
-				&& !isLocallyDeleted(messageId.v)) {
+				&& !isLocallyDeleted(fullId)
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
+				Novagram::Deleted::MarkKept(fullId);
+				if (const auto item = i->second; item->isRegular()) {
+					Novagram::Deleted::StoreItem(item);
+				}
 				i->second->markDeleted();
 			} else {
 				toDestroy.push_back(i->second);
+				clearIds.push_back(messageId);
 			}
 			historiesToCheck.emplace(history);
-		} else if (affected) {
-			affected->unknownMessageDeleted(messageId.v);
+		} else {
+			const auto scope = peerIsChannel(peerId)
+				? Novagram::Keep::Scope::Channel
+				: Novagram::Keep::Scope::Group;
+			if (Novagram::Keep::KeepDeleted(peerId.value, scope)
+				&& !isLocallyDeleted(fullId)
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
+				Novagram::Deleted::MarkKept(fullId);
+			} else {
+				clearIds.push_back(messageId);
+			}
+			if (affected) {
+				affected->unknownMessageDeleted(messageId.v);
+			}
 		}
+	}
+	if (!clearIds.isEmpty()) {
+		Tgw::ClearMessagesStorage(_session, peerId, clearIds);
 	}
 	if (!toDestroy.empty()) {
 		notifyItemsAboutToBeDestroyed(toDestroy);
@@ -3523,23 +3602,42 @@ void Session::processMessagesDeleted(
 }
 
 void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
-	Tgw::ClearNonChannelStorage(_session, data);
+	Novagram::Deleted::BeginBatch();
+	const auto endDeletedBatch = gsl::finally([] {
+		Novagram::Deleted::EndBatch();
+	});
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
+	auto clearIds = QVector<MTPint>();
 	auto historiesToCheck = base::flat_set<not_null<History*>>();
 	for (const auto &messageId : data) {
 		if (const auto item = nonChannelMessage(messageId.v)) {
 			const auto history = item->history();
+			const auto fullId = item->fullId();
 			const auto scope = history->peer->isUser()
 				? Novagram::Keep::Scope::User
 				: Novagram::Keep::Scope::Group;
 			if (Novagram::Keep::KeepDeleted(history->peer->id.value, scope)
-				&& !isLocallyDeleted(messageId.v)) {
+				&& !isLocallyDeleted(fullId)
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
+				Novagram::Deleted::MarkKept(fullId);
+				if (item->isRegular()) {
+					Novagram::Deleted::StoreItem(item);
+				}
 				item->markDeleted();
 			} else {
 				toDestroy.push_back(item);
+				clearIds.push_back(messageId);
 			}
 			historiesToCheck.emplace(history);
+		} else {
+			// The peer is unknown for an unloaded non-channel message. Do not
+			// keep a message we cannot place in a chat; the delete update only
+			// carries the shared non-channel message id.
+			clearIds.push_back(messageId);
 		}
+	}
+	if (!clearIds.isEmpty()) {
+		Tgw::ClearNonChannelStorage(_session, clearIds);
 	}
 	if (!toDestroy.empty()) {
 		notifyItemsAboutToBeDestroyed(toDestroy);

@@ -2553,6 +2553,10 @@ mtpRequestId ApiWrap::savePreparedDraftToCloud(
 		bool clearOnFail,
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail) {
+	if (Novagram::OptionDisableCloudDrafts.value()) {
+		if (done) done();
+		return 0;
+	}
 	const auto weak = base::make_weak(thread);
 	const auto history = thread->owningHistory();
 	const auto topicRootId = thread->topicRootId();
@@ -4075,22 +4079,25 @@ void ApiWrap::sendAction(const SendAction &action) {
 			? action.history->peer->monoforumSublistFor(monoforumPeerId)
 			: nullptr;
 		const auto bypass = Novagram::OptionGhostReadMessages.value()
-			&& Novagram::OptionGhostReadOnReply.value()
-			&& !Novagram::IsGhostReadBypassed();
-		if (bypass) {
-			Novagram::SetGhostReadBypassed(true);
-		}
-		const auto guard = gsl::finally([&] {
+			&& Novagram::OptionGhostReadOnReply.value();
+		if (topic) {
+			if (bypass) {
+				Novagram::SetGhostReadBypassed(true);
+			}
+			topic->readTillEnd();
 			if (bypass) {
 				Novagram::SetGhostReadBypassed(false);
 			}
-		});
-		if (topic) {
-			topic->readTillEnd();
 		} else if (sublist && sublist->parentChat()) {
+			if (bypass) {
+				Novagram::SetGhostReadBypassed(true);
+			}
 			sublist->readTillEnd();
+			if (bypass) {
+				Novagram::SetGhostReadBypassed(false);
+			}
 		} else {
-			_session->data().histories().readInbox(action.history);
+			_session->data().histories().readInbox(action.history, bypass);
 		}
 		action.history->getReadyFor(ShowAtTheEndMsgId);
 	}
@@ -5135,7 +5142,8 @@ void ApiWrap::sendMessage(
 			sendFlags |= MTPmessages_SendMessage::Flag::f_reply_to;
 			mediaFlags |= MTPmessages_SendMedia::Flag::f_reply_to;
 		}
-		const auto ignoreWebPage = message.webPage.removed
+		const auto ignoreWebPage = Novagram::OptionSendLinksWithoutPreview.value()
+			|| message.webPage.removed
 			|| (exactWebPage && !isLast);
 		const auto manualWebPage = exactWebPage
 			&& !ignoreWebPage
@@ -5691,6 +5699,27 @@ void ApiWrap::sendMediaWithRandomId(
 
 	auto caption = item->originalText();
 	TextUtilities::Trim(caption);
+	if (!caption.text.isEmpty()
+		&& peer->isUser()
+		&& !peer->isSelf()
+		&& !peer->isBot()
+		&& !peer->isServiceUser()
+		&& Novagram::E2ee::PeerState(_session, peer->id) == Novagram::E2ee::State::Ready
+		&& Novagram::E2ee::IsEnabled(_session, peer->id)) {
+		const auto encrypted = Novagram::E2ee::Encrypt(
+			_session,
+			peer->id,
+			caption.text);
+		if (encrypted.isEmpty()) {
+			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			if (done) {
+				done(false);
+			}
+			return;
+		}
+		caption.text = encrypted;
+		caption.entities.clear();
+	}
 	auto sentEntities = Api::EntitiesToMTP(
 		_session,
 		caption.entities,
@@ -5785,6 +5814,27 @@ void ApiWrap::sendMultiPaidMedia(
 
 	auto caption = item->originalText();
 	TextUtilities::Trim(caption);
+	if (!caption.text.isEmpty()
+		&& peer->isUser()
+		&& !peer->isSelf()
+		&& !peer->isBot()
+		&& !peer->isServiceUser()
+		&& Novagram::E2ee::PeerState(_session, peer->id) == Novagram::E2ee::State::Ready
+		&& Novagram::E2ee::IsEnabled(_session, peer->id)) {
+		const auto encrypted = Novagram::E2ee::Encrypt(
+			_session,
+			peer->id,
+			caption.text);
+		if (encrypted.isEmpty()) {
+			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			if (done) {
+				done(false);
+			}
+			return;
+		}
+		caption.text = encrypted;
+		caption.entities.clear();
+	}
 	auto sentEntities = Api::EntitiesToMTP(
 		_session,
 		caption.entities,

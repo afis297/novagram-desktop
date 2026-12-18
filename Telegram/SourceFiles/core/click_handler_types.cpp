@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
 
+#include "novagram/novagram_options.h"
 #include "api/api_feed_events.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -548,7 +549,8 @@ void HiddenUrlClickHandler::Open(QString url, QVariant context) {
 		auto openContext = context;
 		const auto forceConfirmation = my.forceExternalUrlConfirmation
 			&& my.ignoreIv;
-		const auto skipConfirmation = base::IsCtrlPressed();
+		const auto skipConfirmation = base::IsCtrlPressed()
+			|| Novagram::OptionOpenLinksWithoutConfirm.value();
 		if (forceConfirmation) {
 			my.forceExternalUrlConfirmation = false;
 			openContext = QVariant::fromValue(my);

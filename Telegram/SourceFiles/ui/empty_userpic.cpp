@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/empty_userpic.h"
 
 #include "novagram/novagram_privacy.h"
+#include "novagram/novagram_options.h"
 
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "ui/chat/chat_style.h"
@@ -22,10 +23,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h" // style::IconButton
 
 #include <QtCore/QMutex>
+#include <QtCore/QRectF>
 #include <QtSvg/QSvgRenderer>
+
+#include <algorithm>
 
 namespace Ui {
 namespace {
+
+[[nodiscard]] int AvatarRadiusPercent() {
+	return std::clamp(Novagram::OptionAvatarRadius.value(), 0, 100);
+}
+
+void PaintAvatarShape(QPainter &p, int x, int y, int size) {
+	const auto pct = AvatarRadiusPercent();
+	if (pct >= 100) {
+		p.drawEllipse(x, y, size, size);
+	} else if (pct <= 0) {
+		p.drawRect(x, y, size, size);
+	} else {
+		const auto radius = (size / 2.0) * (pct / 100.0);
+		p.drawRoundedRect(QRectF(x, y, size, size), radius, radius);
+	}
+}
 
 [[nodiscard]] bool IsExternal(const QString &name) {
 	return !name.isEmpty()
@@ -351,7 +371,7 @@ void EmptyUserpic::paintCircle(
 		int outerWidth,
 		int size) const {
 	paint(p, x, y, outerWidth, size, [&] {
-		p.drawEllipse(x, y, size, size);
+		PaintAvatarShape(p, x, y, size);
 	});
 }
 
@@ -426,7 +446,7 @@ void EmptyUserpic::PaintSavedMessages(
 	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(std::move(bg));
 	p.setPen(Qt::NoPen);
-	p.drawEllipse(x, y, size, size);
+	PaintAvatarShape(p, x, y, size);
 
 	PaintSavedMessagesInner(p, x, y, size, fg);
 }
@@ -474,7 +494,7 @@ void EmptyUserpic::PaintRepliesMessages(
 	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
-	p.drawEllipse(x, y, size, size);
+	PaintAvatarShape(p, x, y, size);
 
 	PaintRepliesMessagesInner(p, x, y, size, fg);
 }
@@ -522,7 +542,7 @@ void EmptyUserpic::PaintHiddenAuthor(
 	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
-	p.drawEllipse(x, y, size, size);
+	PaintAvatarShape(p, x, y, size);
 
 	PaintHiddenAuthorInner(p, x, y, size, fg);
 }
@@ -564,7 +584,7 @@ void EmptyUserpic::PaintMyNotes(
 	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
-	p.drawEllipse(x, y, size, size);
+	PaintAvatarShape(p, x, y, size);
 
 	PaintMyNotesInner(p, x, y, size, fg);
 }
@@ -597,7 +617,7 @@ void EmptyUserpic::PaintCurrency(
 	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
-	p.drawEllipse(x, y, size, size);
+	PaintAvatarShape(p, x, y, size);
 
 	PaintCurrencyInner(p, x, y, size, fg);
 }

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/widgets/chat_filters_tabs_slider.h"
 
+#include "novagram/novagram_options.h"
+
 #include "ui/effects/ripple_animation.h"
 #include "ui/widgets/side_bar_button.h"
 
@@ -155,6 +157,9 @@ void ChatsFiltersTabs::fitWidthToSections() {
 }
 
 void ChatsFiltersTabs::setUnreadCount(int index, int unreadCount, bool mute) {
+	if (Novagram::HideFolderCounters()) {
+		unreadCount = 0;
+	}
 	const auto it = _unreadCounts.find(index);
 	if (it == _unreadCounts.end()) {
 		if (unreadCount) {

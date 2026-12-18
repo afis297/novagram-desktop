@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history.h"
@@ -21,12 +23,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "novagram/novagram_options.h"
 #include "settings/sections/settings_dictation.h"
 #include "speech/speech_settings.h"
 #include "speech/speech_transcriber.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/layers/generic_box.h"
+#include "ui/toast/toast.h"
 #include "window/window_session_controller.h"
+
+#include <QtCore/QFile>
+#include <memory>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QJsonValue>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QUrl>
+#include <QtNetwork/QHttpMultiPart>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 
 namespace Api {
 namespace {
@@ -40,6 +56,82 @@ constexpr auto kShownTextLimit = 0x8000; // Ui::Text::String parses no more
 
 [[nodiscard]] int Milliseconds(float64 seconds) {
 	return int(base::SafeRound(seconds * 1000.));
+}
+
+[[nodiscard]] QString FormatSttError(
+		int status,
+		QNetworkReply::NetworkError netErr,
+		const QString &errStr,
+		const QByteArray &raw,
+		const QString &endpoint) {
+	QString msg, errCode, errType;
+	const auto doc = QJsonDocument::fromJson(raw);
+	if (doc.isObject()) {
+		const auto obj = doc.object();
+		const auto err = obj.value(u"error"_q);
+		if (err.isObject()) {
+			const auto eo = err.toObject();
+			msg = eo.value(u"message"_q).toString();
+			errCode = eo.value(u"code"_q).toString();
+			errType = eo.value(u"type"_q).toString();
+		} else if (err.isString()) {
+			msg = err.toString();
+		}
+		if (msg.isEmpty()) {
+			msg = obj.value(u"message"_q).toString();
+		}
+	}
+	if (msg.isEmpty()) {
+		msg = QString::fromUtf8(raw);
+		msg.remove(QRegularExpression(u"<[^>]*>"_q));
+		msg = msg.simplified();
+	}
+	if (msg.size() > 260) {
+		msg = msg.left(260) + u"…"_q;
+	}
+	const auto lower = (msg + u" "_q + errCode + u" "_q + errType).toLower();
+	const auto groq = endpoint.contains(u"api.groq.com"_q, Qt::CaseInsensitive);
+	const auto geoBlock = lower.contains(u"unsupported_country"_q)
+		|| lower.contains(u"country"_q)
+		|| lower.contains(u"region"_q)
+		|| lower.contains(u"territory"_q)
+		|| lower.contains(u"location"_q)
+		|| lower.contains(u"not available in your"_q)
+		|| lower.contains(u"not supported in your"_q)
+		|| lower.contains(u"geo"_q);
+	const auto statusText = (status > 0)
+		? u"HTTP %1"_q.arg(status)
+		: u"сеть"_q;
+	auto detail = QString();
+	if (!msg.isEmpty()) {
+		detail = u" Детали: "_q + msg;
+		if (!errCode.isEmpty()) {
+			detail += u" [код: "_q + errCode + u"]"_q;
+		}
+	} else if (!errCode.isEmpty()) {
+		detail = u" [код: "_q + errCode + u"]"_q;
+	}
+	if (status == 401
+		|| lower.contains(u"invalid_api_key"_q)
+		|| lower.contains(u"authentication"_q)) {
+		return u"STT: неверный или отсутствующий API-ключ (%1)."_q.arg(statusText) + detail;
+	}
+	if (geoBlock) {
+		return u"STT: запрос заблокирован по стране/региону (%1)."_q.arg(statusText) + detail;
+	}
+	if (groq && (status == 403 || status == 451)) {
+		return u"STT: Groq отклонил запрос (HTTP %1), возможно ограничение по стране/региону."_q.arg(status) + detail;
+	}
+	if (status == 429 || lower.contains(u"rate_limit"_q)) {
+		return u"STT: превышен лимит запросов (%1)."_q.arg(statusText) + detail;
+	}
+	if (status >= 400) {
+		return u"STT: ошибка API (%1)."_q.arg(statusText) + detail;
+	}
+	if (netErr != QNetworkReply::NoError) {
+		return u"STT: ошибка сети (%1)."_q.arg(errStr) + detail;
+	}
+	return u"STT: ошибка запроса (%1)."_q.arg(statusText) + detail;
 }
 
 void AppendUnits(
@@ -110,6 +202,9 @@ void Transcribes::rate(not_null<HistoryItem*> item, bool isGood) {
 }
 
 bool Transcribes::freeFor(not_null<HistoryItem*> item) const {
+	if (Novagram::OptionVoiceTranscribeMode.value() != 0) {
+		return true;
+	}
 	if (const auto channel = item->history()->peer->asMegagroup()) {
 		const auto owner = &channel->owner();
 		return channel->levelHint() >= owner->groupFreeTranscribeLevel();
@@ -159,7 +254,13 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
 	auto i = _map.find(id);
 	if (i == _map.end()) {
-		if (onDevice(item)) {
+		const auto mode = Novagram::OptionVoiceTranscribeMode.value();
+		if (mode == 1) {
+			transcribeOffline(item);
+		} else if (mode == 2
+			&& !Novagram::OptionSttApiUrl.value().trimmed().isEmpty()) {
+			transcribeOnline(item);
+		} else if (onDevice(item)) {
 			transcribeLocally(item);
 		} else {
 			load(item);
@@ -339,6 +440,230 @@ void Transcribes::transcribeLocally(not_null<HistoryItem*> item) {
 	_local->start();
 }
 
+void Transcribes::transcribeOffline(not_null<HistoryItem*> item) {
+	if (!item->isHistoryEntry() || item->isLocal()) {
+		return;
+	}
+	forget(item->fullId());
+	transcribeLocally(item);
+	requestResize(item->fullId());
+}
+
+void Transcribes::transcribeOnline(not_null<HistoryItem*> item) {
+	if (!item->isHistoryEntry() || item->isLocal()) {
+		return;
+	}
+	const auto rawDocument = ItemDocument(item);
+	if (!rawDocument) {
+		return;
+	}
+	const auto document = not_null(rawDocument);
+	const auto endpoint = Novagram::OptionSttApiUrl.value().trimmed();
+	if (endpoint.isEmpty()) {
+		Ui::Toast::Show(u"Укажите STT API URL в настройках NovaGram"_q);
+		return;
+	}
+	const auto id = item->fullId();
+	const auto media = document->createMediaView();
+	const auto readAudio = [=]() -> QByteArray {
+		if (media) {
+			const auto bytes = media->bytes();
+			if (!bytes.isEmpty()) {
+				return bytes;
+			}
+		}
+		const auto path = document->filepath(true);
+		if (!path.isEmpty()) {
+			auto f = QFile(path);
+			if (f.open(QIODevice::ReadOnly)) {
+				return f.readAll();
+			}
+		}
+		return {};
+	};
+	if (const auto bytes = readAudio(); !bytes.isEmpty()) {
+		forget(id);
+		sendOnlineTranscription(id, document, bytes);
+		return;
+	}
+
+	// Download the voice message first, then send it to the online STT API.
+	forget(id);
+	auto &entry = _map.emplace(id).first->second;
+	entry.shown = true;
+	entry.pending = true;
+	entry.failed = false;
+	entry.round = document->isVideoMessage();
+	requestResize(id);
+
+	auto &life = _onlineLoads[id];
+	life.destroy();
+	const auto done = std::make_shared<bool>(false);
+	const auto weak = base::make_weak(this);
+	_session->data().documentLoadProgress(
+	) | rpl::filter([=](not_null<DocumentData*> changed) {
+		return changed == document;
+	}) | rpl::on_next([=, weak] {
+		if (*done || !weak) {
+			return;
+		}
+		const auto it = _map.find(id);
+		if (it == _map.end() || !it->second.pending) {
+			return;
+		}
+		const auto bytes = readAudio();
+		if (bytes.isEmpty()) {
+			if (document->loading()) {
+				return;
+			}
+			*done = true;
+			it->second.pending = false;
+			it->second.failed = true;
+			it->second.result = u"Не удалось скачать аудио"_q;
+			Ui::Toast::Show(u"Не удалось скачать голосовое сообщение"_q);
+			requestResize(id);
+			return;
+		}
+		*done = true;
+		sendOnlineTranscription(id, document, bytes);
+	}, life);
+
+	if (!document->loading()) {
+		document->resetCancelled();
+		document->save(id, QString());
+	}
+	if (!document->loading() && !*done) {
+		const auto bytes = readAudio();
+		if (!bytes.isEmpty()) {
+			*done = true;
+			forget(id);
+			sendOnlineTranscription(id, document, bytes);
+		} else {
+			*done = true;
+			auto &current = _map[id];
+			current.pending = false;
+			current.failed = true;
+			current.result = u"Не удалось скачать аудио"_q;
+			Ui::Toast::Show(u"Не удалось скачать голосовое сообщение"_q);
+			requestResize(id);
+		}
+	}
+}
+
+void Transcribes::sendOnlineTranscription(
+		FullMsgId id,
+		not_null<DocumentData*> document,
+		const QByteArray &audioBytes) {
+	const auto endpoint = Novagram::OptionSttApiUrl.value().trimmed();
+	if (endpoint.isEmpty()) {
+		Ui::Toast::Show(u"Укажите STT API URL в настройках NovaGram"_q);
+		return;
+	}
+	auto &entry = _map[id];
+	entry.shown = true;
+	entry.pending = true;
+	entry.failed = false;
+	entry.toolong = false;
+	entry.unrecognized = false;
+	entry.local = false;
+	entry.round = document->isVideoMessage();
+	entry.result.clear();
+	entry.requestId = 0;
+	requestResize(id);
+
+	auto *nam = new QNetworkAccessManager();
+	auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+
+	QHttpPart filePart;
+	const auto isVideo = document->isVideoMessage();
+	filePart.setHeader(
+		QNetworkRequest::ContentDispositionHeader,
+		QVariant(isVideo
+			? u"form-data; name=\"file\"; filename=\"round.mp4\""_q
+			: u"form-data; name=\"file\"; filename=\"voice.ogg\""_q));
+	filePart.setHeader(
+		QNetworkRequest::ContentTypeHeader,
+		QVariant(isVideo ? u"video/mp4"_q : u"audio/ogg"_q));
+	filePart.setBody(audioBytes);
+	multiPart->append(filePart);
+
+	const auto model = Novagram::OptionSttModel.value().trimmed();
+	if (!model.isEmpty()) {
+		QHttpPart modelPart;
+		modelPart.setHeader(
+			QNetworkRequest::ContentDispositionHeader,
+			QVariant(u"form-data; name=\"model\""_q));
+		modelPart.setBody(model.toUtf8());
+		multiPart->append(modelPart);
+	}
+
+	QNetworkRequest req((QUrl(endpoint)));
+	req.setTransferTimeout(25000);
+	const auto apiKey = Novagram::OptionSttApiKey.value().trimmed();
+	if (!apiKey.isEmpty()) {
+		req.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+	}
+
+	auto *reply = nam->post(req, multiPart);
+	multiPart->setParent(reply);
+	const auto session = _session;
+	QObject::connect(
+			reply,
+			&QNetworkReply::finished,
+			[=, guard = base::make_weak(this)] {
+		const auto raw = reply->readAll();
+		const auto err = reply->error();
+		const auto errStr = reply->errorString();
+		const auto status = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		reply->deleteLater();
+		nam->deleteLater();
+		if (!guard) {
+			return;
+		}
+		const auto it = _map.find(id);
+		if (it == _map.end()) {
+			return;
+		}
+		it->second.pending = false;
+		const auto ok = (err == QNetworkReply::NoError)
+			&& (status >= 200 && status < 300);
+		if (!ok) {
+			it->second.failed = true;
+			it->second.result = FormatSttError(
+				status, err, errStr, raw, endpoint);
+			Ui::Toast::Show(it->second.result);
+		} else {
+			const auto doc = QJsonDocument::fromJson(raw);
+			QString text;
+			if (doc.isObject()) {
+				text = doc.object().value(u"text"_q).toString().trimmed();
+				if (doc.object().contains(u"error"_q)) {
+					it->second.failed = true;
+					it->second.result = FormatSttError(
+						status, err, errStr, raw, endpoint);
+					Ui::Toast::Show(it->second.result);
+				} else {
+					it->second.result = text.isEmpty()
+						? u"[Пусто]"_q
+						: text;
+				}
+			} else {
+				it->second.failed = true;
+				it->second.result = FormatSttError(
+					status, err, errStr, raw, endpoint);
+				Ui::Toast::Show(it->second.result);
+			}
+		}
+		if (const auto msg = session->data().message(id)) {
+			if (it->second.roundview) {
+				session->data().requestItemViewRefresh(msg);
+			}
+			session->data().requestItemResize(msg);
+		}
+	});
+}
+
 void Transcribes::localFinished(
 		FullMsgId id,
 		Speech::TranscriptionResult result) {
@@ -387,6 +712,11 @@ void Transcribes::setOnDevice(bool onDevice) {
 }
 
 void Transcribes::forget(FullMsgId id) {
+	const auto load = _onlineLoads.find(id);
+	if (load != _onlineLoads.end()) {
+		load->second.destroy();
+		_onlineLoads.erase(load);
+	}
 	const auto entry = _map.take(id);
 	if (!entry) {
 		return;

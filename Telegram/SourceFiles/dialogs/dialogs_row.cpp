@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_row.h"
 
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_theme.h"
+
 #include "base/unixtime.h"
 #include "data/data_channel.h"
 #include "data/data_community.h"
@@ -570,13 +573,12 @@ void Row::PaintCornerBadgeFrame(
 				segments.push_back({ storiesUnreadBrush, storiesUnread });
 			}
 		}
-		if (peer && (peer->forum() || peer->monoforum())) {
-			const auto radius = context.st->photoSize
-				* Ui::ForumUserpicRadiusMultiplier();
-			Ui::PaintOutlineSegments(q, outline, radius, segments);
-		} else {
-			Ui::PaintOutlineSegments(q, outline, segments);
-		}
+		const auto radius = (peer && (peer->forum() || peer->monoforum()))
+			? context.st->photoSize * Ui::ForumUserpicRadiusMultiplier()
+			: Ui::UserpicOutlineRadius(
+				photoSize - 2 * (st::dialogsStoriesFull.lineTwice * 3 / 4.))
+				+ (st::dialogsStoriesFull.lineTwice * 3 / 4.);
+		Ui::PaintOutlineSegments(q, outline, radius, segments);
 
 		if (data->storiesHasVideoStream) {
 			Ui::PaintLiveBadge(q, 0, 0, photoSize);
@@ -740,13 +742,36 @@ void Row::paintUserpic(
 		? ((peer->isUser() || peer->isChannel()) ? peer : nullptr)
 		: nullptr;
 	const auto storiesFolder = peer ? nullptr : _id.folder();
-	const auto storiesHas = storiesPeer
+	const auto storiesHas = Novagram::DisableStories()
+		? false
+		: storiesPeer
 		? storiesPeer->hasActiveStories()
 		: storiesFolder
 		? (storiesFolder->storiesCount() > 0)
 		: false;
 	if (!cornerBadgeShown && !storiesHas) {
 		BasicRow::paintUserpic(p, entry, peer, videoUserpic, context, false);
+		if (Novagram::OptionRecentOnlineDots.value()) {
+			if (const auto user = peer ? peer->asUser() : nullptr; user
+					&& !user->isSelf()
+					&& !user->isBot()
+					&& !user->isServiceUser()) {
+				const auto till = user->lastseen().onlineTill();
+				const auto now = base::unixtime::now();
+				if (till > 0 && now >= till && (now - till) <= 3 * 3600) {
+					PainterHighQualityEnabler hq(p);
+					const auto size = st::dialogsOnlineBadgeSize;
+					const auto skip = st::dialogsOnlineBadgeSkip;
+					const auto x = context.st->padding.left() + context.st->photoSize - skip.x() - size;
+					const auto y = context.st->padding.top() + context.st->photoSize - skip.y() - size;
+					p.setPen(QPen(context.active ? st::dialogsBgActive : st::dialogsBg, st::dialogsOnlineBadgeStroke));
+					p.setBrush(Novagram::RecentOnlineDotColor(
+						st::dialogsOnlineBadgeFg->c,
+						context.active ? st::dialogsBgActive->c : st::dialogsBg->c));
+					p.drawEllipse(QRectF(x, y, size, size));
+				}
+			}
+		}
 		if (!peer || !_cornerBadgeShown) {
 			_cornerBadgeUserpic = nullptr;
 		}
@@ -764,21 +789,25 @@ void Row::paintUserpic(
 	const auto storiesSource = (storiesHas && storiesPeer)
 		? storiesPeer->owner().stories().source(storiesPeer->id)
 		: nullptr;
-	const auto storiesCountReal = storiesSource
+	const auto storiesCountReal = !storiesHas
+		? 0
+		: storiesSource
 		? int(storiesSource->ids.size())
 		: storiesFolder
 		? storiesFolder->storiesCount()
-		: storiesHas
-		? 1
-		: 0;
-	const auto storiesUnreadCountReal = storiesSource
+		: 1;
+	const auto storiesUnreadCountReal = !storiesHas
+		? 0
+		: storiesSource
 		? storiesSource->unreadCount()
 		: storiesFolder
 		? storiesFolder->storiesUnreadCount()
 		: (storiesPeer && storiesPeer->hasUnreadStories())
 		? 1
 		: 0;
-	const auto storiesHasVideoStream = storiesSource
+	const auto storiesHasVideoStream = !storiesHas
+		? 0
+		: storiesSource
 		? storiesSource->hasVideoStream
 		: (storiesPeer && storiesPeer->hasActiveVideoStream())
 		? 1
@@ -796,7 +825,12 @@ void Row::paintUserpic(
 	key.first += peer ? peer->messagesTTL() : 0;
 	const auto frameIndex = videoUserpic ? videoUserpic->frameIndex() : -1;
 	const auto paletteVersionReal = style::PaletteVersion();
-	const auto paletteVersion = (paletteVersionReal & ((1 << 17) - 1));
+	const auto avatarRadius = std::clamp(
+		Novagram::OptionAvatarRadius.value(),
+		0,
+		100);
+	const auto paletteVersion = uint32(((paletteVersionReal & 0xFF) << 8)
+		| avatarRadius);
 	const auto active = context.active ? 1 : 0;
 	const auto keyChanged = (_cornerBadgeUserpic->key != key)
 		|| (_cornerBadgeUserpic->paletteVersion != paletteVersion);

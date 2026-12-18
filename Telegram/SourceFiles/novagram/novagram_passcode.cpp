@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "novagram/novagram_passcode.h"
 
+#include "novagram/novagram_paths.h"
+
 #include "base/flat_set.h"
 #include "base/openssl_help.h"
 #include "base/random.h"
@@ -27,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QSaveFile>
 
 namespace Novagram {
 namespace {
@@ -62,18 +65,7 @@ struct Records {
 }
 
 [[nodiscard]] QString StorageKeyName() {
-	return u"key_"_q + cDataFile();
-}
-
-[[nodiscard]] bool Equals(const QByteArray &a, const QByteArray &b) {
-	if (a.size() != b.size()) {
-		return false;
-	}
-	auto difference = uchar(0);
-	for (auto i = 0; i != a.size(); ++i) {
-		difference |= uchar(a[i] ^ b[i]);
-	}
-	return !difference;
+	return u"key_"_q + cDataFile() + u's';
 }
 
 // A derivation that is thrown away right after, so that the cost of a miss
@@ -89,7 +81,11 @@ struct Ephemeral {
 [[nodiscard]] Ephemeral Derive(
 		const QString &code,
 		const QByteArray &salt) {
-	const auto key = Storage::details::CreateLocalKey(code.toUtf8(), salt);
+	auto utf8 = code.toUtf8();
+	const auto cleanseUtf8 = gsl::finally([&] {
+		OPENSSL_cleanse(utf8.data(), std::size_t(utf8.size()));
+	});
+	const auto key = Storage::details::CreateLocalKey(utf8, salt);
 	return { .data = QByteArray(
 		reinterpret_cast<const char*>(key->data().data()),
 		int(key->data().size())) };
@@ -102,7 +98,7 @@ struct Ephemeral {
 		? QByteArray(kDummySaltSize, char(0))
 		: record.salt;
 	const auto derived = Derive(code, salt);
-	return !record.empty() && Equals(derived.data, record.hash);
+	return !record.empty() && ConstantTimeEquals(derived.data, record.hash);
 }
 
 [[nodiscard]] Record MakeRecord(const QString &code) {
@@ -177,33 +173,11 @@ void WriteRecords(const Records &records) {
 	if (!QDir().mkpath(BasePath())) {
 		return;
 	}
-	auto file = QFile(LockPath());
-	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+	auto file = QSaveFile(LockPath());
+	if (file.open(QIODevice::WriteOnly)) {
 		file.write(data);
+		file.commit();
 	}
-}
-
-void EraseFile(const QString &path) {
-	auto file = QFile(path);
-	if (file.open(QIODevice::ReadWrite)) {
-		// Keys, maps and databases live in small files, so they get a zeroing
-		// pass before removal. Overwriting the media cache on top of that would
-		// buy nothing and freeze the lock screen for minutes.
-		const auto size = file.size();
-		if (size && size <= kSecureEraseLimit) {
-			auto zeros = QByteArray(kEraseChunkSize, char(0));
-			auto left = size;
-			file.seek(0);
-			while (left > 0) {
-				const auto part = int(std::min<qint64>(left, zeros.size()));
-				file.write(zeros.data(), part);
-				left -= part;
-			}
-			file.flush();
-		}
-		file.close();
-	}
-	QFile::remove(path);
 }
 
 void ErasePath(const QString &path) {
@@ -219,7 +193,9 @@ void ErasePath(const QString &path) {
 		}
 		QDir().rmdir(path);
 	} else {
-		EraseFile(path);
+		// Keys, maps and databases live in small files, so they get a zeroing
+		// pass before removal. Overwriting media cache would freeze lock screen.
+		EraseFileSecure(path, kSecureEraseLimit);
 	}
 }
 
@@ -233,6 +209,9 @@ void WipeStoragePayload() {
 	}
 	const auto keep = base::flat_set<QString>{
 		StorageKeyName(),
+		u"key_"_q + cDataFile(),
+		u"key_"_q + cDataFile() + u'0',
+		u"key_"_q + cDataFile() + u'1',
 		QFileInfo(LockPath()).fileName(),
 	};
 	const auto entries = dir.entryList(
@@ -288,11 +267,14 @@ void WipeEncryptionKeys() {
 } // namespace
 
 PasscodeManager::Kind PasscodeManager::Verify(const QString &code) {
-	const auto records = ReadRecords().value_or(Records());
-	// Both codes are always derived, so that a wrong code, a passcode and each
-	// duress code all take the same time to reject.
-	const auto panic = Matches(ForKind(records, Kind::Panic), code);
-	const auto mega = Matches(ForKind(records, Kind::MegaPanic), code);
+	const auto records = ReadRecords();
+	if (!records || (records->panic.empty() && records->mega.empty())) {
+		return Kind::None;
+	}
+	// Both codes are always derived when at least one is set, so that a wrong
+	// code, a passcode and each duress code take the same time to reject.
+	const auto panic = Matches(ForKind(*records, Kind::Panic), code);
+	const auto mega = Matches(ForKind(*records, Kind::MegaPanic), code);
 	return panic
 		? Kind::Panic
 		: mega

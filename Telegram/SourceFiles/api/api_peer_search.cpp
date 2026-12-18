@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/chat_search_in.h" // IsHashOrCashtagSearchQuery
 #include "main/main_session.h"
 #include "novagram/novagram_adblock.h"
+#include "novagram/novagram_options.h"
 
 namespace Api {
 namespace {
@@ -39,6 +40,7 @@ void PeerSearch::request(
 	_query = Api::ConvertPeerSearchQuery(query);
 	_callback = callback;
 	if (_query.isEmpty()
+		|| Novagram::OptionDisableGlobalSearch.value()
 		|| IsHashOrCashtagSearchQuery(_query) != HashOrCashtag::None) {
 		finish(PeerSearchResult{});
 		return;

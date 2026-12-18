@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/local_url_handlers.h"
 
+#include "novagram/novagram_options.h"
 #include "core/deep_links/deep_links_router.h"
 #include "api/api_confirm_phone.h"
 #include "api/api_chat_filters.h"
@@ -712,8 +713,12 @@ bool ResolveUsernameOrPhone(
 	auto resolveType = params.contains(u"profile"_q)
 		? ResolveType::Profile
 		: ResolveType::Default;
-	auto startToken = params.value(u"start"_q);
-	auto referral = params.value(u"ref"_q);
+	auto startToken = Novagram::OptionStripBotLinkParams.value()
+		? QString()
+		: params.value(u"start"_q);
+	auto referral = Novagram::OptionStripBotLinkParams.value()
+		? QString()
+		: params.value(u"ref"_q);
 	if (!startToken.isEmpty()) {
 		resolveType = ResolveType::BotStart;
 		if (referral.isEmpty()) {

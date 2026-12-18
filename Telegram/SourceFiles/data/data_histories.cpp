@@ -185,23 +185,23 @@ void Histories::clearAll() {
 	_map.clear();
 }
 
-void Histories::readInbox(not_null<History*> history) {
+void Histories::readInbox(not_null<History*> history, bool bypassGhost) {
 	DEBUG_LOG(("Reading: readInbox called."));
 	if (history->lastServerMessageKnown()) {
 		const auto last = history->lastServerMessage();
 		DEBUG_LOG(("Reading: last known, reading till %1."
 			).arg(last ? last->id.bare : 0));
-		readInboxTill(history, last ? last->id : 0);
+		readInboxTill(history, last ? last->id : 0, false, bypassGhost);
 		return;
 	} else if (history->loadedAtBottom()) {
 		if (const auto lastId = history->maxMsgId()) {
 			DEBUG_LOG(("Reading: loaded at bottom, maxMsgId %1."
 				).arg(lastId.bare));
-			readInboxTill(history, lastId);
+			readInboxTill(history, lastId, false, bypassGhost);
 			return;
 		} else if (history->loadedAtTop()) {
 			DEBUG_LOG(("Reading: loaded at bottom, loaded at top."));
-			readInboxTill(history, 0);
+			readInboxTill(history, 0, false, bypassGhost);
 			return;
 		}
 		DEBUG_LOG(("Reading: loaded at bottom, but requesting entry."));
@@ -212,7 +212,7 @@ void Histories::readInbox(not_null<History*> history) {
 		const auto last = history->lastServerMessage();
 		DEBUG_LOG(("Reading: got entry, reading till %1."
 			).arg(last ? last->id.bare : 0));
-		readInboxTill(history, last ? last->id : 0);
+		readInboxTill(history, last ? last->id : 0, false, bypassGhost);
 	});
 }
 
@@ -262,7 +262,8 @@ void Histories::readInboxTill(not_null<History*> history, MsgId tillId) {
 void Histories::readInboxTill(
 		not_null<History*> history,
 		MsgId tillId,
-		bool force) {
+		bool force,
+		bool bypassGhost) {
 	Expects(IsServerMsgId(tillId) || (!tillId && !force));
 
 	const auto ghostScope = history->peer->isUser()
@@ -272,6 +273,7 @@ void Histories::readInboxTill(
 		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostReadMessages.value()
 		&& Novagram::Ghost::ShouldGhost(history->peer->id.value, ghostScope)
+		&& !bypassGhost
 		&& !Novagram::IsGhostReadBypassed()) {
 		return;
 	}
@@ -844,7 +846,7 @@ void Histories::deleteMessages(
 		const QVector<MTPint> &ids,
 		bool revoke) {
 	for (const auto &id : ids) {
-		history->owner().markLocallyDeleted(id.v);
+		history->owner().markLocallyDeleted(FullMsgId(history->peer->id, id.v));
 	}
 	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
 		const auto done = [=](const MTPmessages_AffectedMessages &result) {
@@ -1042,6 +1044,8 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 			remove.push_back(item);
 			if (item->isRegular()) {
 				history->rememberDeletedMessage(itemId.msg);
+				history->owner().markLocallyDeleted(itemId);
+				Novagram::Deleted::MarkLocalDeleted(itemId);
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
 			}
 		}

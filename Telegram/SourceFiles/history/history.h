@@ -165,6 +165,10 @@ public:
 		MessageFlags localFlags,
 		NewMessageType type);
 
+	// Restores a kept deleted message from Novagram's local store and inserts
+	// it into the loaded blocks at its original place.
+	not_null<HistoryItem*> addKeptDeletedMessage(const MTPMessage &message);
+
 	not_null<HistoryItem*> addNewLocalMessage(
 		HistoryItemCommonFields &&fields,
 		const TextWithEntities &text,

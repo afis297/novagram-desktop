@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_values.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
@@ -134,6 +136,9 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 			user,
 			UpdateFlag::PhoneNumber) | rpl::to_empty
 	) | rpl::map([=] {
+		if (Novagram::OptionHidePhoneNumber.value() && user->isSelf()) {
+			return tr::marked(u"+•• ••• ••• ••••"_q);
+		}
 		return tr::marked(Ui::FormatPhone(user->phone()));
 	});
 }

@@ -2,6 +2,7 @@
 This file is part of Novagram Desktop Client.
 */
 #include "novagram/novagram_tags_box.h"
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_tags.h"
 
 #include "boxes/abstract_box.h"
@@ -14,16 +15,21 @@ This file is part of Novagram Desktop Client.
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
 #include "qr/qr_generate.h"
+#include "ui/toast/toast.h"
 #include "styles/style_layers.h"
 #include "styles/style_boxes.h"
+#include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 #include "styles/style_dialogs.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 
 namespace Novagram::Tags {
@@ -267,40 +273,178 @@ void MainTagsBox::prepare() {
 		st::boxRowPadding);
 	const auto qrWidget = Ui::CreateChild<Ui::RpWidget>(qrHolder);
 	qrWidget->setGeometry((cardW - qrFull) / 2, 6, qrFull, qrFull);
+	const auto cachedQr = std::make_shared<QImage>(
+		RenderQr(SyncServer::Instance().pairingQrString()));
 	qrWidget->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(qrWidget);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(Qt::white);
 		p.drawRoundedRect(QRect(0, 0, qrFull, qrFull), 8, 8);
-		const auto qrImg = RenderQr(SyncServer::Instance().pairingQrString());
-		p.drawImage(QRect(qrSkip, qrSkip, kQrSize, kQrSize), qrImg);
+		p.drawImage(QRect(qrSkip, qrSkip, kQrSize, kQrSize), *cachedQr);
 	}, qrWidget->lifetime());
 	qrWidget->show();
 
+	const auto lastPeer = SyncServer::Instance().lastPeer();
 	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 10));
 	_content->add(
 		object_ptr<Ui::FlatLabel>(
 			_content,
 			_isRu
-				? u"Отсканируйте QR-код в мобильном клиенте: Настройки NovaGram, Синхронизация.\n\nIP: %1:%2\nСекрет: %3"_q
+				? u"Отсканируйте QR-код на телефоне (Настройки NovaGram → Синхронизация)\nIP: %1:%2  |  Секрет: %3%4"_q
 					.arg(SyncServer::Instance().localAddress())
 					.arg(SyncServer::Instance().port())
 					.arg(SyncServer::Instance().secret())
-				: u"Scan this QR code in the mobile client: NovaGram Settings, Sync.\n\nIP: %1:%2\nSecret: %3"_q
+					.arg(lastPeer.isEmpty() ? QString() : u"\nПоследний телефон: %1"_q.arg(lastPeer))
+				: u"Scan QR on phone (NovaGram Settings → Sync)\nIP: %1:%2  |  Secret: %3%4"_q
 					.arg(SyncServer::Instance().localAddress())
 					.arg(SyncServer::Instance().port())
-					.arg(SyncServer::Instance().secret()),
+					.arg(SyncServer::Instance().secret())
+					.arg(lastPeer.isEmpty() ? QString() : u"\nLast phone: %1"_q.arg(lastPeer)),
 			st::boxLabel),
 		st::boxRowPadding);
 
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 8));
+	const auto copyBtn = _content->add(
+		object_ptr<Ui::SettingsButton>(
+			_content,
+			rpl::single(_isRu ? u"Копировать строку подключения"_q : u"Copy pairing string"_q),
+			st::settingsButtonNoIcon));
+	copyBtn->setClickedCallback([=] {
+		QGuiApplication::clipboard()->setText(SyncServer::Instance().pairingQrString());
+		Ui::Toast::Show(_isRu ? u"Скопировано в буфер"_q : u"Copied to clipboard"_q);
+	});
+
 	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 10));
+	const auto peerInput = _content->add(
+		object_ptr<Ui::InputField>(
+			_content,
+			TagsInputFieldStyle(),
+			rpl::single(_isRu
+				? u"Опционально: IP:порт телефона или owpg://..."_q
+				: u"Optional: Phone IP:port or owpg://..."_q)),
+		st::boxRowPadding);
+
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 6));
+	const auto syncNowBtn = _content->add(
+		object_ptr<Ui::SettingsButton>(
+			_content,
+			rpl::single(_isRu ? u"Синхронизировать / обновить сейчас"_q : u"Sync / refresh now"_q),
+			st::settingsButtonNoIcon));
+
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 8));
 	_statusLabel = _content->add(
 		object_ptr<Ui::FlatLabel>(
 			_content,
-			_isRu ? u"Сервер синхронизации работает. Ждём подключение телефона."_q : u"Sync server is running. Waiting for the phone."_q,
+			_isRu
+				? u"Сервер синхронизации работает. Ждём подключение."_q
+				: u"Sync server is running. Waiting for connection."_q,
 			st::boxLabel),
 		st::boxRowPadding);
+
+	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 6));
+	const auto logLabel = _content->add(
+		object_ptr<Ui::FlatLabel>(
+			_content,
+			QString(),
+			st::boxLabel),
+		st::boxRowPadding);
+	logLabel->setSelectable(true);
+
+	const auto refreshLog = [=] {
+		const auto txt = SyncServer::Instance().logsText();
+		logLabel->setText(txt.isEmpty()
+			? (_isRu ? u"История синхронизаций пуста."_q : u"Sync history is empty."_q)
+			: txt);
+	};
+	refreshLog();
+	SyncServer::Instance().logsChanged() | rpl::on_next([=] {
+		refreshLog();
+	}, lifetime());
+
+	syncNowBtn->setClickedCallback([=] {
+		auto target = peerInput->getLastText().trimmed();
+		const auto peer = SyncServer::Instance().lastPeer();
+		if (target.isEmpty() && !peer.isEmpty()) {
+			target = peer;
+		}
+		if (target.isEmpty()) {
+			SyncServer::Instance().refreshLocalState();
+			if (_statusLabel) {
+				_statusLabel->setText(_isRu
+					? u"Локально обновлено. Сервер %1:%2 активен — отсканируйте QR на телефоне."_q
+						.arg(SyncServer::Instance().localAddress())
+						.arg(SyncServer::Instance().port())
+					: u"Refreshed locally. Server %1:%2 active — scan QR on phone."_q
+						.arg(SyncServer::Instance().localAddress())
+						.arg(SyncServer::Instance().port()));
+			}
+			Ui::Toast::Show(_isRu ? u"Состояние обновлено; ждём телефон"_q : u"Refreshed; waiting for phone"_q);
+			return;
+		}
+		if (_statusLabel) {
+			_statusLabel->setText(_isRu ? u"Синхронизация с %1..."_q.arg(target) : u"Syncing with %1..."_q.arg(target));
+		}
+		const auto weak = base::make_weak(this);
+		SyncServer::Instance().syncWithPeer(target, QString(), [=](bool ok, QString msg) {
+			if (weak && _statusLabel) {
+				_statusLabel->setText(ok
+					? (_isRu ? u"Готово: "_q : u"Done: "_q) + msg
+					: (_isRu ? u"Ошибка: "_q : u"Error: "_q) + msg);
+			}
+			Ui::Toast::Show(msg);
+		});
+	});
+
+	const auto clearLogBtn = _content->add(
+		object_ptr<Ui::SettingsButton>(
+			_content,
+			rpl::single(_isRu ? u"Очистить историю логов"_q : u"Clear sync logs"_q),
+			st::settingsButtonNoIcon));
+	clearLogBtn->setClickedCallback([=] {
+		SyncServer::Instance().clearLogs();
+	});
+
+	{
+		const auto addSyncToggle = [&](const QString &label, base::options::toggle &opt) {
+			const auto cb = _content->add(
+				object_ptr<Ui::Checkbox>(_content, label, opt.value(), st::defaultCheckbox),
+				QMargins(20, 4, 20, 4));
+			cb->checkedChanges() | rpl::on_next([=, &opt](bool v) {
+				opt.set(v);
+			}, cb->lifetime());
+		};
+		addSyncToggle(_isRu ? u"Синхронизировать теги"_q : u"Sync tags"_q, OptionSyncTags);
+		addSyncToggle(_isRu ? u"Удалённые, правки и призрак"_q : u"Deleted, edits & ghost"_q, OptionSyncKeep);
+		addSyncToggle(_isRu ? u"Настройки NovaGram"_q : u"NovaGram settings"_q, OptionSyncSettings);
+		addSyncToggle(_isRu ? u"Тема, радиусы и статус"_q : u"Theme, radii & status"_q, OptionSyncAppearance);
+
+		const auto intervalText = [=](int mins) {
+			const QString prefix = _isRu ? u"Автосинхронизация: "_q : u"Auto-sync: "_q;
+			if (mins <= 0) return prefix + (_isRu ? u"Только вручную"_q : u"Manual only"_q);
+			if (mins < 60) return prefix + u"%1 мин"_q.arg(mins);
+			return prefix + u"%1 ч"_q.arg(mins / 60);
+		};
+		auto iStream = std::make_shared<rpl::event_stream<QString>>();
+		const auto iBtn = _content->add(object_ptr<Ui::SettingsButton>(
+			_content,
+			rpl::single(intervalText(OptionSyncIntervalMinutes.value()))
+				| rpl::then(iStream->events()),
+			st::settingsButtonNoIcon));
+		iBtn->setClickedCallback([=] {
+			const int vals[] = { 0, 15, 60, 360 };
+			int idx = 2;
+			for (int i = 0; i < 4; ++i) {
+				if (vals[i] == OptionSyncIntervalMinutes.value()) {
+					idx = i;
+					break;
+				}
+			}
+			const int next = vals[(idx + 1) % 4];
+			OptionSyncIntervalMinutes.set(next);
+			iStream->fire(intervalText(next));
+		});
+	}
 
 	SyncServer::Instance().syncedEvents() | rpl::on_next([=](int count) {
 		if (_statusLabel) {

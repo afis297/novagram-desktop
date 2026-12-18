@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/share_box.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
@@ -2239,7 +2241,8 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 					options.starsApproved -= starsPaid;
 				}
 				const auto sendFlags = commonSendFlags
-					| (ShouldSendSilent(peer, options)
+					| ((Novagram::OptionShareWithoutSound.value()
+							|| ShouldSendSilent(peer, options))
 						? Flag::f_silent
 						: Flag(0))
 					| (options.shortcutId

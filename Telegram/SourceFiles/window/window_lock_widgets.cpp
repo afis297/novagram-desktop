@@ -50,9 +50,8 @@ PasscodeAttempt TryPasscode(
 		Fn<void(bool correct)> done) {
 	if (passcode.isEmpty()) {
 		return PasscodeAttempt::Empty;
-	} else if (!passcodeCanTry()) {
-		return PasscodeAttempt::Flood;
 	}
+	// Duress codes must always work, including during the retry cooldown.
 	const auto duress = Novagram::PasscodeManager::Verify(passcode);
 	if (duress != Novagram::PasscodeManager::Kind::None) {
 		CountPasscodeBadTry();
@@ -61,6 +60,9 @@ PasscodeAttempt TryPasscode(
 		});
 		done(false);
 		return PasscodeAttempt::Started;
+	}
+	if (!passcodeCanTry()) {
+		return PasscodeAttempt::Flood;
 	}
 	auto utf8 = passcode.toUtf8();
 	const auto cleanse = gsl::finally([&] {

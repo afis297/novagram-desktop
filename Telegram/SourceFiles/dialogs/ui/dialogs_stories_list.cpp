@@ -507,6 +507,9 @@ void List::paint(
 	const auto count = std::max(
 		layout.endIndexFull - layout.startIndexFull,
 		layout.endIndexSmall - layout.startIndexSmall);
+	const auto outlineRadius = [&](float64 expand) {
+		return Ui::UserpicOutlineRadius(photo) + expand;
+	};
 
 	struct Single {
 		float64 x = 0.;
@@ -644,8 +647,11 @@ void List::paint(
 			p.setBrush(Qt::NoBrush);
 			if (uploading && element->uploadFailed) {
 				p.setOpacity(failFadeProgress(id, now));
-				p.setPen(QPen(st::attentionButtonFg->c, line));
-				p.drawEllipse(outer);
+				Ui::PaintOutlineSegments(
+					p,
+					outer,
+					outlineRadius(outerAdd),
+					{ { st::attentionButtonFg->b, line } });
 			} else {
 				const auto passed = (now - _uploadStarted)
 					% kUploadRotationDuration;
@@ -714,15 +720,17 @@ void List::paint(
 					}
 				}
 				p.setOpacity(opacity);
-				p.setPen(QPen(
-					QBrush(gradient),
-					line,
-					Qt::SolidLine,
-					Qt::RoundCap));
-				p.drawArc(
+				Ui::PaintOutlineArc(
+					p,
 					outer,
+					outlineRadius(outerAdd),
 					int(base::SafeRound(arcStart * 16.)),
-					-int(base::SafeRound(sweep * 16.)));
+					-int(base::SafeRound(sweep * 16.)),
+					QPen(
+						QBrush(gradient),
+						line,
+						Qt::SolidLine,
+						Qt::RoundCap));
 			}
 			p.setOpacity(1.);
 			return;
@@ -742,18 +750,22 @@ void List::paint(
 			gradient.setStart(userpic.topRight());
 			gradient.setFinalStop(userpic.bottomLeft());
 			if (!fullUnreadCount) {
-				if (smallHasVideoStream) {
-					p.setPen(QPen(st::attentionButtonFg->c, line));
-				} else {
-					p.setPen(QPen(gradient, line));
-				}
-				p.setBrush(Qt::NoBrush);
-				p.drawEllipse(outer);
+				Ui::PaintOutlineSegments(
+					p,
+					outer,
+					outlineRadius(outerAdd),
+					{ {
+						smallHasVideoStream
+							? st::attentionButtonFg->b
+							: QBrush(gradient),
+						line
+					} });
 			} else {
 				validateSegments(itemFull, gradient, line, true);
 				Ui::PaintOutlineSegments(
 					p,
 					outer,
+					outlineRadius(outerAdd),
 					itemFull->segments,
 					layout.segmentsSpinProgress);
 			}
@@ -789,11 +801,16 @@ void List::paint(
 			: expandRatio);
 		const auto add = line + (hasReadLine ? (lineRead / 2.) : 0.);
 		const auto rect = userpic.marginsAdded({ add, add, add, add });
+		const auto rectRadius = outlineRadius(add);
 		if (layered) {
 			p.setCompositionMode(QPainter::CompositionMode_Source);
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::transparent);
-			p.drawEllipse(rect);
+			if (rectRadius > 0.01) {
+				p.drawRoundedRect(rect, rectRadius, rectRadius);
+			} else {
+				p.drawRect(rect);
+			}
 			p.setCompositionMode(QPainter::CompositionMode_SourceOver);
 		}
 		if (hasReadLine) {
@@ -816,6 +833,7 @@ void List::paint(
 			Ui::PaintOutlineSegments(
 				p,
 				rect,
+				rectRadius,
 				itemFull->segments,
 				layout.segmentsSpinProgress);
 		}
@@ -836,6 +854,7 @@ void List::paint(
 				p,
 				userpic.marginsAdded(
 					{ outerAdd, outerAdd, outerAdd, outerAdd }),
+				outlineRadius(outerAdd),
 				unread,
 				layout.segmentsSpinProgress);
 		}

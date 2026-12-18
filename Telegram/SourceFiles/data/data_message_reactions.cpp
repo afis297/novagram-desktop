@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_message_reactions.h"
 
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_tags.h"
 #include "api/api_global_privacy.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
@@ -603,6 +605,21 @@ void Reactions::scheduleMyTagsUpdate(SavedSublist *sublist) {
 			return;
 		}
 		my.updateScheduled = false;
+		if (!sublist && Novagram::OptionLocalPremium.value()) {
+			const auto localCounts = Novagram::Tags::GetAllReactionTagCounts();
+			for (auto it = localCounts.begin(); it != localCounts.end(); ++it) {
+				const auto id = ReactionFromEntityData(it.key());
+				if (id.empty() || id.paid()) {
+					continue;
+				}
+				auto entry = ranges::find(my.info, id, &MyTagInfo::id);
+				if (entry == end(my.info)) {
+					my.info.push_back({ .id = id, .count = it.value() });
+				} else if (entry->count < it.value()) {
+					entry->count = it.value();
+				}
+			}
+		}
 		my.tags = resolveByInfos(my.info, _unresolvedMyTags, sublist);
 		_myTagsUpdated.fire_copy(sublist);
 	});
@@ -1208,6 +1225,21 @@ void Reactions::updateMyTags(
 		}
 	}
 	my.info = std::move(list);
+	if (!sublist && Novagram::OptionLocalPremium.value()) {
+		const auto localCounts = Novagram::Tags::GetAllReactionTagCounts();
+		for (auto it = localCounts.begin(); it != localCounts.end(); ++it) {
+			const auto id = ReactionFromEntityData(it.key());
+			if (id.empty() || id.paid()) {
+				continue;
+			}
+			auto entry = ranges::find(my.info, id, &MyTagInfo::id);
+			if (entry == end(my.info)) {
+				my.info.push_back({ .id = id, .count = it.value() });
+			} else if (entry->count < it.value()) {
+				entry->count = it.value();
+			}
+		}
+	}
 	my.tags = resolveByInfos(my.info, _unresolvedMyTags, sublist);
 	_myTagsUpdated.fire_copy(sublist);
 	for (const auto &id : renamed) {
@@ -1945,6 +1977,9 @@ void MessageReactions::add(const ReactionId &id, bool addToRecent) {
 	if (tags) {
 		const auto sublist = _item->savedSublist();
 		history->owner().reactions().incrementMyTag(id, sublist);
+		if (IsServerMsgId(_item->id)) {
+			Novagram::Tags::SetReactionTag(_item->id, ReactionEntityData(id), true);
+		}
 	}
 	_list.erase(ranges::remove_if(_list, [&](MessageReaction &one) {
 		if (one.id.paid()) {
@@ -1973,6 +2008,9 @@ void MessageReactions::add(const ReactionId &id, bool addToRecent) {
 		if (tags) {
 			const auto sublist = _item->savedSublist();
 			history->owner().reactions().decrementMyTag(one.id, sublist);
+			if (IsServerMsgId(_item->id)) {
+				Novagram::Tags::SetReactionTag(_item->id, ReactionEntityData(one.id), false);
+			}
 		}
 		return removed;
 	}), end(_list));
@@ -2035,6 +2073,9 @@ void MessageReactions::remove(const ReactionId &id) {
 	if (tags) {
 		const auto sublist = _item->savedSublist();
 		history->owner().reactions().decrementMyTag(id, sublist);
+		if (IsServerMsgId(_item->id)) {
+			Novagram::Tags::SetReactionTag(_item->id, ReactionEntityData(id), false);
+		}
 	}
 	auto &owner = history->owner();
 	owner.reactions().send(_item, false);

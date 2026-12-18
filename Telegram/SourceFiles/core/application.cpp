@@ -119,6 +119,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_theme.h"
 #include "novagram/novagram_e2ee.h"
 #include "novagram/novagram_tags.h"
+#include "novagram/novagram_keep.h"
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_tgws.h"
 #include "test/test_agent.h"
 
 #include <QtCore/QStandardPaths>
@@ -387,6 +390,16 @@ void Application::run() {
 		PowerSaving::SetForceAll(saving && !ignore);
 	}, _lifetime);
 
+	const auto applyNovagramAnimations = [=] {
+		PowerSaving::SetForceAnimationsDisabled(
+			Novagram::AnimationsDisabled());
+	};
+	applyNovagramAnimations();
+	rpl::merge(
+		Novagram::OptionDisableAnimations.changes() | rpl::to_empty,
+		Novagram::OptionClassicUi.changes() | rpl::to_empty
+	) | rpl::on_next(applyNovagramAnimations, _lifetime);
+
 	style::ShortAnimationPlaying(
 	) | rpl::combine_previous(
 		false
@@ -594,8 +607,20 @@ void Application::startSettingsAndBackground() {
 	Local::rewriteSettingsIfNeeded();
 	Window::Theme::Background()->start();
 	Novagram::CheckEnd4SyncStartup();
+	Novagram::CheckNoctaliaSyncStartup();
 	Novagram::E2ee::Initialize();
 	Novagram::Tags::SyncServer::Instance().start();
+	if (Novagram::OptionTgWsProxyEnabled.value()) {
+		Novagram::TgWs::Start();
+	} else {
+		Novagram::TgWs::AutoEnableIfBlockedBeforeLogin();
+	}
+	crl::on_main([] {
+		Novagram::EditHistory::Load();
+		if (const auto session = Core::App().maybePrimarySession()) {
+			Novagram::Deleted::Apply(session);
+		}
+	});
 	checkSystemDarkMode();
 	Ui::SetScreenReaderModeDisabled(
 		settings().readPref<bool>(kScreenReaderModeDisabledKey));

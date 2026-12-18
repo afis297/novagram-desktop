@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio_capture_common.h"
 #include "media/audio/media_audio_ffmpeg_loader.h"
 #include "media/audio/media_audio_track.h"
+#include "novagram/novagram_voice_filter.h"
 #include "webrtc/webrtc_environment.h"
 
 #include <al.h>
@@ -101,6 +102,7 @@ private:
 	bool initializeFFmpeg();
 	void freeFFmpeg();
 	[[nodiscard]] bool processFrame(int32 offset, int32 framesize);
+	[[nodiscard]] bool encodePcmChunk(short *samplesData, int samplesCnt);
 	void fail();
 
 	[[nodiscard]] bool writeFrame(AVFrame *frame);
@@ -244,6 +246,10 @@ struct Instance::Inner::Private {
 	QByteArray data;
 	int32 dataPos = 0;
 
+	QByteArray rawPcm;
+	int encodedFilterMode = 0;
+	Novagram::VoiceFilter::Processor voiceFilter;
+
 	int64 waveformMod = 0;
 	int64 waveformEach = (kCaptureFrequency / 100);
 	uint16 waveformPeak = 0;
@@ -331,6 +337,9 @@ void Instance::Inner::start(
 	}
 
 	// Start OpenAL Capture
+	d->voiceFilter.reset();
+	d->encodedFilterMode = Novagram::VoiceFilter::ActiveMode();
+	d->rawPcm.clear();
 	const auto utf = id.isDefault() ? std::string() : id.value.toStdString();
 	d->device = alcCaptureOpenDevice(
 		utf.empty() ? nullptr : utf.c_str(),
@@ -615,9 +624,44 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 				d->waveformMod = 0;
 				d->waveformPeak = 0;
 				d->waveform.clear();
+			} else {
+				const int desiredMode = Novagram::VoiceFilter::ActiveMode();
+				const int32 stepBytes = d->srcSamples * d->channels * sizeof(short);
+				if (desiredMode != d->encodedFilterMode
+						&& d->channels == 1
+						&& stepBytes > 0
+						&& !d->rawPcm.isEmpty()
+						&& (d->rawPcm.size() % stepBytes) == 0) {
+					d->voiceFilter.reset();
+					if (desiredMode != Novagram::VoiceFilter::Normal) {
+						d->voiceFilter.process(
+							reinterpret_cast<int16_t*>(d->rawPcm.data()),
+							int(d->rawPcm.size() / sizeof(short)),
+							desiredMode);
+					}
+					freeFFmpeg();
+					if (initializeFFmpeg()) {
+						int32 reEncoded = 0;
+						bool ok = true;
+						while (d->rawPcm.size() >= reEncoded + stepBytes) {
+							auto ptr = reinterpret_cast<short*>(d->rawPcm.data() + reEncoded);
+							if (!encodePcmChunk(ptr, d->srcSamples)) {
+								ok = false;
+								break;
+							}
+							reEncoded += stepBytes;
+						}
+						if (!ok || !writeFrame(nullptr)) {
+							d->fullSamples = 0;
+							d->data.clear();
+							d->waveform.clear();
+						}
+					}
+				}
 			}
 		}
 	}
+	d->rawPcm = QByteArray();
 	DEBUG_LOG(("Audio Capture: "
 		"stopping (need result: %1), size: %2, samples: %3"
 		).arg(Logs::b(callback != nullptr)
@@ -752,13 +796,7 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 	}
 	auto samplesCnt = static_cast<int>(framesize / sizeof(short));
 
-	int res = 0;
-	char err[AV_ERROR_MAX_STRING_SIZE] = { 0 };
-
 	auto srcSamplesDataChannel = (short*)(_captured.data() + offset);
-	auto srcSamplesData = &srcSamplesDataChannel;
-
-	//	memcpy(d->srcSamplesData[0], _captured.constData() + offset, framesize);
 	auto skipSamples = static_cast<int>(kCaptureSkipDuration * kCaptureFrequency / 1000);
 	auto fadeSamples = static_cast<int>(kCaptureFadeInDuration * kCaptureFrequency / 1000);
 	if (d->fullSamples < skipSamples + fadeSamples) {
@@ -778,6 +816,19 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 			*ptr = int(base::SafeRound(fadedFrom * coef * *ptr));
 		}
 	}
+	if (!_externalProcessing && d->channels == 1 && d->rawPcm.size() < 32 * 1024 * 1024) {
+		d->rawPcm.append(reinterpret_cast<const char*>(srcSamplesDataChannel), framesize);
+	}
+	if (d->encodedFilterMode != Novagram::VoiceFilter::Normal && d->channels == 1) {
+		d->voiceFilter.process(srcSamplesDataChannel, samplesCnt, d->encodedFilterMode);
+	}
+	return encodePcmChunk(srcSamplesDataChannel, samplesCnt);
+}
+
+bool Instance::Inner::encodePcmChunk(short *srcSamplesDataChannel, int samplesCnt) {
+	int res = 0;
+	char err[AV_ERROR_MAX_STRING_SIZE] = { 0 };
+	auto srcSamplesData = &srcSamplesDataChannel;
 
 	d->waveform.reserve(d->waveform.size() + (samplesCnt / d->waveformEach) + 1);
 	for (short *ptr = srcSamplesDataChannel, *end = ptr + samplesCnt; ptr != end; ++ptr) {

@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_entry.h"
+#include "novagram/novagram_options.h"
 #include "dialogs/dialogs_row.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -528,7 +529,7 @@ QString SubItemValue(
 		return {};
 	}
 	case SubItem::Stories: {
-		if (peer->hasActiveStories()) {
+		if (!Novagram::DisableStories() && peer->hasActiveStories()) {
 			if (peer->hasUnreadStories()) {
 				const auto source = peer->owner().stories().source(
 					peer->id);

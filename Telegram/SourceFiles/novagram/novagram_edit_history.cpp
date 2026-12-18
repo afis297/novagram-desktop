@@ -1,0 +1,283 @@
+/*
+This file is part of Novagram Desktop Client.
+*/
+#include "novagram/novagram_keep.h"
+#include "novagram/novagram_keep_util.h"
+#include "novagram/novagram_history.h"
+#include "novagram/novagram_paths.h"
+
+#include "base/unixtime.h"
+#include "data/data_peer.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "main/main_session.h"
+
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QMap>
+#include <QtCore/QMutex>
+#include <QtCore/QMutexLocker>
+
+#include <map>
+
+using namespace Novagram::KeepDetail;
+
+namespace Novagram::EditHistory {
+namespace {
+
+struct Key {
+	qint64 peerId = 0; // signed wire id
+	qint64 messageId = 0;
+
+	friend inline auto operator<=>(const Key &, const Key &) = default;
+};
+
+bool &MigratedRef() {
+	static bool migrated = false;
+	return migrated;
+}
+
+QMutex &EditMutex() {
+	static auto mutex = QMutex();
+	return mutex;
+}
+
+[[nodiscard]] qint64 WireFromInternal(quint64 internal) {
+	return ToWirePeerId(internal).toLongLong();
+}
+
+[[nodiscard]] qint64 Account() {
+	return Archive::CurrentAccountId();
+}
+
+[[nodiscard]] qint64 JsonInt64(const QJsonValue &value) {
+	if (value.isString()) {
+		return value.toString().toLongLong();
+	}
+	if (value.isDouble()) {
+		return qint64(value.toDouble());
+	}
+	return value.toInteger();
+}
+
+void MigrateLegacyLocked() {
+	if (MigratedRef()) {
+		return;
+	}
+	MigratedRef() = true;
+	const auto path = DataFilePath(u"novagram_edits.json"_q);
+	auto file = QFile(path);
+	if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto data = file.readAll();
+	file.close();
+	const auto doc = QJsonDocument::fromJson(data);
+	if (!doc.isArray()) {
+		QFile::rename(path, path + u".migrated"_q);
+		return;
+	}
+	const auto account = Account();
+	for (const auto &groupValue : doc.array()) {
+		const auto group = groupValue.toObject();
+		const auto peer = JsonInt64(group.value(u"peer"_q));
+		const auto msg = JsonInt64(group.value(u"msgId"_q));
+		if (!peer || !msg) {
+			continue;
+		}
+		for (const auto &entryValue : group.value(u"entries"_q).toArray()) {
+			const auto entry = entryValue.toObject();
+			const auto text = entry.value(u"text"_q).toString();
+			const auto date = qint32(entry.value(u"date"_q).toInteger());
+			if (text.isEmpty()) {
+				continue;
+			}
+			auto snapshot = Archive::Snapshot();
+			snapshot.accountId = account;
+			snapshot.peerId = peer;
+			snapshot.messageId = msg;
+			snapshot.text = text;
+			snapshot.editDate = date;
+			snapshot.createdAt = base::unixtime::now();
+			Archive::AddEditedRevision(snapshot);
+		}
+	}
+	QFile::rename(path, path + u".migrated"_q);
+}
+
+void EnsureMigrated() {
+	MigrateLegacyLocked();
+}
+
+[[nodiscard]] bool SameRevision(
+		const Archive::Snapshot &snapshot,
+		const Archive::EditedRecord &existing) {
+	const auto &other = existing.snapshot;
+	return snapshot.text == other.text
+		&& snapshot.mediaPath == other.mediaPath
+		&& snapshot.mediaType == other.mediaType
+		&& snapshot.editDate == other.editDate;
+}
+
+int AddSnapshotLocked(const Archive::Snapshot &snapshotIn) {
+	auto snapshot = snapshotIn;
+	if (snapshot.accountId == 0) {
+		snapshot.accountId = Account();
+	}
+	if (!snapshot.peerId || !snapshot.messageId
+		|| (snapshot.text.isEmpty() && snapshot.mediaPath.isEmpty())) {
+		return 0;
+	}
+	const auto recent = Archive::QueryEdits(
+		snapshot.accountId,
+		snapshot.peerId,
+		snapshot.messageId,
+		QString(),
+		0,
+		1);
+	if (!recent.isEmpty() && SameRevision(snapshot, recent.front())) {
+		return 0;
+	}
+	if (snapshot.createdAt == 0) {
+		snapshot.createdAt = base::unixtime::now();
+	}
+	return Archive::AddEditedRevision(snapshot) ? 1 : 0;
+}
+
+int MergeJsonLocked(const QByteArray &json) {
+	const auto doc = QJsonDocument::fromJson(json);
+	if (!doc.isArray()) {
+		return 0;
+	}
+	auto added = 0;
+	const auto account = Account();
+	for (const auto &groupValue : doc.array()) {
+		const auto group = groupValue.toObject();
+		if (group.contains(u"entries"_q)) {
+			const auto peer = JsonInt64(group.value(u"peer"_q));
+			const auto msg = JsonInt64(group.value(u"msgId"_q));
+			for (const auto &entryValue : group.value(u"entries"_q).toArray()) {
+				const auto entry = entryValue.toObject();
+				auto snapshot = Archive::FromJson(entry);
+				if (!snapshot.peerId) snapshot.peerId = peer;
+				if (!snapshot.messageId) snapshot.messageId = msg;
+				if (snapshot.accountId == 0) snapshot.accountId = account;
+				if (snapshot.text.isEmpty()) {
+					snapshot.text = entry.value(u"text"_q).toString();
+				}
+				if (snapshot.editDate == 0) {
+					snapshot.editDate = qint32(
+						entry.contains(u"ed"_q)
+							? entry.value(u"ed"_q).toInteger()
+							: entry.value(u"date"_q).toInteger());
+				}
+				if (snapshot.createdAt == 0) {
+					snapshot.createdAt = base::unixtime::now();
+				}
+				added += AddSnapshotLocked(snapshot);
+			}
+		} else {
+			auto snapshot = Archive::FromJson(group);
+			if (snapshot.accountId == 0) snapshot.accountId = account;
+			added += AddSnapshotLocked(snapshot);
+		}
+	}
+	return added;
+}
+
+} // namespace
+
+void Load() {
+	QMutexLocker lock(&EditMutex());
+	EnsureMigrated();
+}
+
+void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate) {
+	if (oldText.isEmpty()) {
+		return;
+	}
+	QMutexLocker lock(&EditMutex());
+	EnsureMigrated();
+	auto snapshot = Archive::Snapshot();
+	snapshot.accountId = Account();
+	snapshot.peerId = WireFromInternal(peerId);
+	snapshot.messageId = msgId;
+	snapshot.text = oldText;
+	snapshot.editDate = editDate;
+	snapshot.createdAt = base::unixtime::now();
+	AddSnapshotLocked(snapshot);
+}
+
+void RecordItem(HistoryItem *item) {
+	if (!item) {
+		return;
+	}
+	QMutexLocker lock(&EditMutex());
+	EnsureMigrated();
+	auto snapshot = Archive::Capture(item);
+	if (snapshot.accountId == 0) {
+		snapshot.accountId = Account();
+	}
+	if (snapshot.text.isEmpty() && snapshot.mediaPath.isEmpty()) {
+		return;
+	}
+	snapshot.createdAt = base::unixtime::now();
+	AddSnapshotLocked(snapshot);
+}
+
+bool Has(quint64 peerId, int64 msgId) {
+	QMutexLocker lock(&EditMutex());
+	EnsureMigrated();
+	return Archive::HasEdits(Account(), WireFromInternal(peerId), msgId);
+}
+
+QByteArray ExportJson() {
+	QMutexLocker lock(&EditMutex());
+	EnsureMigrated();
+	const auto records = Archive::AllEditedRecords();
+	struct Group {
+		QJsonArray entries;
+	};
+	auto groups = std::map<Key, Group>();
+	for (auto it = records.crbegin(); it != records.crend(); ++it) {
+		const auto &record = *it;
+		auto entry = Archive::ToJson(record.snapshot);
+		entry.insert(u"text"_q, record.snapshot.text);
+		entry.insert(u"date"_q, record.snapshot.editDate
+			? record.snapshot.editDate
+			: record.createdAt);
+		entry.insert(u"id"_q, record.id);
+		groups[Key{ record.peerId, record.messageId }].entries.append(entry);
+	}
+	auto result = QJsonArray();
+	for (const auto &[key, group] : groups) {
+		auto item = QJsonObject();
+		item.insert(u"peer"_q, QString::number(key.peerId));
+		item.insert(u"msgId"_q, QString::number(key.messageId));
+		item.insert(u"entries"_q, group.entries);
+		result.append(item);
+	}
+	return QJsonDocument(result).toJson(QJsonDocument::Compact);
+}
+
+int MergeJson(const QByteArray &json) {
+	QMutexLocker lock(&EditMutex());
+	return MergeJsonLocked(json);
+}
+
+void ShowBox(
+		not_null<Window::SessionController*> controller,
+		quint64 peerId,
+		int64 msgId,
+		const QString &currentText) {
+	Archive::ShowEditHistoryBox(
+		controller,
+		Account(),
+		WireFromInternal(peerId),
+		msgId,
+		currentText);
+}
+
+} // namespace Novagram::EditHistory

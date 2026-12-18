@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_search.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_messages_search_merged.h"
 #include "boxes/peer_list_box.h"
 #include "core/click_handler_types.h"
@@ -476,7 +478,7 @@ void TopBar::clearItems() {
 }
 
 void TopBar::refreshTags() {
-	if (!_history->peer->isSelf()) {
+	if (!_history->peer->isSelf() || Novagram::OptionHideSavedTags.value()) {
 		_searchTags = nullptr;
 		return;
 	}

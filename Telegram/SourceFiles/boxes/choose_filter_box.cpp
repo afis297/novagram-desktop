@@ -67,7 +67,7 @@ namespace {
 		const auto y = int((scaledHeight - originalHeight * kScale) / 2);
 
 		const auto rect = QRect(x, y, scaledWidth, scaledHeight);
-		const auto color = st::dialogsUnreadBgMuted->c;
+		const auto color = st::menuIconFg->c;
 		if (!paintEmoji || !paintEmoji(p, rect, color)) {
 			p.scale(kScale, kScale);
 			icon->paint(p, x, y, scaledWidth, color);

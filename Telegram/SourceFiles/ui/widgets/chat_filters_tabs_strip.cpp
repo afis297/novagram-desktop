@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_mark_as_read.h"
+#include "novagram/novagram_options.h"
 #include "settings/sections/settings_folders.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -73,10 +74,14 @@ void ShowMenu(
 	auto id = FilterId(0);
 	{
 		const auto &list = session->data().chatsFilters().list();
-		if (index < 0 || index >= list.size()) {
+		const auto hiddenAllChats = Novagram::OptionHideAllChatsTab.value()
+			&& list.size() > 1
+			&& list.front().id() == FilterId(0);
+		const auto realIndex = index + (hiddenAllChats ? 1 : 0);
+		if (realIndex < 0 || realIndex >= int(list.size())) {
 			return;
 		}
-		id = list[index].id();
+		id = list[realIndex].id();
 	}
 	state->menu = base::make_unique_q<Ui::PopupMenu>(
 		parent,
@@ -153,18 +158,27 @@ void ShowFiltersListMenu(
 	const auto maxLimit = (reorderAll ? 1 : 0)
 		+ Data::PremiumLimits(session).dialogFiltersCurrent();
 	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
+	const auto hiddenAllChats = Novagram::OptionHideAllChatsTab.value()
+		&& list.size() > 1
+		&& list.front().id() == FilterId(0);
+	const auto offset = hiddenAllChats ? 1 : 0;
+	const auto lockedFrom = std::max(0, premiumFrom - offset);
 
-	for (auto i = 0; i < list.size(); ++i) {
-		const auto title = list[i].title();
+	for (auto i = offset; i < int(list.size()); ++i) {
+		const auto visibleIndex = i - offset;
+		auto title = list[i].title();
+		if (list[i].id() >= 1000) {
+			title.text.text += Novagram::LocalFolderMark();
+		}
 		const auto text = title.text.empty()
 			? tr::lng_filters_all_short(tr::now)
 			: title.text.text;
 		const auto callback = [=] {
-			if (i != active) {
-				changeActive(i);
+			if (visibleIndex != active) {
+				changeActive(visibleIndex);
 			}
 		};
-		const auto icon = (i == active)
+		const auto icon = (visibleIndex == active)
 			? &st::mediaPlayerMenuCheck
 			: nullptr;
 		auto item = base::make_unique_q<Ui::Menu::Action>(
@@ -174,7 +188,7 @@ void ShowFiltersListMenu(
 			callback,
 			icon,
 			icon);
-		item->setEnabled(i < premiumFrom);
+		item->setEnabled(visibleIndex < lockedFrom);
 		if (!title.text.empty()) {
 			const auto context = Core::TextContext({
 				.session = session,
@@ -229,11 +243,18 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				? st::dialogsSearchTabs
 				: st::chatsFiltersTabs));
 	const auto state = wrap->lifetime().make_state<State>();
+	const auto visibleOffset = [=] {
+		const auto &list = session->data().chatsFilters().list();
+		return (Novagram::OptionHideAllChatsTab.value()
+			&& list.size() > 1
+			&& list.front().id() == FilterId(0)) ? 1 : 0;
+	};
 	const auto reassignUnreadValue = [=] {
 		state->reorderLifetime.destroy();
 		const auto &list = session->data().chatsFilters().list();
+		const auto offset = visibleOffset();
 		auto includeMuted = Data::IncludeMutedCounterFoldersValue();
-		for (auto i = 0; i < list.size(); i++) {
+		for (auto i = offset; i < int(list.size()); i++) {
 			rpl::combine(
 				Data::UnreadStateValue(session, list[i].id()),
 				rpl::duplicate(includeMuted)
@@ -246,7 +267,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				const auto count = (chats + state.marks)
 					- (includeMuted ? 0 : muted);
 				const auto isMuted = includeMuted && (count == muted);
-				slider->setUnreadCount(i, count, isMuted);
+				slider->setUnreadCount(i - offset, count, isMuted);
 				slider->fitWidthToSections();
 			}, state->reorderLifetime);
 		}
@@ -263,20 +284,23 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 
 			const auto filters = &session->data().chatsFilters();
 			const auto &list = filters->list();
+			const auto offset = visibleOffset();
+			const auto oldActual = oldPosition + offset;
+			const auto newActual = newPosition + offset;
 			if (!session->user()->isPremium()) {
 				if (list[0].id() != FilterId()) {
 					filters->moveAllToFront();
 				}
 			}
-			Assert(oldPosition >= 0 && oldPosition < list.size());
-			Assert(newPosition >= 0 && newPosition < list.size());
+			Assert(oldActual >= 0 && oldActual < int(list.size()));
+			Assert(newActual >= 0 && newActual < int(list.size()));
 
 			auto order = ranges::views::all(
 				list
 			) | ranges::views::transform(
 				&Data::ChatFilter::id
 			) | ranges::to_vector;
-			base::reorder(order, oldPosition, newPosition);
+			base::reorder(order, oldActual, newActual);
 
 			state->ignoreRefresh = true;
 			filters->saveOrder(order);
@@ -313,8 +337,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					if (x >= left && x < right) {
 						const auto &list
 							= session->data().chatsFilters().list();
-						return (i < list.size())
-							? list[i].id()
+						const auto index = i + visibleOffset();
+						return (index < int(list.size()))
+							? list[index].id()
 							: FilterId();
 					}
 				}
@@ -323,9 +348,10 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			[=] { return state->lastFilterId.value_or(FilterId()); },
 			[=](FilterId id) {
 				const auto &list = session->data().chatsFilters().list();
-				for (auto i = 0; i < list.size(); i++) {
+				const auto offset = visibleOffset();
+				for (auto i = offset; i < int(list.size()); i++) {
 					if (list[i].id() == id) {
-						slider->selectSection(i);
+						slider->selectSection(i - offset);
 						return;
 					}
 				}
@@ -371,8 +397,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 
 	const auto filterByIndex = [=](int index) -> const Data::ChatFilter& {
 		const auto &list = session->data().chatsFilters().list();
-		Assert(index >= 0 && index < list.size());
-		return list[index];
+		const auto realIndex = index + visibleOffset();
+		Assert(realIndex >= 0 && realIndex < int(list.size()));
+		return list[realIndex];
 	};
 
 	const auto rebuild = [=] {
@@ -389,16 +416,19 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			Core::App().settings().chatFiltersTabsMode()
 		) != ChatsFiltersTabsMode::TextOnly;
 		state->titleIconsLifetime.destroy();
+		const auto offset = visibleOffset();
+		const auto visibleCount = int(list.size()) - offset;
 		auto titles = std::vector<TextWithEntities>();
 		auto icons = std::vector<ChatsFiltersTabs::SectionIcon>();
-		titles.reserve(list.size());
-		icons.reserve(list.size());
+		titles.reserve(visibleCount);
+		icons.reserve(visibleCount);
 		const auto refreshIcons = [=] {
 			state->titleIconResolved.fire({});
 		};
 		const auto allChats = tr::lng_filters_all_short(tr::now);
 		using Data::ForceCustomEmojiStatic;
-		for (const auto &filter : list) {
+		for (auto i = offset; i != int(list.size()); ++i) {
+			const auto &filter = list[i];
 			auto title = filter.title();
 			const auto titleIcon = (withIcons && filter.id())
 				? ResolveFilterTitleIcon(
@@ -414,6 +444,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				: FilterTitleWithoutIcon(
 					std::move(title.text),
 					titleIcon);
+			if (filter.id() >= 1000) {
+				label.text += Novagram::LocalFolderMark();
+			}
 			titles.push_back(title.isStatic
 				? ForceCustomEmojiStatic(std::move(label))
 				: std::move(label));
@@ -445,21 +478,22 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			const auto maxLimit = (reorderAll ? 1 : 0)
 				+ Data::PremiumLimits(session).dialogFiltersCurrent();
 			const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
-			slider->setLockedFrom((premiumFrom >= list.size())
+			const auto lockedFrom = std::max(0, premiumFrom - offset);
+			slider->setLockedFrom((lockedFrom >= visibleCount)
 				? 0
-				: premiumFrom);
+				: lockedFrom);
 			slider->lockedClicked() | rpl::on_next([=] {
 				controller->show(Box(FiltersLimitBox, session, std::nullopt));
 			}, state->rebuildLifetime);
 			if (state->reorder) {
 				state->reorder->cancel();
 				state->reorder->clearPinnedIntervals();
-				if (!reorderAll) {
+				if (!reorderAll && !offset) {
 					state->reorder->addPinnedInterval(0, 1);
 				}
 				state->reorder->addPinnedInterval(
-					premiumFrom,
-					std::max(1, int(list.size()) - maxLimit));
+					lockedFrom,
+					std::max(1, visibleCount - maxLimit));
 			}
 		}
 		if (trackActiveFilterAndUnreadAndReorder) {
@@ -470,14 +504,15 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				trackActiveFilterAndUnreadAndReorder
 					? controller->activeChatsFilterCurrent()
 					: list[0].id());
-			for (auto i = 0; i < list.size(); i++) {
+			for (auto i = offset; i < int(list.size()); i++) {
 				const auto &filter = list[i];
 				if (filter.id() == lookingId) {
 					const auto wasLast = !!state->lastFilterId;
+					const auto visibleIndex = i - offset;
 					state->lastFilterId = filter.id();
-					slider->setActiveSectionFast(i);
+					slider->setActiveSectionFast(visibleIndex);
 					scrollToIndex(
-						i,
+						visibleIndex,
 						wasLast ? anim::type::normal : anim::type::instant);
 					if (wasLast || !trackActiveFilterAndUnreadAndReorder) {
 						applyFilter(filter);
@@ -498,12 +533,15 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			controller->activeChatsFilter(
 			) | rpl::on_next([=](FilterId id) {
 				const auto &list = session->data().chatsFilters().list();
-				for (auto i = 0; i < list.size(); ++i) {
+				const auto currentOffset = visibleOffset();
+				for (auto i = currentOffset; i < int(list.size()); ++i) {
 					if (list[i].id() == id) {
 						state->ignoreActivation = true;
-						slider->setActiveSection(i);
+						slider->setActiveSection(i - currentOffset);
 						state->ignoreActivation = false;
-						scrollToIndex(i, anim::type::normal);
+						scrollToIndex(
+							i - currentOffset,
+							anim::type::normal);
 						break;
 					}
 				}
@@ -538,15 +576,16 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					[=](int i) { slider->setActiveSection(i); });
 			}
 		}, state->rebuildLifetime);
-		wrap->toggle((list.size() > 1), anim::type::instant);
+		wrap->toggle((visibleCount > 0), anim::type::instant);
 
 		if (state->reorder) {
 			state->reorder->start();
 		}
 	};
-	rpl::combine(
+	rpl::merge(
 		session->data().chatsFilters().changed(),
-		Data::AmPremiumValue(session) | rpl::to_empty
+		Data::AmPremiumValue(session) | rpl::to_empty,
+		Novagram::OptionHideAllChatsTab.changes() | rpl::to_empty
 	) | rpl::on_next(rebuild, wrap->lifetime());
 	state->titleIconResolved.events(
 	) | rpl::on_next(rebuild, wrap->lifetime());

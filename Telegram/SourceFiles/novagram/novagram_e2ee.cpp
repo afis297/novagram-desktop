@@ -8,8 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_e2ee.h"
 
 #include "novagram/novagram_passcode.h"
+#include "novagram/novagram_paths.h"
 
 #include "base/random.h"
+#include "base/call_delayed.h"
+#include "base/weak_ptr.h"
 #include "config.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -21,6 +24,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QMessageAuthenticationCode>
 
 #include <algorithm>
 #include <array>
@@ -43,7 +48,7 @@ constexpr auto kNonceSize = 12;
 constexpr auto kTagSize = 16;
 constexpr auto kSaltSize = 16;
 constexpr auto kHeaderSize = 8 + 4 + kSaltSize + kNonceSize;
-constexpr auto kStoreVersion = qint32(3);
+constexpr auto kStoreVersion = qint32(4);
 constexpr auto kMaxSentKeys = 4096;
 constexpr auto kPlainCacheLimit = 512;
 constexpr auto kStoreMagic = "OWPE2EE1";
@@ -66,6 +71,7 @@ struct Record {
 	bool ready = false;
 	bool invited = false;
 	bool enabled = true;
+	bool verified = false;
 
 	[[nodiscard]] bool empty() const {
 		return ownPrivate.isEmpty();
@@ -103,6 +109,8 @@ struct PlainCache {
 	std::deque<QString> order;
 };
 
+quint64 gCacheEpoch = 0;
+
 [[nodiscard]] std::map<quint64, Store> &GetStores() {
 	static auto stores = std::map<quint64, Store>();
 	return stores;
@@ -125,10 +133,6 @@ struct PlainCache {
 	return (owner != 0)
 		? (StoreDirectory() + u"store_%1.e2ee"_q.arg(owner))
 		: (StoreDirectory() + u"store.e2ee"_q);
-}
-
-[[nodiscard]] QString CachePath() {
-	return StoreDirectory() + u"plain.cache"_q;
 }
 
 [[nodiscard]] PairKey KeyFor(
@@ -154,17 +158,11 @@ struct PlainCache {
 	auto clean = QByteArray();
 	clean.reserve(text.size());
 	for (const auto ch : text) {
-		const auto u = ch.unicode();
-		const auto good = (u >= 'A' && u <= 'Z')
-			|| (u >= 'a' && u <= 'z')
-			|| (u >= '0' && u <= '9')
-			|| u == '+'
-			|| u == '/'
-			|| u == '-'
-			|| u == '_'
-			|| u == '=';
-		if (good) {
-			clean.append(char(u));
+		if (!ch.isSpace()) {
+			if (ch.unicode() > 0x7F) {
+				return std::nullopt;
+			}
+			clean.append(char(ch.unicode()));
 		}
 	}
 	for (const auto options : {
@@ -172,19 +170,10 @@ struct PlainCache {
 			QByteArray::Base64Encoding }) {
 		const auto decoded = QByteArray::fromBase64Encoding(
 			clean,
-			options);
+			options | QByteArray::AbortOnBase64DecodingErrors);
 		if (decoded && (expectedSize <= 0 || decoded.decoded.size() == expectedSize)) {
 			return decoded.decoded;
 		}
-	}
-	// Fallback to lenient QByteArray::fromBase64
-	const auto directUrl = QByteArray::fromBase64(clean, QByteArray::Base64UrlEncoding);
-	if (expectedSize <= 0 ? !directUrl.isEmpty() : (directUrl.size() == expectedSize)) {
-		return directUrl;
-	}
-	const auto direct = QByteArray::fromBase64(clean, QByteArray::Base64Encoding);
-	if (expectedSize <= 0 ? !direct.isEmpty() : (direct.size() == expectedSize)) {
-		return direct;
 	}
 	return std::nullopt;
 }
@@ -481,9 +470,12 @@ struct PlainCache {
 		return {};
 	}
 	const auto &raw = local->data();
-	const auto ikm = QByteArray(
+	auto ikm = QByteArray(
 		reinterpret_cast<const char*>(raw.data()),
 		int(raw.size()));
+	const auto cleanseIkm = gsl::finally([&] {
+		OPENSSL_cleanse(ikm.data(), std::size_t(ikm.size()));
+	});
 	auto key = QByteArray();
 	if (!HkdfSha256(ikm, salt, QByteArray("owp_e2ee_store_v1"), &key)) {
 		return {};
@@ -508,7 +500,8 @@ struct PlainCache {
 				<< record.secret
 				<< quint8(record.ready ? 1 : 0)
 				<< quint8(record.invited ? 1 : 0)
-				<< quint8(record.enabled ? 1 : 0);
+				<< quint8(record.enabled ? 1 : 0)
+				<< quint8(record.verified ? 1 : 0);
 		}
 		stream << qint32(store.sent.size());
 		for (const auto &sent : store.sent) {
@@ -525,7 +518,7 @@ struct PlainCache {
 	stream.setVersion(QDataStream::Qt_5_1);
 	auto version = qint32();
 	stream >> version;
-	if (version != 2 && version != 3) {
+	if (version != 2 && version != 3 && version != 4) {
 		return false;
 	}
 	auto count = qint32();
@@ -554,6 +547,13 @@ struct PlainCache {
 			record.enabled = (enabledVal != 0);
 		} else {
 			record.enabled = true;
+		}
+		if (version >= 4) {
+			auto verifiedVal = quint8(0);
+			stream >> verifiedVal;
+			record.verified = (verifiedVal != 0);
+		} else {
+			record.verified = false;
 		}
 		if (stream.status() != QDataStream::Ok || !record.valid()) {
 			return false;
@@ -619,17 +619,23 @@ void LoadOnce(not_null<Main::Session*> session) {
 		stream.setVersion(QDataStream::Qt_5_1);
 		stream >> version;
 	}
-	if (version != 2 && version != 3) {
+	if (version != 2 && version != 3 && version != 4) {
 		return;
 	}
 	const auto header = data.left(kHeaderSize);
 	const auto salt = data.mid(12, kSaltSize);
 	const auto nonce = data.mid(12 + kSaltSize, kNonceSize);
-	const auto key = WrappingKey(session, salt);
+	auto key = WrappingKey(session, salt);
 	if (key.isEmpty()) {
 		return;
 	}
+	const auto cleanseKey = gsl::finally([&] {
+		OPENSSL_cleanse(key.data(), std::size_t(key.size()));
+	});
 	auto payload = QByteArray();
+	const auto cleansePayload = gsl::finally([&] {
+		OPENSSL_cleanse(payload.data(), std::size_t(payload.size()));
+	});
 	if (!Open(key, nonce, header, data.mid(kHeaderSize), &payload)) {
 		return;
 	}
@@ -645,15 +651,21 @@ void Save(not_null<Main::Session*> session) {
 	if (!store.writable) {
 		return;
 	}
-	const auto payload = SerializeStore(store);
+	auto payload = SerializeStore(store);
+	const auto cleansePayload = gsl::finally([&] {
+		OPENSSL_cleanse(payload.data(), std::size_t(payload.size()));
+	});
 	auto salt = QByteArray(kSaltSize, Qt::Uninitialized);
 	base::RandomFill(salt.data(), salt.size());
 	auto nonce = QByteArray(kNonceSize, Qt::Uninitialized);
 	base::RandomFill(nonce.data(), nonce.size());
-	const auto key = WrappingKey(session, salt);
+	auto key = WrappingKey(session, salt);
 	if (key.isEmpty()) {
 		return;
 	}
+	const auto cleanseKey = gsl::finally([&] {
+		OPENSSL_cleanse(key.data(), std::size_t(key.size()));
+	});
 	auto header = QByteArray(kStoreMagic, 8);
 	{
 		auto buffer = QBuffer(&header);
@@ -678,24 +690,17 @@ void Save(not_null<Main::Session*> session) {
 	file.commit();
 }
 
-void EraseFile(const QString &path) {
-	auto file = QFile(path);
-	if (file.open(QIODevice::ReadWrite)) {
-		const auto size = file.size();
-		if (size > 0) {
-			auto zeros = QByteArray(64 * 1024, char(0));
-			auto left = size;
-			file.seek(0);
-			while (left > 0) {
-				const auto part = int(std::min<qint64>(left, zeros.size()));
-				file.write(zeros.constData(), part);
-				left -= part;
-			}
-			file.flush();
-		}
-		file.close();
+void ScheduleSave(not_null<Main::Session*> session) {
+	static auto pending = std::map<quint64, bool>();
+	const auto owner = session->userId().bare;
+	if (pending[owner]) {
+		return;
 	}
-	QFile::remove(path);
+	pending[owner] = true;
+	base::call_delayed(150, session, [session, owner] {
+		pending[owner] = false;
+		Save(session);
+	});
 }
 
 [[nodiscard]] QByteArray MessageKey(
@@ -828,6 +833,21 @@ void CachePlain(const QString &text, const QString &plain) {
 void ClearPlainCache() {
 	GetPlainCache().values.clear();
 	GetPlainCache().order.clear();
+	++gCacheEpoch;
+}
+
+[[nodiscard]] QByteArray ReplyProof(
+		const QByteArray &secret,
+		const QByteArray &inviterPublic,
+		const QByteArray &responderPublic) {
+	const auto data = QByteArray("owp_reply_v1|")
+		+ inviterPublic
+		+ '|'
+		+ responderPublic;
+	return QMessageAuthenticationCode::hash(
+		data,
+		secret,
+		QCryptographicHash::Sha256);
 }
 
 [[nodiscard]] QString FingerprintHash(
@@ -907,7 +927,27 @@ State PeerState(not_null<Main::Session*> session, PeerId peer) {
 bool IsEnabled(not_null<Main::Session*> session, PeerId peer) {
 	LoadOnce(session);
 	const auto record = FindRecord(KeyFor(session, peer));
-	return record && record->ready && record->enabled;
+	return record && record->ready && record->verified && record->enabled;
+}
+
+bool IsVerified(not_null<Main::Session*> session, PeerId peer) {
+	LoadOnce(session);
+	const auto record = FindRecord(KeyFor(session, peer));
+	return record && record->ready && record->verified;
+}
+
+void SetVerified(
+		not_null<Main::Session*> session,
+		PeerId peer,
+		bool verified) {
+	LoadOnce(session);
+	const auto key = KeyFor(session, peer);
+	auto &records = GetStore(key.owner).records;
+	auto it = records.find(key);
+	if (it != records.end() && it->second.ready) {
+		it->second.verified = verified;
+		Save(session);
+	}
 }
 
 void SetEnabled(not_null<Main::Session*> session, PeerId peer, bool enabled) {
@@ -960,6 +1000,9 @@ AcceptResult AcceptCode(
 	const auto key = KeyFor(session, peer);
 	const auto current = FindRecord(key);
 	if (const auto invite = DecodeCode(code, kInvitePrefix, 2 * kKeySize)) {
+		if (current && current->ready) {
+			return {};
+		}
 		auto record = Record();
 		if (!GenerateKeypair(&record.ownPrivate, &record.ownPublic)) {
 			return {};
@@ -968,31 +1011,60 @@ AcceptResult AcceptCode(
 		record.secret = invite->mid(kKeySize);
 		record.ready = true;
 		record.invited = true;
-		if (!record.valid()) {
+		record.verified = false;
+		auto sharedCheck = QByteArray();
+		if (!record.valid()
+			|| !SharedSecret(record.ownPrivate, record.peerPublic, &sharedCheck)) {
+			OPENSSL_cleanse(record.ownPrivate.data(), std::size_t(record.ownPrivate.size()));
+			OPENSSL_cleanse(record.secret.data(), std::size_t(record.secret.size()));
 			return {};
 		}
+		OPENSSL_cleanse(sharedCheck.data(), std::size_t(sharedCheck.size()));
 		GetStore(key.owner).records[key] = record;
 		Save(session);
 		ClearPlainCache();
+		const auto proof = ReplyProof(
+			record.secret,
+			record.peerPublic,
+			record.ownPublic);
 		return {
 			.kind = AcceptResult::Kind::ReplyRequired,
-			.reply = FormatCode(kReplyPrefix, record.ownPublic),
+			.reply = FormatCode(kReplyPrefix, record.ownPublic + proof),
 		};
 	}
-	if (const auto reply = DecodeCode(code, kReplyPrefix, kKeySize)) {
-		if (current) {
-			if (current->ready && current->peerPublic == *reply) {
-				return { .kind = AcceptResult::Kind::Ready };
-			}
-			auto writable = FindWritableRecord(key);
-			if (writable) {
-				writable->peerPublic = *reply;
-				writable->ready = true;
-				Save(session);
-				ClearPlainCache();
-				return { .kind = AcceptResult::Kind::Ready };
-			}
+	if (const auto reply = DecodeCode(code, kReplyPrefix, 2 * kKeySize)) {
+		if (!current) {
+			return {};
 		}
+		const auto replyPublic = reply->left(kKeySize);
+		const auto givenProof = reply->mid(kKeySize);
+		const auto expectedProof = ReplyProof(
+			current->secret,
+			current->ownPublic,
+			replyPublic);
+		if (expectedProof.isEmpty()
+			|| !Novagram::ConstantTimeEquals(expectedProof, givenProof)) {
+			return {};
+		}
+		if (current->ready && current->peerPublic == replyPublic) {
+			return { .kind = AcceptResult::Kind::Ready };
+		}
+		if (current->ready) {
+			return {};
+		}
+		auto writable = FindWritableRecord(key);
+		auto sharedCheck = QByteArray();
+		if (writable
+			&& SharedSecret(writable->ownPrivate, replyPublic, &sharedCheck)) {
+			OPENSSL_cleanse(sharedCheck.data(), std::size_t(sharedCheck.size()));
+			writable->peerPublic = replyPublic;
+			writable->ready = true;
+			writable->verified = false;
+			Save(session);
+			ClearPlainCache();
+			return { .kind = AcceptResult::Kind::Ready };
+		}
+		OPENSSL_cleanse(sharedCheck.data(), std::size_t(sharedCheck.size()));
 	}
 	return {};
 }
@@ -1000,9 +1072,14 @@ AcceptResult AcceptCode(
 QString ReplyCode(not_null<Main::Session*> session, PeerId peer) {
 	LoadOnce(session);
 	const auto record = FindRecord(KeyFor(session, peer));
-	return (record && !record->peerPublic.isEmpty())
-		? FormatCode(kReplyPrefix, record->ownPublic)
-		: QString();
+	if (!record || record->peerPublic.isEmpty()) {
+		return {};
+	}
+	const auto proof = ReplyProof(
+		record->secret,
+		record->peerPublic,
+		record->ownPublic);
+	return FormatCode(kReplyPrefix, record->ownPublic + proof);
 }
 
 QString FingerprintEmoji(not_null<Main::Session*> session, PeerId peer) {
@@ -1045,7 +1122,7 @@ QString Encrypt(
 	LoadOnce(session);
 	const auto key = KeyFor(session, peer);
 	const auto record = FindRecord(key);
-	if (!record || !record->ready) {
+	if (!record || !record->ready || !record->verified) {
 		return {};
 	}
 	auto ephemeralPrivate = QByteArray();
@@ -1053,7 +1130,7 @@ QString Encrypt(
 	if (!GenerateKeypair(&ephemeralPrivate, &ephemeralPublic)) {
 		return {};
 	}
-	const auto messageKey = MessageKey(
+	auto messageKey = MessageKey(
 		record->peerPublic,
 		ephemeralPrivate,
 		record->ownPublic,
@@ -1063,6 +1140,9 @@ QString Encrypt(
 	if (messageKey.isEmpty()) {
 		return {};
 	}
+	const auto cleanseMessageKey = gsl::finally([&] {
+		OPENSSL_cleanse(messageKey.data(), std::size_t(messageKey.size()));
+	});
 	auto nonce = QByteArray();
 	do {
 		nonce = QByteArray(kNonceSize, Qt::Uninitialized);
@@ -1083,20 +1163,27 @@ QString Encrypt(
 		return {};
 	}
 	RememberSent(key, nonce, messageKey);
-	const auto packed = ephemeralPublic + nonce + sealed;
-	const auto body = QString::fromLatin1(Encode(packed));
+	const auto body = QLatin1String(kMarker)
+		+ u':'
+		+ QString::fromLatin1(Encode(ephemeralPublic))
+		+ u':'
+		+ QString::fromLatin1(Encode(nonce))
+		+ u':'
+		+ QString::fromLatin1(Encode(sealed));
 	CachePlain(body, text);
-	Save(session);
+	ScheduleSave(session);
 	return body;
 }
 
 QString DecryptForDisplay(
 		not_null<Main::Session*> session,
 		PeerId peer,
-		const QString &text) {
+		const QString &text,
+		bool outgoing) {
 	if (!LooksEncrypted(text)) {
 		return text;
 	}
+	const auto isPrefixed = text.startsWith(QLatin1String(kMarker) + ':');
 	auto &cache = GetPlainCache();
 	if (const auto i = cache.values.find(text); i != cache.values.end()) {
 		return i->second;
@@ -1104,37 +1191,48 @@ QString DecryptForDisplay(
 	const auto fallback = tr::lng_owp_e2ee_unreadable(tr::now);
 	const auto parsed = ParseBody(text);
 	if (!parsed) {
-		return text.startsWith(QLatin1String(kMarker) + ':') ? fallback : text;
+		return isPrefixed ? fallback : text;
 	}
 	LoadOnce(session);
 	const auto key = KeyFor(session, peer);
 	const auto additional = AdditionalData(*parsed);
 
 	auto messageKey = QByteArray();
-	if (const auto sent = FindSentKey(key, parsed->nonce)) {
-		messageKey = sent->key;
-	} else if (const auto record = FindRecord(key); record && record->ready) {
-		messageKey = MessageKey(
-			parsed->ephemeral,
-			record->ownPrivate,
-			record->peerPublic,
-			record->ownPublic,
-			record->secret);
+	const auto cleanseMessageKey = gsl::finally([&] {
+		OPENSSL_cleanse(messageKey.data(), std::size_t(messageKey.size()));
+	});
+	if (outgoing) {
+		if (const auto sent = FindSentKey(key, parsed->nonce)) {
+			messageKey = sent->key;
+		}
 	}
 	if (messageKey.isEmpty()) {
-		return (text.startsWith(QLatin1String(kMarker) + ':') || (FindRecord(key) && FindRecord(key)->ready))
-			? fallback
-			: text;
+		if (const auto record = FindRecord(key); record && record->ready) {
+			messageKey = MessageKey(
+				parsed->ephemeral,
+				record->ownPrivate,
+				record->peerPublic,
+				record->ownPublic,
+				record->secret);
+		}
+	}
+	if (messageKey.isEmpty()) {
+		return isPrefixed ? fallback : text;
 	}
 	auto plain = QByteArray();
+	const auto cleansePlain = gsl::finally([&] {
+		OPENSSL_cleanse(plain.data(), std::size_t(plain.size()));
+	});
 	if (!Open(messageKey, parsed->nonce, additional, parsed->sealed, &plain)) {
-		return (text.startsWith(QLatin1String(kMarker) + ':') || (FindRecord(key) && FindRecord(key)->ready))
-			? fallback
-			: text;
+		return isPrefixed ? fallback : text;
 	}
 	const auto result = QString::fromUtf8(plain);
 	CachePlain(text, result);
 	return result;
+}
+
+quint64 CacheEpoch() {
+	return gCacheEpoch;
 }
 
 void Forget(not_null<Main::Session*> session, PeerId peer) {
@@ -1188,11 +1286,10 @@ void ForgetAll() {
 	const auto dir = QDir(StoreDirectory());
 	if (dir.exists()) {
 		for (const auto &file : dir.entryList({ u"store*.e2ee"_q, u"*.cache"_q }, QDir::Files)) {
-			EraseFile(dir.filePath(file));
+			EraseFileSecure(dir.filePath(file));
 		}
 	}
-	EraseFile(StorePath(0));
-	EraseFile(CachePath());
+	EraseFileSecure(StorePath(0));
 }
 
 } // namespace Novagram::E2ee

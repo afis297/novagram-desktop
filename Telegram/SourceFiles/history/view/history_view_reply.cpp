@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_reply.h"
 
+#include "novagram/novagram_options.h"
+
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -887,8 +889,10 @@ void Reply::paint(
 		cache->bg = QColor(0, 0, 0, 0);
 	}
 	Ui::Text::ValidateQuotePaintCache(*cache, quoteSt);
-	Ui::Text::FillQuotePaint(p, rect, *cache, quoteSt);
-	if (backgroundEmojiData) {
+	if (!Novagram::SimpleQuotes()) {
+		Ui::Text::FillQuotePaint(p, rect, *cache, quoteSt);
+	}
+	if (backgroundEmojiData && !Novagram::SimpleQuotes()) {
 		ValidateBackgroundEmoji(
 			backgroundEmojiId,
 			colorCollectible,

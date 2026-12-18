@@ -632,10 +632,10 @@ public:
 
 	[[nodiscard]] HistoryItem *nonChannelMessage(MsgId itemId) const;
 
-	void markLocallyDeleted(MsgId itemId) {
+	void markLocallyDeleted(FullMsgId itemId) {
 		_locallyDeletedMessages.emplace(itemId);
 	}
-	[[nodiscard]] bool isLocallyDeleted(MsgId itemId) const {
+	[[nodiscard]] bool isLocallyDeleted(FullMsgId itemId) const {
 		return _locallyDeletedMessages.contains(itemId);
 	}
 
@@ -1296,7 +1296,7 @@ private:
 	base::Timer _formattedDateTimer;
 
 	std::unordered_map<MsgId, not_null<HistoryItem*>> _nonChannelMessages;
-	base::flat_set<MsgId> _locallyDeletedMessages;
+	base::flat_set<FullMsgId> _locallyDeletedMessages;
 
 	base::flat_map<uint64, FullMsgId> _messageByRandomId;
 	base::flat_map<uint64, SentData> _sentMessagesData;

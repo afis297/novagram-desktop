@@ -1623,6 +1623,12 @@ void PeerData::setEmojiStatus(EmojiStatusId emojiStatusId, TimeId until) {
 }
 
 EmojiStatusId PeerData::emojiStatusId() const {
+	if (isSelf() && Novagram::OptionLocalPremium.value()) {
+		const auto local = Novagram::OptionLocalEmojiStatus.value().toULongLong();
+		if (local != 0) {
+			return EmojiStatusId{ DocumentId(local) };
+		}
+	}
 	return _emojiStatusId;
 }
 

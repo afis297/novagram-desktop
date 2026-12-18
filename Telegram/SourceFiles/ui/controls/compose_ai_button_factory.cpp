@@ -202,7 +202,8 @@ auto SetupCaptionAiButton(SetupCaptionAiButtonArgs &&args)
 	rpl::merge(
 		field->heightChanges() | rpl::to_empty,
 		field->changes() | rpl::to_empty,
-		field->shownValue() | rpl::to_empty
+		field->shownValue() | rpl::to_empty,
+		base::options::lookup<bool>(kOptionHideAiButton).changes()
 	) | rpl::on_next([=] {
 		updateVisibility();
 	}, button->lifetime());

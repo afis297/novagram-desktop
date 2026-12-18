@@ -25,6 +25,8 @@ This file is part of Novagram Desktop Client.
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QTcpSocket>
 
+#include <set>
+
 namespace Novagram::Scanner {
 namespace {
 
@@ -79,22 +81,26 @@ void PruneOldScannerProxies() {
 	}
 }
 
+namespace {
+
+[[nodiscard]] QString NormalizeHost(QString host) {
+	host = host.trimmed().toLower();
+	while (host.endsWith('.')) {
+		host.chop(1);
+	}
+	return host;
+}
+
+} // namespace
+
 int DeduplicateProxies() {
 	auto list = Core::App().settings().proxy().list();
 	if (list.empty()) {
 		return 0;
 	}
 	const auto selected = Core::App().settings().proxy().selected();
-	auto normalizeHost = [](QString host) {
-		host = host.trimmed().toLower();
-		while (host.endsWith('.')) {
-			host.chop(1);
-		}
-		return host;
-	};
-
 	const auto selectedKey = selected
-		? (normalizeHost(selected.host) + u':' + QString::number(selected.port))
+		? (NormalizeHost(selected.host) + u':' + QString::number(selected.port))
 		: QString();
 
 	std::vector<MTP::ProxyData> deduped;
@@ -105,7 +111,7 @@ int DeduplicateProxies() {
 	MTP::ProxyData newSelected = selected;
 
 	for (auto p : list) {
-		const auto normHost = normalizeHost(p.host);
+		const auto normHost = NormalizeHost(p.host);
 		if (normHost.isEmpty() || p.port == 0) {
 			removedCount++;
 			listModified = true;
@@ -235,7 +241,12 @@ QStringList Engine::sources() const {
 
 bool Engine::addSource(const QString &url) {
 	const auto trimmed = url.trimmed();
-	if (trimmed.isEmpty() || _sources.contains(trimmed)) {
+	const QUrl parsed(trimmed);
+	const auto scheme = parsed.scheme().toLower();
+	if (trimmed.isEmpty()
+		|| (scheme != u"https"_q && scheme != u"http"_q)
+		|| parsed.host().isEmpty()
+		|| _sources.contains(trimmed)) {
 		return false;
 	}
 	_sources.append(trimmed);
@@ -258,6 +269,7 @@ bool Engine::isScanning() const {
 
 void Engine::stopScan() {
 	_scanning = false;
+	++_scanGeneration;
 	_candidates.clear();
 	_currentCandidateIndex = 0;
 	_activeSockets = 0;
@@ -297,6 +309,7 @@ void Engine::startScan(
 	_onLog = std::move(onLog);
 	_onDone = std::move(onDone);
 	_scanning = true;
+	++_scanGeneration;
 	_candidates.clear();
 	_currentCandidateIndex = 0;
 	_activeSockets = 0;
@@ -314,6 +327,7 @@ void Engine::startScan(
 void Engine::fetchNextSource() {
 	if (!_scanning) return;
 
+	const auto generation = _scanGeneration;
 	auto nam = new QNetworkAccessManager();
 	auto pendingCount = std::make_shared<int>(_sources.size());
 
@@ -326,15 +340,29 @@ void Engine::fetchNextSource() {
 	}
 
 	for (const auto &srcUrl : _sources) {
-		const auto req = QNetworkRequest(QUrl(srcUrl));
+		const QUrl parsed(srcUrl);
+		const auto scheme = parsed.scheme().toLower();
+		if (scheme != u"https"_q && scheme != u"http"_q) {
+			(*pendingCount)--;
+			if (*pendingCount <= 0) {
+				nam->deleteLater();
+				if (_scanning && generation == _scanGeneration && _candidates.empty()) {
+					stopScan();
+					if (_onDone) _onDone(0, 0);
+				}
+			}
+			continue;
+		}
+		auto req = QNetworkRequest(parsed);
+		req.setTransferTimeout(15000);
 		auto reply = nam->get(req);
 		QObject::connect(reply, &QNetworkReply::finished, [=]() {
 			reply->deleteLater();
-			if (reply->error() == QNetworkReply::NoError) {
-				const auto content = QString::fromUtf8(reply->readAll());
-				processSourceContent(content);
-			} else {
-				if (_onLog) {
+			if (_scanning && generation == _scanGeneration) {
+				if (reply->error() == QNetworkReply::NoError) {
+					const auto raw = reply->read(8 * 1024 * 1024);
+					processSourceContent(QString::fromUtf8(raw));
+				} else if (_onLog) {
 					_onLog(u"Ошибка загрузки %1: %2"_q.arg(srcUrl, reply->errorString()));
 				}
 			}
@@ -342,6 +370,9 @@ void Engine::fetchNextSource() {
 			(*pendingCount)--;
 			if (*pendingCount <= 0) {
 				nam->deleteLater();
+				if (!_scanning || generation != _scanGeneration) {
+					return;
+				}
 				if (_candidates.empty()) {
 					if (_onLog) _onLog(u"В источниках не найдено MTProto-прокси."_q);
 					stopScan();
@@ -366,53 +397,46 @@ void Engine::fetchNextSource() {
 }
 
 void Engine::processSourceContent(const QString &content) {
-	auto normalizeHost = [](QString host) {
-		host = host.trimmed();
-		while (host.endsWith('.')) {
-			host.chop(1);
-		}
-		return host;
-	};
-
 	// Parse tg://proxy?server=...&port=...&secret=...
 	static const auto kRegexTg = QRegularExpression(
 		u"(?:tg://proxy\\?|https://t.me/proxy\\?)([^\\s\"'<>]+)"_q);
+
+	auto seenKeys = std::set<QString>();
+	for (const auto &c : _candidates) {
+		seenKeys.insert(NormalizeHost(c.host) + u':' + QString::number(c.port));
+	}
+	const auto addCandidate = [&](const QString &server, uint port, const QString &secret) {
+		const auto norm = NormalizeHost(server);
+		if (norm.isEmpty() || port == 0 || port > 65535) {
+			return;
+		}
+		const auto key = norm + u':' + QString::number(port);
+		if (!seenKeys.emplace(key).second) {
+			return;
+		}
+		MTP::ProxyData p;
+		p.type = MTP::ProxyData::Type::Mtproto;
+		p.host = server;
+		p.port = uint16(port);
+		p.password = secret;
+		p.source = 1; // Scanner
+		if (!p.valid() || !MTP::DcOptions::ValidateSecret(p.secretFromMtprotoPassword())) {
+			return;
+		}
+		_candidates.push_back(std::move(p));
+	};
 
 	auto matchIt = kRegexTg.globalMatch(content);
 	while (matchIt.hasNext()) {
 		const auto match = matchIt.next();
 		const auto queryStr = match.captured(1);
 		const auto query = QUrlQuery(queryStr);
-		const auto server = normalizeHost(query.queryItemValue(u"server"_q));
+		const auto server = NormalizeHost(query.queryItemValue(u"server"_q));
 		const auto port = query.queryItemValue(u"port"_q).toUInt();
 		const auto secret = (query.hasQueryItem(u"secret"_q)
 			? query.queryItemValue(u"secret"_q)
 			: query.queryItemValue(u"password"_q)).trimmed();
-
-		if (!server.isEmpty() && port > 0) {
-			MTP::ProxyData p;
-			p.type = MTP::ProxyData::Type::Mtproto;
-			p.host = server;
-			p.port = port;
-			p.password = secret;
-			p.source = 1; // Scanner
-
-			if (!p.valid() || !MTP::DcOptions::ValidateSecret(p.secretFromMtprotoPassword())) {
-				continue;
-			}
-
-			const auto norm = server.toLower();
-			bool exists = false;
-			for (const auto &c : _candidates) {
-				if (c.host.toLower() == norm && c.port == p.port) {
-					exists = true;
-					break;
-				}
-			}
-			if (!exists) {
-				_candidates.push_back(p);
-			}
-		}
+		addCandidate(server, port, secret);
 	}
 
 	// Also parse host:port:secret format
@@ -421,40 +445,17 @@ void Engine::processSourceContent(const QString &content) {
 	auto dirIt = kRegexDirect.globalMatch(content);
 	while (dirIt.hasNext()) {
 		const auto match = dirIt.next();
-		const auto server = normalizeHost(match.captured(1));
+		const auto server = NormalizeHost(match.captured(1));
 		const auto port = match.captured(2).toUInt();
 		const auto secret = match.captured(3).trimmed();
-
-		if (!server.isEmpty() && port > 0) {
-			MTP::ProxyData p;
-			p.type = MTP::ProxyData::Type::Mtproto;
-			p.host = server;
-			p.port = port;
-			p.password = secret;
-			p.source = 1; // Scanner
-
-			if (!p.valid() || !MTP::DcOptions::ValidateSecret(p.secretFromMtprotoPassword())) {
-				continue;
-			}
-
-			const auto norm = server.toLower();
-			bool exists = false;
-			for (const auto &c : _candidates) {
-				if (c.host.toLower() == norm && c.port == p.port) {
-					exists = true;
-					break;
-				}
-			}
-			if (!exists) {
-				_candidates.push_back(p);
-			}
-		}
+		addCandidate(server, port, secret);
 	}
 }
 
 void Engine::testCandidate(const MTP::ProxyData &proxy) {
 	if (!_scanning) return;
 
+	const auto generation = _scanGeneration;
 	_activeSockets++;
 	auto socket = new QTcpSocket();
 	auto timer = new QTimer();
@@ -462,16 +463,22 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 
 	auto elapsed = std::make_shared<QElapsedTimer>();
 	elapsed->start();
+	auto settled = std::make_shared<bool>(false);
 
 	auto cleanup = [=]() {
+		if (*settled) return false;
+		*settled = true;
 		timer->stop();
+		timer->disconnect();
 		timer->deleteLater();
+		socket->disconnect();
 		socket->abort();
 		socket->deleteLater();
+		return true;
 	};
 
-	auto proceedNext = [this]() {
-		if (!_scanning) {
+	auto proceedNext = [this, generation]() {
+		if (!_scanning || generation != _scanGeneration) {
 			return;
 		}
 		_activeSockets--;
@@ -494,8 +501,11 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 	};
 
 	QObject::connect(socket, &QTcpSocket::connected, [=]() {
+		if (!cleanup()) return;
+		if (!_scanning || generation != _scanGeneration) {
+			return;
+		}
 		const auto pingMs = int(elapsed->elapsed());
-		cleanup();
 
 		// Add or update in proxy list
 		auto aliveProxy = proxy;
@@ -510,13 +520,9 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 
 		auto list = Core::App().settings().proxy().list();
 		bool found = false;
-		const auto normAlive = aliveProxy.host.trimmed().toLower();
+		const auto normAlive = NormalizeHost(aliveProxy.host);
 		for (auto &existing : list) {
-			auto normExisting = existing.host.trimmed().toLower();
-			while (normExisting.endsWith('.')) {
-				normExisting.chop(1);
-			}
-			if (normExisting == normAlive && existing.port == aliveProxy.port) {
+			if (NormalizeHost(existing.host) == normAlive && existing.port == aliveProxy.port) {
 				existing.lastPingMs = pingMs;
 				existing.lastCheck = aliveProxy.lastCheck;
 				found = true;
@@ -539,7 +545,7 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 	});
 
 	auto onFail = [=]() {
-		cleanup();
+		if (!cleanup()) return;
 		proceedNext();
 	};
 

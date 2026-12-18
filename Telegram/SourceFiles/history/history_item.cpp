@@ -1566,6 +1566,10 @@ void HistoryItem::setServiceText(PreparedServiceText &&prepared) {
 	const auto data = Get<HistoryServiceData>();
 	const auto had = !_text.empty();
 	_text = std::move(prepared.text);
+	if (Novagram::ShowServiceTime() && _date > 0) {
+		_text.text += u" · "_q + QDateTime::fromSecsSinceEpoch(
+			_date).time().toString(u"hh:mm"_q);
+	}
 	data->textLinks = std::move(prepared.links);
 	if (had) {
 		_history->owner().requestItemTextRefresh(this);
@@ -2562,35 +2566,6 @@ void HistoryItem::applyEdition(HistoryMessageEdition &&edition) {
 		: checkedMedia
 		? edition.textWithEntities
 		: EnsureNonEmpty(edition.textWithEntities);
-	const auto keepScope = history()->peer->isUser()
-		? Novagram::Keep::Scope::User
-		: history()->peer->isBroadcast()
-		? Novagram::Keep::Scope::Channel
-		: Novagram::Keep::Scope::Group;
-	if (Novagram::Keep::KeepEdited(history()->peer->id.value, keepScope)
-		&& !out()
-		&& !updatingSavedLocalEdit
-		&& !Novagram::E2ee::LooksEncrypted(updatedText.text)) {
-		const auto old = originalText();
-		if (!old.text.isEmpty() && old.text != updatedText.text) {
-			const auto marker = u"\n\n✏️ [Было: "_q;
-			const auto idx = old.text.indexOf(marker);
-			const auto prevText = (idx >= 0) ? old.text.mid(0, idx) : old.text;
-			Novagram::EditHistory::Record(
-				history()->peer->id.value,
-				id.bare,
-				prevText,
-				edition.editDate);
-			if (!updatedText.text.contains(marker)) {
-				if (idx >= 0) {
-					const auto existingHistory = old.text.mid(idx);
-					updatedText.text.append(existingHistory + u"\n✏️ [Было: "_q + prevText + u']');
-				} else {
-					updatedText.text.append(marker + old.text + u']');
-				}
-			}
-		}
-	}
 	auto serviceText = (!edition.richPage
 		&& !checkedMedia
 		&& edition.textWithEntities.empty()
@@ -4296,7 +4271,7 @@ bool HistoryItem::isE2eeEncrypted() const {
 }
 
 bool HistoryItem::hasTags() const {
-	return Novagram::Tags::HasAnyTags(id);
+	return history()->peer->isSelf() && Novagram::Tags::HasAnyTags(id);
 }
 
 const TextWithEntities &HistoryItem::originalText() const {
@@ -4306,12 +4281,15 @@ const TextWithEntities &HistoryItem::originalText() const {
 	}
 	const auto &baseText = [&]() -> const TextWithEntities& {
 		if (Novagram::E2ee::LooksEncrypted(_text.text)) {
-			if (_e2eeDecryptedText.text.isEmpty()) {
+			const auto epoch = Novagram::E2ee::CacheEpoch();
+			if (_e2eeDecryptedText.text.isEmpty() || _e2eeDecryptedEpoch != epoch) {
 				const auto decrypted = Novagram::E2ee::DecryptForDisplay(
 					&history()->session(),
 					history()->peer->id,
-					_text.text);
+					_text.text,
+					out());
 				_e2eeDecryptedText = { decrypted, {} };
+				_e2eeDecryptedEpoch = epoch;
 			}
 			return _e2eeDecryptedText;
 		}
@@ -4372,7 +4350,7 @@ TextWithEntities HistoryItem::translatedTextWithLocalEntities() const {
 		}
 	}
 
-	if (Novagram::Tags::HasAnyTags(id)) {
+	if (history()->peer->isSelf() && Novagram::Tags::HasAnyTags(id)) {
 		const auto tags = Novagram::Tags::GetMessageTags(id);
 		if (!tags.isEmpty()) {
 			QString tagSuffix;
@@ -5785,19 +5763,74 @@ bool HistoryItem::changeReactions(const MTPMessageReactions *reactions) {
 		}
 		return _reactions->clearCloudData();
 	};
+	const auto localTags = (_history->peer->isSelf()
+		&& Novagram::OptionLocalPremium.value()
+		&& IsServerMsgId(id))
+		? Novagram::Tags::GetReactionTagsForMessage(id)
+		: QStringList();
 	if (!reactions) {
 		_flags &= ~MessageFlag::CanViewReactions;
 		if (_history->peer->isSelf()) {
 			_flags |= MessageFlag::ReactionsAreTags;
 		}
+		if (!localTags.isEmpty()) {
+			QVector<MTPReactionCount> mergedList;
+			int order = 0;
+			for (const auto &tagKey : localTags) {
+				const auto tagId = Data::ReactionFromEntityData(tagKey);
+				if (!tagId.empty() && !tagId.paid()) {
+					mergedList.push_back(MTP_reactionCount(
+						MTP_flags(MTPDreactionCount::Flag::f_chosen_order),
+						MTP_int(order++),
+						Data::ReactionToMTP(tagId),
+						MTP_int(1)));
+				}
+			}
+			if (!mergedList.isEmpty()) {
+				if (!_reactions) {
+					_reactions = std::make_unique<Data::MessageReactions>(this);
+				}
+				return _reactions->change(mergedList, {}, {}, false);
+			}
+		}
 		return changeToEmpty();
 	}
 	const auto &data = reactions->data();
-	const auto empty = data.vresults().v.isEmpty();
+	auto list = data.vresults().v;
+	if (!localTags.isEmpty()) {
+		_flags |= MessageFlag::ReactionsAreTags;
+		int maxOrder = 0;
+		for (const auto &rc : list) {
+			rc.match([&](const MTPDreactionCount &d) {
+				if (const auto ch = d.vchosen_order()) {
+					maxOrder = std::max(maxOrder, ch->v + 1);
+				}
+			});
+		}
+		for (const auto &tagKey : localTags) {
+			const auto tagId = Data::ReactionFromEntityData(tagKey);
+			if (tagId.empty() || tagId.paid()) {
+				continue;
+			}
+			const auto exists = ranges::any_of(list, [&](const MTPReactionCount &rc) {
+				return rc.match([&](const MTPDreactionCount &d) {
+					return Data::ReactionFromMTP(d.vreaction()) == tagId;
+				});
+			});
+			if (!exists) {
+				list.push_back(MTP_reactionCount(
+					MTP_flags(MTPDreactionCount::Flag::f_chosen_order),
+					MTP_int(maxOrder++),
+					Data::ReactionToMTP(tagId),
+					MTP_int(1)));
+			}
+		}
+	}
+	const auto empty = list.isEmpty();
 	if (data.is_reactions_as_tags()
 		|| (empty && _history->peer->isSelf())) {
 		_flags |= MessageFlag::ReactionsAreTags;
-	} else {
+	} else if (localTags.isEmpty()) {
 		_flags &= ~MessageFlag::ReactionsAreTags;
 	}
 	if (data.is_can_see_list()) {
@@ -5811,7 +5844,6 @@ bool HistoryItem::changeReactions(const MTPMessageReactions *reactions) {
 		_reactions = std::make_unique<Data::MessageReactions>(this);
 	}
 	const auto min = data.is_min();
-	const auto &list = data.vresults().v;
 	const auto &recent = data.vrecent_reactions().value_or_empty();
 	const auto &top = data.vtop_reactors().value_or_empty();
 	if (min && hasUnreadReaction()) {

@@ -538,6 +538,31 @@ void DownloadManager::clearIfFinished() {
 	}
 }
 
+void DownloadManager::clearCompleted() {
+	for (auto &[session, data] : _sessions) {
+		if (data.downloaded.empty()) {
+			continue;
+		}
+		for (auto &id : data.downloaded) {
+			const auto object = id.object.get();
+			const auto item = object ? object->item.get() : nullptr;
+			const auto document = object ? object->document : nullptr;
+			if (document) {
+				_generatedDocuments.remove(document);
+			}
+			if (item) {
+				_loaded.remove(item);
+				_generated.remove(item);
+				_loadedRemoved.fire_copy(item);
+			}
+		}
+		data.downloaded.clear();
+		data.resolveNeeded = 0;
+		data.resolveSentTotal = 0;
+		writePostponed(session);
+	}
+}
+
 void DownloadManager::deleteFiles(const std::vector<GlobalMsgId> &ids) {
 	auto descriptor = DeleteFilesDescriptor();
 	for (const auto &id : ids) {

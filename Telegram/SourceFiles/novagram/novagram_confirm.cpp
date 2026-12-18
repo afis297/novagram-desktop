@@ -5,18 +5,79 @@ This file is part of Novagram Desktop Client.
 
 #include "novagram/novagram_options.h"
 
+#include "chat_helpers/stickers_lottie.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "data/stickers/data_stickers.h"
 #include "data/stickers/data_stickers_set.h"
 #include "lang/lang_instance.h"
+#include "main/main_session.h"
 #include "boxes/abstract_box.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/image/image.h"
 #include "ui/layers/show.h"
+#include "ui/painter.h"
+#include "ui/rp_widget.h"
 #include "window/window_session_controller.h"
 
 namespace Novagram::Confirm {
 namespace {
+
+[[nodiscard]] object_ptr<Ui::RpWidget> MakePreview(
+		not_null<DocumentData*> document,
+		bool sticker) {
+	auto result = object_ptr<Ui::RpWidget>(nullptr);
+	const auto raw = result.data();
+	raw->setFixedSize(150, 150);
+
+	const auto media = document->createMediaView();
+	const auto origin = sticker
+		? document->stickerSetOrigin()
+		: Data::FileOrigin();
+	if (sticker) {
+		media->thumbnailWanted(origin);
+		media->checkStickerSmall();
+	} else {
+		media->thumbnailWanted(origin);
+	}
+	document->session().downloaderTaskFinished(
+	) | rpl::on_next([=] {
+		raw->update();
+	}, raw->lifetime());
+
+	raw->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(raw);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto rect = QRect(QPoint(), raw->size());
+		const auto drawImage = [&](const QImage &image) {
+			if (image.isNull()) {
+				return false;
+			}
+			const auto scaled = image.size().scaled(
+				rect.size(),
+				Qt::KeepAspectRatio);
+			auto target = QRect(QPoint(), scaled);
+			target.moveCenter(rect.center());
+			p.drawImage(target, image);
+			return true;
+		};
+		if (sticker) {
+			if (const auto image = media->getStickerSmall()) {
+				if (drawImage(image->original())) {
+					return;
+				}
+			}
+			ChatHelpers::PaintStickerThumbnailPath(p, media.get(), rect);
+		} else if (const auto image = media->thumbnail()) {
+			drawImage(image->original());
+		}
+	}, raw->lifetime());
+
+	return result;
+}
 
 [[nodiscard]] bool IsRussian() {
 	// Confirmation boxes are built per send, not per frame, so a plain check
@@ -95,6 +156,7 @@ void Ask(
 		.text = text,
 		.confirmed = std::move(confirmed),
 		.confirmText = send,
+		.preview = MakePreview(document, sticker),
 	});
 
 	if (controller) {

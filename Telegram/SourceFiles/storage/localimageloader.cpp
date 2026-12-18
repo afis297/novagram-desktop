@@ -7,7 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/localimageloader.h"
 
+#include "novagram/novagram_options.h"
 #include "api/api_sending.h"
+#include <QtCore/QUuid>
 #include "api/api_text_entities.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -188,7 +190,8 @@ struct PreparedFileThumbnail {
 		QImage &full,
 		const QByteArray &bytes,
 		const QByteArray &format) {
-	if (!bytes.isEmpty()
+	if (!Novagram::OptionStripExifOnSend.value()
+		&& !bytes.isEmpty()
 		&& (bytes.size()
 			<= full.width() * full.height() * kRecompressAfterBpp / 8)
 		&& (format == u"jpeg"_q)) {
@@ -969,11 +972,15 @@ void FileLoadTask::process(ProcessArgs &&args) {
 	QImage goodThumbnail;
 	QByteArray goodThumbnailBytes;
 
+	QString effectiveName = _displayName.isEmpty() ? filename : _displayName;
+	if (Novagram::OptionAnonymizeFilenames.value() && _type != SendMediaType::Audio) {
+		const auto dot = effectiveName.lastIndexOf('.');
+		const auto ext = (dot >= 0) ? effectiveName.mid(dot) : QString();
+		effectiveName = QUuid::createUuid().toString(QUuid::Id128).left(12) + ext;
+	}
 	auto attributes = QVector<MTPDocumentAttribute>(
 		1,
-		MTP_documentAttributeFilename(MTP_string(_displayName.isEmpty()
-			? filename
-			: _displayName)));
+		MTP_documentAttributeFilename(MTP_string(effectiveName)));
 
 	auto thumbnail = PreparedFileThumbnail();
 

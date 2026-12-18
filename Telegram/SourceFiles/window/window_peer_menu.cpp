@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_peer_menu.h"
 
+#include "novagram/novagram_options.h"
 #include "novagram/novagram_e2ee.h"
 #include "novagram/novagram_e2ee_box.h"
 #include "novagram/novagram_adblock.h"
@@ -231,6 +232,39 @@ constexpr auto kArchivedToastDuration = crl::time(5000);
 	// placement actions (archive / pin / add-to-folder) don't apply to it.
 	const auto info = history ? history->communityListInfo() : nullptr;
 	return info && info->collapsedInDialogs();
+}
+
+void AddGoToFirstMessage(
+		not_null<Window::SessionController*> controller,
+		PeerData *peer,
+		Data::Thread *thread,
+		const PeerMenuCallback &addAction) {
+	if (!Novagram::OptionGoToFirstMessage.value() || (!peer && !thread)) {
+		return;
+	}
+	const auto weak = base::make_weak(controller);
+	const auto weakThread = base::make_weak(thread);
+	const auto peerId = peer ? peer->id : PeerId();
+	addAction(u"К первому сообщению"_q, [=] {
+		const auto strong = weak.get();
+		if (!strong) {
+			return;
+		}
+		if (const auto strongThread = weakThread.get()) {
+			const auto firstId = strongThread->topicRootId()
+				? strongThread->topicRootId()
+				: MsgId(1);
+			strong->showThread(
+				strongThread,
+				firstId,
+				Window::SectionShow::Way::ClearStack);
+		} else if (peerId) {
+			strong->showPeerHistory(
+				peerId,
+				Window::SectionShow::Way::ClearStack,
+				MsgId(1));
+		}
+	}, &st::menuIconExpand);
 }
 
 [[nodiscard]] QString LookupMemberRank(
@@ -697,6 +731,7 @@ void Filler::addPostStory() {
 	if (!_peer
 		|| _topic
 		|| _sublist
+		|| Novagram::DisableStories()
 		|| !Media::Stories::CanPostStory(_peer)) {
 		return;
 	}
@@ -708,7 +743,11 @@ void Filler::addPostStory() {
 }
 
 void Filler::addStoryDrafts() {
-	if (!_peer || _topic || _sublist || !_peer->isSelf()) {
+	if (!_peer
+		|| _topic
+		|| _sublist
+		|| Novagram::DisableStories()
+		|| !_peer->isSelf()) {
 		return;
 	}
 	const auto controller = _controller;
@@ -719,7 +758,7 @@ void Filler::addStoryDrafts() {
 
 void Filler::addStoryArchive() {
 	const auto channel = _peer ? _peer->asChannel() : nullptr;
-	if (!channel || !channel->canEditStories()) {
+	if (!channel || !channel->canEditStories() || Novagram::DisableStories()) {
 		return;
 	}
 	const auto controller = _controller;
@@ -1932,6 +1971,7 @@ void Filler::fillChatsListActions() {
 	}
 	addCreateTopic();
 	addInfo();
+	AddGoToFirstMessage(_controller, _peer, _thread, _addAction);
 	addViewAsMessages();
 	const auto &all = _peer->forum()->topicsList()->indexed()->all();
 	if (all.size() > kTopicsSearchMinCount) {
@@ -2025,6 +2065,7 @@ void Filler::fillHistoryActions() {
 	addToggleMuteSubmenu(true);
 	addCreateTopic();
 	addInfo();
+	AddGoToFirstMessage(_controller, _peer, _thread, _addAction);
 	addNovagramE2ee();
 	addNovagramAdBlock();
 	addNovagramKeep();
@@ -2302,13 +2343,15 @@ void Filler::addNovagramE2ee() {
 	const auto state = Novagram::E2ee::PeerState(session, peerId);
 	if (state == Novagram::E2ee::State::Ready) {
 		const auto enabled = Novagram::E2ee::IsEnabled(session, peerId);
-		_addAction(
-			enabled ? u"Отключить шифрование"_q : u"Включить шифрование"_q,
-			[=] {
-				Novagram::E2ee::SetEnabled(session, peerId, !enabled);
-				Ui::Toast::Show(enabled ? u"Шифрование отключено"_q : u"Шифрование включено"_q);
-			},
-			&st::menuIconLock);
+		if (Novagram::E2ee::IsVerified(session, peerId)) {
+			_addAction(
+				enabled ? u"Отключить шифрование"_q : u"Включить шифрование"_q,
+				[=] {
+					Novagram::E2ee::SetEnabled(session, peerId, !enabled);
+					Ui::Toast::Show(enabled ? u"Шифрование отключено"_q : u"Шифрование включено"_q);
+				},
+				&st::menuIconLock);
+		}
 	}
 	_addAction(
 		Novagram::E2ee::MenuLabel(session, peerId),
@@ -2338,10 +2381,30 @@ void Filler::addNovagramKeep() {
 	const auto isRu = Lang::Id().startsWith(u"ru"_q);
 	const auto peerId = _peer->id.value;
 	const auto controller = _controller;
+	const auto topic = _thread ? _thread->asTopic() : nullptr;
+	const auto topicId = topic ? qint64(topic->rootId().bare) : qint64(0);
 	_addAction(PeerMenuCallback::Args{
 		.text = isRu ? u"Сохранение сообщений"_q : u"Keep messages"_q,
 		.icon = &st::menuIconRestore,
 		.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
+			menu->addAction(
+				isRu ? u"Удалённые сообщения"_q : u"Deleted messages"_q,
+				crl::guard(controller, [=] {
+					Novagram::Deleted::ShowDeletedBox(controller, peerId, topicId);
+				}),
+				&st::menuIconArchive);
+			if (Novagram::Deleted::HasForPeer(peerId)) {
+				menu->addAction(
+					isRu ? u"Очистить удалённые"_q : u"Clear deleted"_q,
+					crl::guard(controller, [=] {
+						const auto count = Novagram::Deleted::ClearForPeer(peerId, topicId);
+						Ui::Toast::Show(isRu
+							? u"Удалено из сохранённых: %1"_q.arg(count)
+							: u"Removed from saved: %1"_q.arg(count));
+					}),
+					&st::menuIconClear);
+			}
+			menu->addSeparator();
 			const auto mode = Novagram::Keep::GetMode(peerId);
 			const auto delOv = Novagram::Keep::GetDeletedOverride(peerId);
 			const auto editOv = Novagram::Keep::GetEditedOverride(peerId);

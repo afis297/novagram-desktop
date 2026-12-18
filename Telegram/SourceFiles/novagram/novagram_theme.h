@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include <QtCore/QString>
+#include <QtGui/QColor>
 
 namespace Novagram {
 
@@ -31,5 +32,25 @@ void SetEnd4SyncEnabled(bool enabled);
 bool GenerateAndApplyEnd4Theme();
 void StartEnd4Watcher();
 void CheckEnd4SyncStartup();
+
+// Noctalia Shell Integration (palette from GTK colors.css)
+[[nodiscard]] QString NoctaliaThemePath();
+[[nodiscard]] bool NoctaliaAvailable();
+[[nodiscard]] bool NoctaliaSyncApplied();
+[[nodiscard]] bool NoctaliaSyncEnabled();
+void SetNoctaliaSyncEnabled(bool enabled);
+bool GenerateAndApplyNoctaliaTheme();
+void StartNoctaliaWatcher();
+void CheckNoctaliaSyncStartup();
+
+// Contrasting color for the "recently online" dot that stays distinct from
+// the theme accent and background in every theme.
+[[nodiscard]] QColor RecentOnlineDotColor(
+	const QColor &onlineColor,
+	const QColor &background);
+
+bool ApplyForkTheme(const QString &id);
+[[nodiscard]] QString CurrentSyncThemeName();
+bool ApplySyncThemeName(const QString &name);
 
 } // namespace Novagram

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_list_widget.h"
 
+#include "novagram/novagram_options.h"
+
 #include "api/api_views.h"
 #include "api/api_who_reacted.h"
 #include "apiwrap.h"
@@ -996,6 +998,11 @@ void ListWidget::refreshRows(const Data::MessagesSlice &old) {
 			// model, so they take no space and no timeline slot.
 			if (Novagram::Filters::ShouldHide(item)) {
 				return;
+			}
+			if (Novagram::OptionHideBlockedMessages.value()) {
+				if (const auto user = item->from()->asUser(); user && user->isBlocked()) {
+					return;
+				}
 			}
 			if (_slice.nearestToAround == fullId) {
 				nearestIndex = int(_items.size());
@@ -4490,7 +4497,9 @@ void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 			replyToMessageRequestNotify({ _overElement->data()->fullId() });
 		} break;
 		case DoubleClickQuickAction::React: {
-			toggleFavoriteReaction(_overElement);
+			if (!Novagram::OptionDisableQuickReaction.value()) {
+				toggleFavoriteReaction(_overElement);
+			}
 		} break;
 		default: break;
 		}
