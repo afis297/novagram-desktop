@@ -2405,24 +2405,24 @@ void Filler::addNovagramKeep() {
 					&st::menuIconClear);
 			}
 			menu->addSeparator();
-			const auto mode = Novagram::Keep::GetMode(peerId);
-			const auto delOv = Novagram::Keep::GetDeletedOverride(peerId);
-			const auto editOv = Novagram::Keep::GetEditedOverride(peerId);
+			const auto mode = Novagram::Keep::GetMode(peerId, topicId);
+			const auto delOv = Novagram::Keep::GetDeletedOverride(peerId, topicId);
+			const auto editOv = Novagram::Keep::GetEditedOverride(peerId, topicId);
 			const auto mark = [](bool active) {
 				return active ? u"✓ "_q : QString();
 			};
 			menu->addAction(
 				mark(mode == Novagram::Keep::Mode::Inherit && !delOv && !editOv)
 					+ (isRu ? u"По умолчанию"_q : u"Default"_q),
-				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Inherit); });
+				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Inherit, topicId); });
 			menu->addAction(
 				mark(mode == Novagram::Keep::Mode::Always)
 					+ (isRu ? u"Всегда сохранять"_q : u"Always keep"_q),
-				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Always); });
+				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Always, topicId); });
 			menu->addAction(
 				mark(mode == Novagram::Keep::Mode::Never)
 					+ (isRu ? u"Не сохранять"_q : u"Never keep"_q),
-				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Never); });
+				[=] { Novagram::Keep::SetMode(peerId, Novagram::Keep::Mode::Never, topicId); });
 			menu->addSeparator();
 			menu->addAction(
 				(delOv == true
@@ -2436,7 +2436,7 @@ void Filler::addNovagramKeep() {
 						: (delOv == true)
 						? std::optional<bool>(false)
 						: std::nullopt;
-					Novagram::Keep::SetDeletedOverride(peerId, next);
+					Novagram::Keep::SetDeletedOverride(peerId, next, topicId);
 				});
 			menu->addAction(
 				(editOv == true
@@ -2450,7 +2450,7 @@ void Filler::addNovagramKeep() {
 						: (editOv == true)
 						? std::optional<bool>(false)
 						: std::nullopt;
-					Novagram::Keep::SetEditedOverride(peerId, next);
+					Novagram::Keep::SetEditedOverride(peerId, next, topicId);
 				});
 			menu->addSeparator();
 			const auto ghostMode = Novagram::Ghost::GetMode(peerId);

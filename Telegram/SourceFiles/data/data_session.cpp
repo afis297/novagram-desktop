@@ -3222,7 +3222,8 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 			: Novagram::Keep::Scope::Group;
 		if (Novagram::Keep::KeepEdited(
 				existing->history()->peer->id.value,
-				scope)
+				scope,
+				existing->topicRootId().bare)
 			&& !existing->out()
 			&& !existing->isLocal()
 			&& !edition.isEditHide
@@ -3556,7 +3557,10 @@ void Session::processMessagesDeleted(
 				? Novagram::Keep::Scope::Channel
 				: Novagram::Keep::Scope::Group;
 			history->rememberDeletedMessage(messageId.v);
-			if (Novagram::Keep::KeepDeleted(history->peer->id.value, scope)
+			if (Novagram::Keep::KeepDeleted(
+					history->peer->id.value,
+					scope,
+					i->second->topicRootId().bare)
 				&& !isLocallyDeleted(fullId)
 				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
 				Novagram::Deleted::MarkKept(fullId);
@@ -3616,7 +3620,10 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 			const auto scope = history->peer->isUser()
 				? Novagram::Keep::Scope::User
 				: Novagram::Keep::Scope::Group;
-			if (Novagram::Keep::KeepDeleted(history->peer->id.value, scope)
+			if (Novagram::Keep::KeepDeleted(
+					history->peer->id.value,
+					scope,
+					item->topicRootId().bare)
 				&& !isLocallyDeleted(fullId)
 				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
 				Novagram::Deleted::MarkKept(fullId);

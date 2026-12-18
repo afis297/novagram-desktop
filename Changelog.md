@@ -2,6 +2,12 @@
 
 Кратко: что и зачем изменили. Новое сверху. Одна строка на изменение, без воды.
 
+## 2026-12-18 — правила сохранения для топиков и фикс краша отправки GIF
+
+- `novagram/novagram_keep.h/.cpp`: per-chat/per-topic правила `KeepDeleted`/`KeepEdited` (`dialogId:topicId`) с приоритетом топик → чат → глобальный переключатель; отдельные always/off-наборы для удалённых и правок, синхронизация по `/api/keep` и экспорт/импорт JSON поддерживают topic-наборы (старые данные совместимы).
+- `data/data_session.cpp`, `window/window_peer_menu.cpp`: удаление/правка сообщений и меню «Сохранение сообщений» учитывают `topicRootId()` открытого топика; в окне настроек показаны topic-исключения с возможностью сброса.
+- `novagram/novagram_confirm.cpp`: `MakePreview` создаёт `Ui::RpWidget` через типизированный `QWidget* nullptr` — раньше `nullptr` выбирал пустой `object_ptr`, `raw` был null и отправка GIF/стикеров падала в `QWidget::setFixedSize` (SIGSEGV).
+
 ## 2026-12-17 — паритет функций: загрузки, папки, Stories, ИИ, Classic UI
 
 - `ui/controls/download_bar.cpp/.h`: в нижней панели загрузок показываются скорость и оставшееся время (ETA) вместе с прогрессом; `data/data_download_manager.h/.cpp`: `clearCompleted()` очищает историю завершённых загрузок без удаления файлов; `info/downloads/info_downloads_widget.cpp`: в меню панели «Загрузки» добавлены «Очистить историю» и отмена активных загрузок, история завершённых по-прежнему хранится в аккаунте.

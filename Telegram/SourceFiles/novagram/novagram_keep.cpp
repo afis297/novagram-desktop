@@ -68,6 +68,97 @@ QSet<quint64> &EditedOffRef() {
 	return set;
 }
 
+QSet<QString> &TopicDeletedAlwaysRef() {
+	static QSet<QString> set;
+	return set;
+}
+
+QSet<QString> &TopicEditedAlwaysRef() {
+	static QSet<QString> set;
+	return set;
+}
+
+QSet<QString> &TopicDeletedOffRef() {
+	static QSet<QString> set;
+	return set;
+}
+
+QSet<QString> &TopicEditedOffRef() {
+	static QSet<QString> set;
+	return set;
+}
+
+[[nodiscard]] QString MakeTopicKey(quint64 dialogId, qint64 topicId) {
+	return QString::number(dialogId) + u":"_q + QString::number(topicId);
+}
+
+[[nodiscard]] bool ParseTopicKey(
+		const QString &key,
+		quint64 *dialogId,
+		qint64 *topicId) {
+	const auto colon = key.indexOf(u':');
+	if (colon <= 0 || colon + 1 >= key.size()) {
+		return false;
+	}
+	bool dialogOk = false;
+	bool topicOk = false;
+	const auto dialog = key.left(colon).toULongLong(&dialogOk);
+	const auto topic = key.mid(colon + 1).toLongLong(&topicOk);
+	if (!dialogOk || !topicOk || !dialog) {
+		return false;
+	}
+	if (dialogId) *dialogId = dialog;
+	if (topicId) *topicId = topic;
+	return true;
+}
+
+[[nodiscard]] QSet<QString> TopicSetFromJson(const QJsonArray &arr) {
+	QSet<QString> result;
+	for (const auto &value : arr) {
+		const auto wire = value.toString();
+		const auto colon = wire.indexOf(u':');
+		if (colon <= 0 || colon + 1 >= wire.size()) {
+			continue;
+		}
+		bool topicOk = false;
+		const auto topic = wire.mid(colon + 1).toLongLong(&topicOk);
+		if (!topicOk) {
+			continue;
+		}
+		const auto dialog = FromWireValue(QJsonValue(wire.left(colon)));
+		if (!dialog) {
+			continue;
+		}
+		result.insert(MakeTopicKey(dialog, topic));
+	}
+	return result;
+}
+
+[[nodiscard]] QJsonArray TopicSetToWire(const QSet<QString> &set) {
+	QJsonArray arr;
+	for (const auto &key : set) {
+		quint64 dialog = 0;
+		qint64 topic = 0;
+		if (ParseTopicKey(key, &dialog, &topic)) {
+			arr.append(ToWirePeerId(dialog) + u":"_q + QString::number(topic));
+		}
+	}
+	return arr;
+}
+
+void MergeTopicArr(
+		const QJsonArray &arr,
+		QSet<QString> &dst,
+		const QSet<QString> &off,
+		int *changed) {
+	for (const auto &key : TopicSetFromJson(arr)) {
+		if (!off.contains(key) && !dst.contains(key)) {
+			dst.insert(key);
+			++(*changed);
+		}
+	}
+}
+
 [[nodiscard]] QSet<quint64> BothAlways() {
 	auto result = DeletedAlwaysRef();
 	result.intersect(EditedAlwaysRef());
@@ -108,6 +199,10 @@ void Load() {
 		: legacyAlways;
 	DeletedOffRef() = FromArray(obj.value(u"deleted_off"_q).toArray());
 	EditedOffRef() = FromArray(obj.value(u"edited_off"_q).toArray());
+	TopicDeletedAlwaysRef() = TopicSetFromJson(obj.value(u"topic_deleted_always"_q).toArray());
+	TopicEditedAlwaysRef() = TopicSetFromJson(obj.value(u"topic_edited_always"_q).toArray());
+	TopicDeletedOffRef() = TopicSetFromJson(obj.value(u"topic_deleted_off"_q).toArray());
+	TopicEditedOffRef() = TopicSetFromJson(obj.value(u"topic_edited_off"_q).toArray());
 }
 
 void Save() {
@@ -117,6 +212,10 @@ void Save() {
 	obj.insert(u"edited_always"_q, ToArray(EditedAlwaysRef()));
 	obj.insert(u"deleted_off"_q, ToArray(DeletedOffRef()));
 	obj.insert(u"edited_off"_q, ToArray(EditedOffRef()));
+	obj.insert(u"topic_deleted_always"_q, TopicSetToWire(TopicDeletedAlwaysRef()));
+	obj.insert(u"topic_edited_always"_q, TopicSetToWire(TopicEditedAlwaysRef()));
+	obj.insert(u"topic_deleted_off"_q, TopicSetToWire(TopicDeletedOffRef()));
+	obj.insert(u"topic_edited_off"_q, TopicSetToWire(TopicEditedOffRef()));
 
 	QSaveFile file(ConfigFilePath());
 	if (!file.open(QIODevice::WriteOnly)) {
@@ -126,8 +225,17 @@ void Save() {
 	file.commit();
 }
 
-bool KeepDeleted(quint64 dialogId, Scope scope) {
+bool KeepDeleted(quint64 dialogId, Scope scope, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		if (TopicDeletedOffRef().contains(key)) {
+			return false;
+		}
+		if (TopicDeletedAlwaysRef().contains(key)) {
+			return true;
+		}
+	}
 	if (DeletedOffRef().contains(dialogId)) {
 		return false;
 	}
@@ -145,8 +253,17 @@ bool KeepDeleted(quint64 dialogId, Scope scope) {
 	return true;
 }
 
-bool KeepEdited(quint64 dialogId, Scope scope) {
+bool KeepEdited(quint64 dialogId, Scope scope, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		if (TopicEditedOffRef().contains(key)) {
+			return false;
+		}
+		if (TopicEditedAlwaysRef().contains(key)) {
+			return true;
+		}
+	}
 	if (EditedOffRef().contains(dialogId)) {
 		return false;
 	}
@@ -164,8 +281,18 @@ bool KeepEdited(quint64 dialogId, Scope scope) {
 	return true;
 }
 
-std::optional<bool> GetDeletedOverride(quint64 dialogId) {
+std::optional<bool> GetDeletedOverride(quint64 dialogId, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		if (TopicDeletedOffRef().contains(key)) {
+			return false;
+		}
+		if (TopicDeletedAlwaysRef().contains(key)) {
+			return true;
+		}
+		return std::nullopt;
+	}
 	if (DeletedOffRef().contains(dialogId)) {
 		return false;
 	}
@@ -175,8 +302,18 @@ std::optional<bool> GetDeletedOverride(quint64 dialogId) {
 	return std::nullopt;
 }
 
-std::optional<bool> GetEditedOverride(quint64 dialogId) {
+std::optional<bool> GetEditedOverride(quint64 dialogId, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		if (TopicEditedOffRef().contains(key)) {
+			return false;
+		}
+		if (TopicEditedAlwaysRef().contains(key)) {
+			return true;
+		}
+		return std::nullopt;
+	}
 	if (EditedOffRef().contains(dialogId)) {
 		return false;
 	}
@@ -186,8 +323,20 @@ std::optional<bool> GetEditedOverride(quint64 dialogId) {
 	return std::nullopt;
 }
 
-void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow) {
+void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		TopicDeletedOffRef().remove(key);
+		TopicDeletedAlwaysRef().remove(key);
+		if (allow == false) {
+			TopicDeletedOffRef().insert(key);
+		} else if (allow == true) {
+			TopicDeletedAlwaysRef().insert(key);
+		}
+		Save();
+		return;
+	}
 	DeletedOffRef().remove(dialogId);
 	DeletedAlwaysRef().remove(dialogId);
 	if (allow == false) {
@@ -198,8 +347,20 @@ void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow) {
 	Save();
 }
 
-void SetEditedOverride(quint64 dialogId, std::optional<bool> allow) {
+void SetEditedOverride(quint64 dialogId, std::optional<bool> allow, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		TopicEditedOffRef().remove(key);
+		TopicEditedAlwaysRef().remove(key);
+		if (allow == false) {
+			TopicEditedOffRef().insert(key);
+		} else if (allow == true) {
+			TopicEditedAlwaysRef().insert(key);
+		}
+		Save();
+		return;
+	}
 	EditedOffRef().remove(dialogId);
 	EditedAlwaysRef().remove(dialogId);
 	if (allow == false) {
@@ -210,8 +371,18 @@ void SetEditedOverride(quint64 dialogId, std::optional<bool> allow) {
 	Save();
 }
 
-Mode GetMode(quint64 dialogId) {
+Mode GetMode(quint64 dialogId, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		if (TopicDeletedAlwaysRef().contains(key) && TopicEditedAlwaysRef().contains(key)) {
+			return Mode::Always;
+		}
+		if (TopicDeletedOffRef().contains(key) && TopicEditedOffRef().contains(key)) {
+			return Mode::Never;
+		}
+		return Mode::Inherit;
+	}
 	if (DeletedAlwaysRef().contains(dialogId) && EditedAlwaysRef().contains(dialogId)) {
 		return Mode::Always;
 	}
@@ -221,8 +392,24 @@ Mode GetMode(quint64 dialogId) {
 	return Mode::Inherit;
 }
 
-void SetMode(quint64 dialogId, Mode mode) {
+void SetMode(quint64 dialogId, Mode mode, qint64 topicId) {
 	Load();
+	if (topicId != 0) {
+		const auto key = MakeTopicKey(dialogId, topicId);
+		TopicDeletedAlwaysRef().remove(key);
+		TopicEditedAlwaysRef().remove(key);
+		TopicDeletedOffRef().remove(key);
+		TopicEditedOffRef().remove(key);
+		if (mode == Mode::Always) {
+			TopicDeletedAlwaysRef().insert(key);
+			TopicEditedAlwaysRef().insert(key);
+		} else if (mode == Mode::Never) {
+			TopicDeletedOffRef().insert(key);
+			TopicEditedOffRef().insert(key);
+		}
+		Save();
+		return;
+	}
 	DeletedAlwaysRef().remove(dialogId);
 	EditedAlwaysRef().remove(dialogId);
 	DeletedOffRef().remove(dialogId);
@@ -245,6 +432,10 @@ QByteArray ExportJson() {
 	obj.insert(u"edited_always"_q, ToWireArray(EditedAlwaysRef()));
 	obj.insert(u"deleted_off"_q, ToWireArray(DeletedOffRef()));
 	obj.insert(u"edited_off"_q, ToWireArray(EditedOffRef()));
+	obj.insert(u"topic_deleted_always"_q, TopicSetToWire(TopicDeletedAlwaysRef()));
+	obj.insert(u"topic_edited_always"_q, TopicSetToWire(TopicEditedAlwaysRef()));
+	obj.insert(u"topic_deleted_off"_q, TopicSetToWire(TopicDeletedOffRef()));
+	obj.insert(u"topic_edited_off"_q, TopicSetToWire(TopicEditedOffRef()));
 	return QJsonDocument(obj).toJson(QJsonDocument::Compact);
 }
 
@@ -286,6 +477,27 @@ int MergeJson(const QByteArray &json) {
 			++changed;
 		}
 	}
+
+	MergeTopicArr(
+		obj.value(u"topic_deleted_always"_q).toArray(),
+		TopicDeletedAlwaysRef(),
+		TopicDeletedOffRef(),
+		&changed);
+	MergeTopicArr(
+		obj.value(u"topic_edited_always"_q).toArray(),
+		TopicEditedAlwaysRef(),
+		TopicEditedOffRef(),
+		&changed);
+	MergeTopicArr(
+		obj.value(u"topic_deleted_off"_q).toArray(),
+		TopicDeletedOffRef(),
+		TopicDeletedAlwaysRef(),
+		&changed);
+	MergeTopicArr(
+		obj.value(u"topic_edited_off"_q).toArray(),
+		TopicEditedOffRef(),
+		TopicEditedAlwaysRef(),
+		&changed);
 
 	if (changed > 0) {
 		Save();
@@ -386,6 +598,59 @@ void ShowConfigBox(not_null<Window::SessionController*> controller) {
 						st::settingsButtonNoIcon));
 				btn->setClickedCallback([=] {
 					SetMode(id, Mode::Inherit);
+					box->closeBox();
+					ShowConfigBox(controller);
+				});
+			}
+		}
+
+		QSet<QString> topicOverrides;
+		topicOverrides.unite(TopicDeletedAlwaysRef());
+		topicOverrides.unite(TopicEditedAlwaysRef());
+		topicOverrides.unite(TopicDeletedOffRef());
+		topicOverrides.unite(TopicEditedOffRef());
+		if (!topicOverrides.isEmpty()) {
+			Ui::AddSkip(container);
+			Ui::AddDivider(container);
+			Ui::AddSkip(container);
+			Ui::AddSubsectionTitle(
+				container,
+				rpl::single(isRu
+					? u"Исключения по темам"_q
+					: u"Per-topic exceptions"_q));
+			const auto topicStatus = [&](std::optional<bool> value) {
+				return value == true
+					? (isRu ? u"всегда"_q : u"always"_q)
+					: value == false
+					? (isRu ? u"никогда"_q : u"never"_q)
+					: (isRu ? u"по умолчанию"_q : u"default"_q);
+			};
+			for (const auto &key : topicOverrides) {
+				quint64 dialogId = 0;
+				qint64 topicId = 0;
+				if (!ParseTopicKey(key, &dialogId, &topicId)) {
+					continue;
+				}
+				const auto peer = controller->session().data().peerLoaded(PeerId(dialogId));
+				const auto peerTitle = peer
+					? peer->name()
+					: QString::number(dialogId);
+				const auto title = (isRu
+					? u"%1 / тема %2"_q
+					: u"%1 / topic %2"_q).arg(peerTitle).arg(topicId);
+				const auto status = (isRu
+					? u"удалённые: %1, правки: %2"_q
+					: u"deleted: %1, edits: %2"_q)
+					.arg(topicStatus(GetDeletedOverride(dialogId, topicId)))
+					.arg(topicStatus(GetEditedOverride(dialogId, topicId)));
+				const auto btn = container->add(
+					object_ptr<Ui::SettingsButton>(
+						container,
+						rpl::single(u"%1 — %2"_q.arg(title, status)),
+						st::settingsButtonNoIcon));
+				btn->setClickedCallback([=] {
+					SetDeletedOverride(dialogId, std::nullopt, topicId);
+					SetEditedOverride(dialogId, std::nullopt, topicId);
 					box->closeBox();
 					ShowConfigBox(controller);
 				});

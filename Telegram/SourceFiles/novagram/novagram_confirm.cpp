@@ -28,7 +28,9 @@ namespace {
 [[nodiscard]] object_ptr<Ui::RpWidget> MakePreview(
 		not_null<DocumentData*> document,
 		bool sticker) {
-	auto result = object_ptr<Ui::RpWidget>(nullptr);
+	// A bare nullptr selects object_ptr(std::nullptr_t), which leaves _object empty
+	// and makes raw null; pass a typed null QWidget* to construct the actual widget.
+	auto result = object_ptr<Ui::RpWidget>(static_cast<QWidget*>(nullptr));
 	const auto raw = result.data();
 	raw->setFixedSize(150, 150);
 

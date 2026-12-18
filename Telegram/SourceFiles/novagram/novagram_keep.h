@@ -41,8 +41,8 @@ enum class Scope {
 	Channel = 2,
 };
 
-[[nodiscard]] bool KeepDeleted(quint64 dialogId, Scope scope);
-[[nodiscard]] bool KeepEdited(quint64 dialogId, Scope scope);
+[[nodiscard]] bool KeepDeleted(quint64 dialogId, Scope scope, qint64 topicId = 0);
+[[nodiscard]] bool KeepEdited(quint64 dialogId, Scope scope, qint64 topicId = 0);
 
 enum class Mode {
 	Inherit = 0,
@@ -50,12 +50,14 @@ enum class Mode {
 	Never = 2,
 };
 
-[[nodiscard]] Mode GetMode(quint64 dialogId);
-void SetMode(quint64 dialogId, Mode mode);
-void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow);
-void SetEditedOverride(quint64 dialogId, std::optional<bool> allow);
-[[nodiscard]] std::optional<bool> GetDeletedOverride(quint64 dialogId);
-[[nodiscard]] std::optional<bool> GetEditedOverride(quint64 dialogId);
+// topicId == 0 addresses the whole chat; non-zero rules apply to one forum/bot-forum topic
+// and fall back to the chat-level rule when no topic override is set.
+[[nodiscard]] Mode GetMode(quint64 dialogId, qint64 topicId = 0);
+void SetMode(quint64 dialogId, Mode mode, qint64 topicId = 0);
+void SetDeletedOverride(quint64 dialogId, std::optional<bool> allow, qint64 topicId = 0);
+void SetEditedOverride(quint64 dialogId, std::optional<bool> allow, qint64 topicId = 0);
+[[nodiscard]] std::optional<bool> GetDeletedOverride(quint64 dialogId, qint64 topicId = 0);
+[[nodiscard]] std::optional<bool> GetEditedOverride(quint64 dialogId, qint64 topicId = 0);
 
 // Compact JSON in the shape Android expects: {"always":[...],"deleted_off":[...],"edited_off":[...]}
 [[nodiscard]] QByteArray ExportJson();
