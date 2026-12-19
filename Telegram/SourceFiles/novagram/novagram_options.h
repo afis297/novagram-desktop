@@ -36,6 +36,7 @@ extern base::options::toggle OptionGhostUsers;
 extern base::options::toggle OptionGhostGroups;
 extern base::options::toggle OptionGhostChannels;
 extern base::options::toggle OptionLocalPremium;
+extern base::options::toggle OptionToSWarningAcknowledged;
 extern base::options::option<QString> OptionLocalEmojiStatus;
 extern base::options::toggle OptionDeletedGhostIcon;
 extern base::options::toggle OptionUnlimitedLocalFolders;

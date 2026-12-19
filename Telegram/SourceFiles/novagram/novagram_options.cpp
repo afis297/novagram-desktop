@@ -156,6 +156,11 @@ base::options::toggle OptionLocalPremium({
 	.defaultValue = true,
 });
 
+base::options::toggle OptionToSWarningAcknowledged({
+	.id = "tos-warning-acknowledged",
+	.name = "Outside Telegram rules warning acknowledged",
+});
+
 base::options::option<QString> OptionLocalEmojiStatus({
 	.id = "local-emoji-status",
 	.name = "Local Premium emoji status",

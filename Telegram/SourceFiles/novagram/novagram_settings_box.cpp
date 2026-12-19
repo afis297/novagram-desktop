@@ -74,9 +74,117 @@ namespace Novagram {
 namespace {
 
 constexpr auto kSettingsBoxWidth = 460;
-constexpr auto kMainSettingsBoxWidth = 860;
-constexpr auto kSettingsSidebarWidth = 228;
-constexpr auto kSettingsShellHeight = 600;
+constexpr auto kMainSettingsBoxWidth = 920;
+constexpr auto kSettingsSidebarWidth = 244;
+constexpr auto kSettingsShellHeaderHeight = 84;
+constexpr auto kSettingsShellMinHeight = 560;
+constexpr auto kSettingsShellMaxHeight = 740;
+constexpr auto kSettingsShellDefaultHeight = 680;
+constexpr auto kContentMarginX = 20;
+
+void PaintSettingsCard(
+		QPainter &p,
+		const QRect &r,
+		bool over,
+		qreal radius = 11.0) {
+	auto fill = st::windowBgOver->c;
+	fill.setAlpha(over ? 225 : 140);
+	auto border = st::windowFg->c;
+	border.setAlpha(over ? 34 : 18);
+	p.setPen(QPen(border, 1.0));
+	p.setBrush(fill);
+	p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+}
+
+class SettingsCloseButton final : public Ui::RippleButton {
+public:
+	SettingsCloseButton(
+		QWidget *parent,
+		QString accessibleName,
+		Fn<void()> onClick)
+	: Ui::RippleButton(parent, st::settingsButtonNoIcon.ripple)
+	, _name(std::move(accessibleName)) {
+		resize(34, 34);
+		setPointerCursor(true);
+		setClickedCallback(std::move(onClick));
+	}
+	QString accessibilityName() override {
+		return _name;
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto over = isOver() || isDown();
+		if (over) {
+			auto bg = st::windowFg->c;
+			bg.setAlpha(isDown() ? 30 : 18);
+			p.setPen(Qt::NoPen);
+			p.setBrush(bg);
+			p.drawRoundedRect(rect(), 10, 10);
+		}
+		p.save();
+		QPainterPath clip;
+		clip.addRoundedRect(QRectF(rect()), 10, 10);
+		p.setClipPath(clip);
+		paintRipple(p, 0, 0);
+		p.restore();
+		QPen pen(over ? st::windowFg->c : st::windowSubTextFg->c, 1.8);
+		pen.setCapStyle(Qt::RoundCap);
+		p.setPen(pen);
+		const auto c = QRectF(rect()).center();
+		constexpr auto d = 5.0;
+		p.drawLine(QPointF(c.x() - d, c.y() - d), QPointF(c.x() + d, c.y() + d));
+		p.drawLine(QPointF(c.x() + d, c.y() - d), QPointF(c.x() - d, c.y() + d));
+		Q_UNUSED(e);
+	}
+
+private:
+	QString _name;
+};
+
+class SettingsVersionButton final : public Ui::RippleButton {
+public:
+	SettingsVersionButton(
+		QWidget *parent,
+		QString text,
+		Fn<void()> onClick)
+	: Ui::RippleButton(parent, st::settingsButtonNoIcon.ripple)
+	, _text(std::move(text)) {
+		setPointerCursor(true);
+		setClickedCallback(std::move(onClick));
+	}
+	QString accessibilityName() override {
+		return _text;
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		return 30;
+	}
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		if (isOver() || isDown()) {
+			auto bg = st::windowFg->c;
+			bg.setAlpha(isDown() ? 24 : 14);
+			p.setPen(Qt::NoPen);
+			p.setBrush(bg);
+			p.drawRoundedRect(rect(), 8, 8);
+		}
+		p.setPen(st::windowSubTextFg);
+		p.setFont(st::normalFont);
+		p.drawText(
+			rect().adjusted(10, 0, -10, 0),
+			Qt::AlignVCenter | Qt::AlignLeft,
+			st::normalFont->elided(_text, std::max(1, width() - 20)));
+		Q_UNUSED(e);
+	}
+
+private:
+	QString _text;
+};
 
 void ShowTextPromptBox(
 		not_null<Window::SessionController*> controller,
@@ -104,6 +212,42 @@ void ShowTextPromptBox(
 		});
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 		box->setFocusCallback([=] { field->setFocusFast(); });
+	}));
+}
+
+void ShowToSWarningBox(
+		not_null<Window::SessionController*> controller,
+		bool isRu,
+		Fn<void()> accepted,
+		Fn<void()> cancelled) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->boxClosing() | rpl::on_next([=] {
+			if (cancelled) {
+				cancelled();
+			}
+		}, box->lifetime());
+		box->setTitle(rpl::single(isRu
+			? u"Вне правил Telegram"_q
+			: u"Outside Telegram rules"_q));
+		box->setWidth(st::boxWideWidth);
+		const auto container = box->verticalLayout();
+		const auto text = isRu
+			? u"Здесь собраны функции, которые могут противоречить API Terms и политике Telegram: режим призрака, сохранение удалённых и изменённых сообщений, копирование защищённого контента, блокировка рекламы и локальный Premium.\n\nTelegram может ограничить API, показать предупреждение в профиле или ограничить аккаунт. Включайте их только если понимаете риск и принимаете ответственность на себя."_q
+			: u"These features may violate Telegram API Terms and policy: Ghost Mode, keeping deleted and edited messages, copying protected content, ad blocking and Local Premium.\n\nTelegram may restrict API access, show a warning in your profile or limit your account. Enable them only if you understand and accept the risk."_q;
+		container->add(
+			object_ptr<Ui::FlatLabel>(container, text, st::boxDividerLabel),
+			st::defaultBoxDividerLabelPadding);
+		box->addButton(rpl::single(isRu
+			? u"Я понимаю риск"_q
+			: u"I understand the risk"_q), [=] {
+			box->closeBox();
+			if (accepted) {
+				accepted();
+			}
+		});
+		box->addButton(rpl::single(isRu ? u"Назад"_q : u"Back"_q), [=] {
+			box->closeBox();
+		});
 	}));
 }
 
@@ -271,6 +415,7 @@ enum class SettingsPage {
 	Appearance,
 	Network,
 	Sync,
+	ToS,
 };
 
 struct SettingsSearchItem {
@@ -441,6 +586,18 @@ void PaintSettingsGlyph(
 		line(5.2, 7.5, 18.8, 7.5);
 		line(5.2, 16.5, 18.8, 16.5);
 	} break;
+	case 7: {
+		QPainterPath path;
+		path.moveTo(12, 3.5);
+		path.lineTo(21, 19);
+		path.lineTo(3, 19);
+		path.closeSubpath();
+		p.drawPath(path);
+		line(12, 9, 12, 13.5);
+		p.setPen(Qt::NoPen);
+		p.setBrush(color);
+		p.drawEllipse(QPointF(12, 16.3), 1.1, 1.1);
+	} break;
 	default: {
 		p.drawArc(QRectF(4.5, 4.5, 15, 15), 35 * 16, 135 * 16);
 		line(17.8, 4.8, 18.8, 8.6);
@@ -485,46 +642,70 @@ public:
 
 protected:
 	int resizeGetHeight(int newWidth) override {
-		return 46;
+		return 42;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto r = rect().adjusted(0, 0, -1, -1);
 		const auto over = isOver() || isDown();
+		const auto isToS = (_page == SettingsPage::ToS);
+		const auto warningAccent = QColor(0xE0, 0x8A, 0x2B);
+		const auto accent = isToS ? warningAccent : st::windowBgActive->c;
 		if (_active) {
-			auto c = st::windowBgActive->c;
-			c.setAlpha(42);
+			auto c = accent;
+			c.setAlpha(36);
 			p.setPen(Qt::NoPen);
 			p.setBrush(c);
-			p.drawRoundedRect(r, 11, 11);
+			p.drawRoundedRect(r, 10, 10);
+			auto bar = accent;
+			bar.setAlpha(240);
+			p.setBrush(bar);
+			p.drawRoundedRect(QRectF(0, 10, 3, height() - 20), 1.5, 1.5);
 		} else if (over) {
+			auto bg = st::windowFg->c;
+			bg.setAlpha(isDown() ? 22 : 13);
 			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgOver);
-			p.drawRoundedRect(r, 11, 11);
+			p.setBrush(bg);
+			p.drawRoundedRect(r, 10, 10);
 		}
 		p.save();
 		QPainterPath clip;
-		clip.addRoundedRect(QRectF(r), 11, 11);
+		clip.addRoundedRect(QRectF(r), 10, 10);
 		p.setClipPath(clip);
 		paintRipple(p, 0, 0);
 		p.restore();
 
-		const auto iconRect = QRect(8, (height() - 30) / 2, 30, 30);
+		const auto iconRect = QRect(10, (height() - 28) / 2, 28, 28);
 		p.setPen(Qt::NoPen);
-		p.setBrush(_active ? st::windowBgActive : st::windowBgOver);
-		p.drawRoundedRect(iconRect, 9, 9);
+		if (_active) {
+			p.setBrush(accent);
+		} else if (isToS) {
+			auto warnBg = warningAccent;
+			warnBg.setAlpha(34);
+			p.setBrush(warnBg);
+		} else {
+			auto tileBg = st::windowFg->c;
+			tileBg.setAlpha(14);
+			p.setBrush(tileBg);
+		}
+		p.drawRoundedRect(iconRect, 8, 8);
 		PaintSettingsGlyph(
 			p,
 			QRectF(iconRect.adjusted(5, 5, -5, -5)),
 			_glyph,
-			_active ? st::activeButtonFg->c : st::windowSubTextFg->c);
+			_active
+				? (isToS ? QColor(Qt::white) : st::activeButtonFg->c)
+				: (isToS ? warningAccent : st::windowSubTextFg->c));
 		p.setPen(st::windowFg);
-		p.setFont(st::semiboldFont);
+		p.setFont(_active ? st::semiboldFont : st::normalFont);
 		p.drawText(
 			QRect(48, 0, width() - 56, height()),
 			Qt::AlignVCenter | Qt::AlignLeft,
-			st::semiboldFont->elided(_title, width() - 56));
+			(_active ? st::semiboldFont : st::normalFont)->elided(
+				_title,
+				width() - 56));
+		Q_UNUSED(e);
 	}
 
 private:
@@ -587,20 +768,16 @@ protected:
 				Qt::TextWordWrap,
 				_description).height()));
 		_descHeight = descHeight;
-		return 12 + st::semiboldFont->height
-			+ (descHeight > 0 ? (4 + descHeight) : 0)
-			+ 12;
+		return 11 + st::semiboldFont->height
+			+ (descHeight > 0 ? (3 + descHeight) : 0)
+			+ 11;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto r = rect().adjusted(0, 0, -1, -1);
 		const auto over = isOver() || isDown();
-		auto card = st::windowBgOver->c;
-		card.setAlpha(over ? 230 : 130);
-		p.setPen(Qt::NoPen);
-		p.setBrush(card);
-		p.drawRoundedRect(r, 11, 11);
+		PaintSettingsCard(p, r, over);
 		p.save();
 		QPainterPath clip;
 		clip.addRoundedRect(QRectF(r), 11, 11);
@@ -615,7 +792,7 @@ protected:
 		p.setPen(st::windowFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
-			QRect(16, 12, textWidth, st::semiboldFont->height),
+			QRect(16, 11, textWidth, st::semiboldFont->height),
 			Qt::AlignVCenter | Qt::AlignLeft,
 			st::semiboldFont->elided(_title, textWidth));
 		if (_descHeight > 0) {
@@ -624,7 +801,7 @@ protected:
 			p.drawText(
 				QRect(
 					16,
-					12 + st::semiboldFont->height + 4,
+					11 + st::semiboldFont->height + 3,
 					textWidth,
 					_descHeight),
 				Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
@@ -633,6 +810,7 @@ protected:
 		const auto toggleX = width() - 14 - toggleSize.width();
 		const auto toggleY = (height() - toggleSize.height()) / 2;
 		_toggle->paint(p, toggleX, toggleY, width());
+		Q_UNUSED(e);
 	}
 
 private:
@@ -670,20 +848,16 @@ protected:
 				Qt::TextWordWrap,
 				_description).height()));
 		_descHeight = descHeight;
-		return 12 + st::semiboldFont->height
-			+ (descHeight > 0 ? (4 + descHeight) : 0)
-			+ 12;
+		return 11 + st::semiboldFont->height
+			+ (descHeight > 0 ? (3 + descHeight) : 0)
+			+ 11;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto r = rect().adjusted(0, 0, -1, -1);
 		const auto over = isOver() || isDown();
-		auto card = st::windowBgOver->c;
-		card.setAlpha(over ? 230 : 130);
-		p.setPen(Qt::NoPen);
-		p.setBrush(card);
-		p.drawRoundedRect(r, 11, 11);
+		PaintSettingsCard(p, r, over);
 		p.save();
 		QPainterPath clip;
 		clip.addRoundedRect(QRectF(r), 11, 11);
@@ -695,7 +869,7 @@ protected:
 		p.setPen(st::windowFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
-			QRect(16, 12, textWidth, st::semiboldFont->height),
+			QRect(16, 11, textWidth, st::semiboldFont->height),
 			Qt::AlignVCenter | Qt::AlignLeft,
 			st::semiboldFont->elided(_title, textWidth));
 		if (_descHeight > 0) {
@@ -704,7 +878,7 @@ protected:
 			p.drawText(
 				QRect(
 					16,
-					12 + st::semiboldFont->height + 4,
+					11 + st::semiboldFont->height + 3,
 					textWidth,
 					_descHeight),
 				Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
@@ -718,6 +892,7 @@ protected:
 		const auto cx = width() - 24;
 		p.drawLine(QPointF(cx - 3, cy - 5), QPointF(cx + 2, cy));
 		p.drawLine(QPointF(cx + 2, cy), QPointF(cx - 3, cy + 5));
+		Q_UNUSED(e);
 	}
 
 private:
@@ -754,20 +929,16 @@ protected:
 				Qt::TextWordWrap,
 				_description).height()));
 		_descHeight = descHeight;
-		return 12 + st::semiboldFont->height
-			+ (descHeight > 0 ? (4 + descHeight) : 0)
-			+ 12;
+		return 11 + st::semiboldFont->height
+			+ (descHeight > 0 ? (3 + descHeight) : 0)
+			+ 11;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto r = rect().adjusted(0, 0, -1, -1);
 		const auto over = isOver() || isDown();
-		auto card = st::windowBgOver->c;
-		card.setAlpha(over ? 230 : 130);
-		p.setPen(Qt::NoPen);
-		p.setBrush(card);
-		p.drawRoundedRect(r, 11, 11);
+		PaintSettingsCard(p, r, over);
 		p.save();
 		QPainterPath clip;
 		clip.addRoundedRect(QRectF(r), 11, 11);
@@ -881,17 +1052,17 @@ private:
 		if (w <= 0 || h <= 0 || !_header || !_hint || !_scroll) {
 			return;
 		}
-		const auto textWidth = std::max(1, w - 48);
+		const auto textWidth = std::max(1, w - kContentMarginX * 2);
 		_header->resizeToWidth(textWidth);
-		_header->moveToLeft(24, 18);
+		_header->moveToLeft(kContentMarginX, 20);
 		_hint->resizeToWidth(textWidth);
-		_hint->moveToLeft(24, 18 + _header->height() + 4);
-		const auto scrollTop = 18 + _header->height() + 8 + _hint->height() + 10;
+		_hint->moveToLeft(kContentMarginX, 20 + _header->height() + 4);
+		const auto scrollTop = 20 + _header->height() + 8 + _hint->height() + 12;
 		_scroll->setGeometry(
-			16,
+			0,
 			scrollTop,
-			std::max(1, w - 32),
-			std::max(1, h - scrollTop - 16));
+			std::max(1, w),
+			std::max(1, h - scrollTop - 12));
 		updateLayoutWidth();
 	}
 	void updateLayoutWidth() {
@@ -990,7 +1161,7 @@ private:
 						copy,
 						page,
 						[=] { _onActivate(copy); }),
-					style::margins(6, 3, 6, 3));
+					style::margins(kContentMarginX, 3, kContentMarginX, 3));
 			}
 		}
 		relayout();
@@ -1012,18 +1183,20 @@ const auto &SettingsSearchFieldStyle() {
 	static const auto st = [] {
 		auto result = st::dialogsFilter;
 		result.textBg = st::windowBgOver;
-		result.textBgActive = st::windowBgOver;
+		result.textBgActive = st::boxBg;
 		result.textFg = st::windowFg;
-		result.textMargins = QMargins(12, 8, 12, 8);
+		result.textMargins = QMargins(34, 8, 12, 8);
 		result.placeholderFg = st::windowSubTextFg;
 		result.placeholderFgActive = st::windowSubTextFg;
-		result.placeholderMargins = QMargins(12, 0, 12, 0);
+		result.placeholderMargins = QMargins(34, 0, 12, 0);
 		result.placeholderScale = 0.;
 		result.placeholderShift = -50;
 		result.placeholderFont = st::normalFont;
-		result.border = 0;
-		result.borderActive = 0;
-		result.borderRadius = 9;
+		result.border = 1;
+		result.borderActive = 1;
+		result.borderFg = st::windowBgOver;
+		result.borderFgActive = st::windowBgActive;
+		result.borderRadius = 10;
 		result.heightMin = 36;
 		return result;
 	}();
@@ -1060,7 +1233,7 @@ SettingsToggleRow *AddToggle(
 			title,
 			description,
 			opt.value()),
-		style::margins(8, 3, 8, 3));
+		style::margins(kContentMarginX, 3, kContentMarginX, 3));
 	RecordSettingRow(row, title, description);
 	row->checkedChanges(
 	) | rpl::on_next([&opt](bool checked) {
@@ -1088,7 +1261,7 @@ SettingsToggleRow *AddBaseToggle(
 			title,
 			description,
 			opt.value()),
-		style::margins(8, 3, 8, 3));
+		style::margins(kContentMarginX, 3, kContentMarginX, 3));
 	RecordSettingRow(row, title, description);
 	row->checkedChanges(
 	) | rpl::on_next([optionId](bool checked) {
@@ -1110,7 +1283,7 @@ SettingsActionRow *AddActionRow(
 			title,
 			description,
 			std::move(onClick)),
-		style::margins(8, 3, 8, 3));
+		style::margins(kContentMarginX, 3, kContentMarginX, 3));
 	RecordSettingRow(row, title, description);
 	return row;
 }
@@ -1119,6 +1292,8 @@ void FillGeneral(
 		not_null<Ui::VerticalLayout*> container,
 		bool isRu,
 		not_null<Window::SessionController*> controller) {
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Отображение и профиль"_q : u"Display & profile"_q));
 	AddToggle(container, isRu, OptionShowSecondsInMessages,
 		u"Секунды во времени сообщений"_q,
 		u"Seconds in message time"_q,
@@ -1139,6 +1314,10 @@ void FillGeneral(
 		u"Show ID and DC in profile"_q,
 		u"Добавляет числовой ID и номер дата-центра в профиль."_q,
 		u"Adds numeric ID and datacenter number to profiles."_q);
+
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Папки и навигация"_q : u"Folders & navigation"_q));
 	AddToggle(container, isRu, OptionOpenLinksWithoutConfirm,
 		u"Открывать ссылки без запроса"_q,
 		u"Open links without confirm"_q,
@@ -1169,6 +1348,15 @@ void FillGeneral(
 		u"Alt+Up/Down to next unread chat"_q,
 		u"Переключает Alt+↑/↓ с соседнего чата на следующий непрочитанный."_q,
 		u"Makes Alt+Up/Down jump to the next or previous unread chat."_q);
+	AddToggle(container, isRu, OptionUnlimitedLocalFolders,
+		u"Папки и закрепы без лимитов"_q,
+		u"Unlimited folders & pins"_q,
+		u"Локальные папки и закреплённые чаты сверх ограничений."_q,
+		u"Allows extra local folders and pinned chats."_q);
+
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Поведение и текст"_q : u"Behavior & text"_q));
 	AddToggle(container, isRu, OptionSendWithoutFormatting,
 		u"Отправка без форматирования"_q,
 		u"Send without formatting"_q,
@@ -1189,11 +1377,6 @@ void FillGeneral(
 		u"Auto-archive non-contacts"_q,
 		u"Автоматически убирает в архив новые входящие чаты не из контактов."_q,
 		u"Automatically archives new incoming chats from non-contacts."_q);
-	AddToggle(container, isRu, OptionUnlimitedLocalFolders,
-		u"Папки и закрепы без лимитов"_q,
-		u"Unlimited folders & pins"_q,
-		u"Локальные папки и закреплённые чаты сверх ограничений."_q,
-		u"Allows extra local folders and pinned chats."_q);
 	AddToggle(container, isRu, OptionPanguOnSend,
 		u"Пробелы CJK при отправке"_q,
 		u"CJK spacing on send"_q,
@@ -2138,11 +2321,6 @@ void FillChatAndMedia(
 		u"Links without preview"_q,
 		u"Отключает генерацию превью веб-страниц при отправке."_q,
 		u"Disables webpage link previews on sent messages."_q);
-	AddToggle(container, isRu, OptionAllowCopyProtected,
-		u"Копирование в защищённых чатах"_q,
-		u"Allow copy in protected chats"_q,
-		u"Разрешает копировать текст при запрете пересылки."_q,
-		u"Allows copying text in copy-protected chats."_q);
 	AddToggle(container, isRu, OptionDisableVideoAvatars,
 		u"Отключить видео-аватары"_q,
 		u"Disable video avatars"_q,
@@ -2205,67 +2383,29 @@ void FillPrivacyAndFilters(
 	const auto window = &controller->window();
 
 	Ui::AddSubsectionTitle(container,
-		rpl::single(isRu ? u"Сохранение и призрак"_q : u"Keep & Ghost Mode"_q));
+		rpl::single(isRu ? u"Скриншоты и защита"_q : u"Screenshots & protection"_q));
 
-	AddToggle(container, isRu, OptionSaveDeletedMessages,
-		u"Сохранять удалённые сообщения"_q,
-		u"Save deleted messages"_q,
-		u"Оставляет удалённые собеседником сообщения локально."_q,
-		u"Keeps messages deleted by others locally."_q);
-	AddToggle(container, isRu, OptionSaveEditedMessages,
-		u"Сохранять историю правок"_q,
-		u"Save edit history"_q,
-		u"Запоминает старые версии изменённых сообщений."_q,
-		u"Stores previous versions of edited messages."_q);
-
-	const auto keepConfig = container->add(
-		object_ptr<Ui::SettingsButton>(
+	const auto screenshotTitle = isRu ? u"Режим скриншотов"_q : u"Screenshot mode"_q;
+	const auto screenshotMode = container->add(
+		object_ptr<Ui::Checkbox>(
 			container,
-			rpl::single(isRu ? u"Настройки по типам чатов"_q : u"Settings per chat type"_q),
-			st::settingsButtonNoIcon));
+			screenshotTitle,
+			Novagram::Privacy::IsScreenshotMode(),
+			st::settingsCheckbox),
+		st::settingsCheckboxPadding);
 	RecordSettingRow(
-		keepConfig,
-		isRu ? u"Настройки по типам чатов"_q : u"Settings per chat type"_q,
-		isRu ? u"Отдельные правила сохранения для личных чатов, групп и каналов."_q : u"Per-chat-type rules for keeping deleted and edited messages."_q,
-		u"keep per chat types настройки по типам чатов сохранение"_q);
-	keepConfig->setClickedCallback([=] {
-		Novagram::Keep::ShowConfigBox(controller);
-	});
-
-	AddToggle(container, isRu, OptionGhostReadMessages,
-		u"Призрак: не читать сообщения"_q,
-		u"Ghost: don't read messages"_q,
-		u"Не отправляет подтверждение прочтения при открытии чата."_q,
-		u"Does not send read receipts when opening chats."_q);
-	AddToggle(container, isRu, OptionGhostReadStories,
-		u"Призрак: не читать истории"_q,
-		u"Ghost: don't read stories"_q,
-		u"Просмотр историй без отметки в списке зрителей."_q,
-		u"View stories without appearing in the viewers list."_q);
-	AddToggle(container, isRu, OptionGhostTyping,
-		u"Призрак: скрывать «печатает»"_q,
-		u"Ghost: hide typing status"_q,
-		u"Не отправляет статус набора текста и записи голосовых."_q,
-		u"Suppresses typing and voice recording indicators."_q);
-	AddToggle(container, isRu, OptionGhostOnline,
-		u"Призрак: скрывать «в сети»"_q,
-		u"Ghost: hide online status"_q,
-		u"Не обновляет ваш онлайн-статус при работе в клиенте."_q,
-		u"Prevents sending online presence updates."_q);
-	AddToggle(container, isRu, OptionGhostReadOnReply,
-		u"Призрак: читать при ответе"_q,
-		u"Ghost: mark read on reply"_q,
-		u"Отмечает чат прочитанным только после отправки ответа."_q,
-		u"Marks chat as read only when you send a reply."_q);
-	AddToggle(container, isRu, OptionGhostUsers,
-		u"Призрак в личных чатах"_q,
-		u"Ghost in private chats"_q);
-	AddToggle(container, isRu, OptionGhostGroups,
-		u"Призрак в группах"_q,
-		u"Ghost in groups"_q);
-	AddToggle(container, isRu, OptionGhostChannels,
-		u"Призрак в каналах"_q,
-		u"Ghost in channels"_q);
+		screenshotMode,
+		screenshotTitle,
+		isRu ? u"Маскирует чувствительные данные на экране."_q : u"Masks sensitive content on screen."_q,
+		u"screenshot режим скриншотов приватность маскировка"_q);
+	screenshotMode->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		Novagram::Privacy::SetScreenshotMode(checked);
+		window->widget()->update();
+	}, screenshotMode->lifetime());
+	AddDescription(container, isRu
+		? u"Маскирует чувствительные данные на экране."_q
+		: u"Masks sensitive content on screen."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
@@ -2308,49 +2448,6 @@ void FillPrivacyAndFilters(
 		u"Block Bot HTML Widgets"_q,
 		u"Отключает встроенные HTML-виджеты ботов."_q,
 		u"Disables embedded bot HTML widgets."_q);
-
-	const auto adblockTitle = isRu ? u"Блокировать рекламу и промо"_q : u"Block ads & sponsored"_q;
-	const auto adblock = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			adblockTitle,
-			Novagram::AdBlock::IsEnabled(),
-			st::settingsCheckbox),
-		st::settingsCheckboxPadding);
-	RecordSettingRow(
-		adblock,
-		adblockTitle,
-		isRu ? u"Скрывает рекламные посты и промо-блоки Telegram."_q : u"Hides sponsored messages and promo blocks."_q,
-		u"adblock реклама промо блокировка ads sponsored"_q);
-	adblock->checkedChanges(
-	) | rpl::on_next([](bool checked) {
-		Novagram::AdBlock::SetEnabled(checked);
-	}, adblock->lifetime());
-	AddDescription(container, isRu
-		? u"Скрывает рекламные посты и промо-блоки Telegram."_q
-		: u"Hides sponsored messages and promo blocks."_q);
-
-	const auto screenshotTitle = isRu ? u"Режим скриншотов"_q : u"Screenshot mode"_q;
-	const auto screenshotMode = container->add(
-		object_ptr<Ui::Checkbox>(
-			container,
-			screenshotTitle,
-			Novagram::Privacy::IsScreenshotMode(),
-			st::settingsCheckbox),
-		st::settingsCheckboxPadding);
-	RecordSettingRow(
-		screenshotMode,
-		screenshotTitle,
-		isRu ? u"Маскирует чувствительные данные на экране."_q : u"Masks sensitive content on screen."_q,
-		u"screenshot режим скриншотов приватность маскировка"_q);
-	screenshotMode->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		Novagram::Privacy::SetScreenshotMode(checked);
-		window->widget()->update();
-	}, screenshotMode->lifetime());
-	AddDescription(container, isRu
-		? u"Маскирует чувствительные данные на экране."_q
-		: u"Masks sensitive content on screen."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
@@ -2895,11 +2992,6 @@ void FillAppearanceAndScroll(
 	Ui::AddSubsectionTitle(container,
 		rpl::single(isRu ? u"Внешний вид и Premium"_q : u"Appearance & Premium"_q));
 
-	AddToggle(container, isRu, OptionLocalPremium,
-		u"Локальный Telegram Premium"_q,
-		u"Local Telegram Premium"_q,
-		u"Открывает клиентские возможности Premium локально."_q,
-		u"Enables client-side Premium UI features locally."_q);
 	AddToggle(container, isRu, OptionHidePremiumStar,
 		u"Скрывать Premium-иконки"_q,
 		u"Hide Premium icons"_q,
@@ -3002,6 +3094,121 @@ void FillAppearanceAndScroll(
 			base::options::lookup<bool>(Ui::kOptionSmoothScrollFast).set(false);
 			Core::App().saveSettingsDelayed();
 		});
+}
+
+void FillOutsideTelegram(
+		not_null<Window::SessionController*> controller,
+		not_null<Ui::VerticalLayout*> container,
+		bool isRu) {
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Сохранение и призрак"_q : u"Keep & Ghost Mode"_q));
+	AddDescription(container, isRu
+		? u"Эти функции могут противоречить API Terms и политике Telegram. Возможны ограничения API, предупреждение в профиле или ограничение аккаунта. Включайте их осознанно."_q
+		: u"These features may violate Telegram API Terms and policy. API restrictions, a profile warning or account limits are possible. Enable them consciously."_q);
+
+	AddToggle(container, isRu, OptionSaveDeletedMessages,
+		u"Сохранять удалённые сообщения"_q,
+		u"Save deleted messages"_q,
+		u"Оставляет удалённые собеседником сообщения локально."_q,
+		u"Keeps messages deleted by others locally."_q);
+	AddToggle(container, isRu, OptionSaveEditedMessages,
+		u"Сохранять историю правок"_q,
+		u"Save edit history"_q,
+		u"Запоминает старые версии изменённых сообщений."_q,
+		u"Stores previous versions of edited messages."_q);
+
+	const auto keepConfigTitle = isRu
+		? u"Настройки по типам чатов"_q
+		: u"Settings per chat type"_q;
+	const auto keepConfigDesc = isRu
+		? u"Отдельные правила сохранения для личных чатов, групп и каналов."_q
+		: u"Per-chat-type rules for keeping deleted and edited messages."_q;
+	AddActionRow(
+		container,
+		keepConfigTitle,
+		keepConfigDesc,
+		[=] {
+			Novagram::Keep::ShowConfigBox(controller);
+		});
+
+	AddToggle(container, isRu, OptionGhostReadMessages,
+		u"Призрак: не читать сообщения"_q,
+		u"Ghost: don't read messages"_q,
+		u"Не отправляет подтверждение прочтения при открытии чата."_q,
+		u"Does not send read receipts when opening chats."_q);
+	AddToggle(container, isRu, OptionGhostReadStories,
+		u"Призрак: не читать истории"_q,
+		u"Ghost: don't read stories"_q,
+		u"Просмотр историй без отметки в списке зрителей."_q,
+		u"View stories without appearing in the viewers list."_q);
+	AddToggle(container, isRu, OptionGhostTyping,
+		u"Призрак: скрывать «печатает»"_q,
+		u"Ghost: hide typing status"_q,
+		u"Не отправляет статус набора текста и записи голосовых."_q,
+		u"Suppresses typing and voice recording indicators."_q);
+	AddToggle(container, isRu, OptionGhostOnline,
+		u"Призрак: скрывать «в сети»"_q,
+		u"Ghost: hide online status"_q,
+		u"Не обновляет ваш онлайн-статус при работе в клиенте."_q,
+		u"Prevents sending online presence updates."_q);
+	AddToggle(container, isRu, OptionGhostReadOnReply,
+		u"Призрак: читать при ответе"_q,
+		u"Ghost: mark read on reply"_q,
+		u"Отмечает чат прочитанным только после отправки ответа."_q,
+		u"Marks chat as read only when you send a reply."_q);
+	AddToggle(container, isRu, OptionGhostUsers,
+		u"Призрак в личных чатах"_q,
+		u"Ghost in private chats"_q);
+	AddToggle(container, isRu, OptionGhostGroups,
+		u"Призрак в группах"_q,
+		u"Ghost in groups"_q);
+	AddToggle(container, isRu, OptionGhostChannels,
+		u"Призрак в каналах"_q,
+		u"Ghost in channels"_q);
+
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Обход ограничений"_q : u"Bypassing restrictions"_q));
+
+	AddToggle(container, isRu, OptionAllowCopyProtected,
+		u"Копирование в защищённых чатах"_q,
+		u"Allow copy in protected chats"_q,
+		u"Разрешает копировать текст при запрете пересылки."_q,
+		u"Allows copying text in copy-protected chats."_q);
+
+	const auto adblockTitle = isRu
+		? u"Блокировать рекламу и промо"_q
+		: u"Block ads & sponsored"_q;
+	const auto adblockDesc = isRu
+		? u"Скрывает рекламные посты и промо-блоки Telegram."_q
+		: u"Hides sponsored messages and promo blocks."_q;
+	const auto adblock = container->add(
+		object_ptr<SettingsToggleRow>(
+			container,
+			adblockTitle,
+			adblockDesc,
+			Novagram::AdBlock::IsEnabled()),
+		style::margins(kContentMarginX, 3, kContentMarginX, 3));
+	RecordSettingRow(
+		adblock,
+		adblockTitle,
+		adblockDesc,
+		u"adblock реклама промо блокировка ads sponsored"_q);
+	adblock->checkedChanges(
+	) | rpl::on_next([](bool checked) {
+		Novagram::AdBlock::SetEnabled(checked);
+	}, adblock->lifetime());
+
+	AddToggle(container, isRu, OptionLocalPremium,
+		u"Локальный Telegram Premium"_q,
+		u"Local Telegram Premium"_q,
+		u"Открывает клиентские возможности Premium локально."_q,
+		u"Enables client-side Premium UI features locally."_q);
+	AddDescription(container, isRu
+		? u"Telegram может считать обход платных функций нарушением правил; серверные лимиты и реклама не отключаются."_q
+		: u"Telegram may treat bypassing paid features as a rules violation; server limits and sponsored messages are not disabled."_q);
 }
 
 void FillNetwork(
@@ -3390,9 +3597,9 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Privacy,
 			isRu ? u"Приватность и фильтры"_q : u"Privacy & Filters"_q,
 			isRu
-				? u"Призрак, сохранение сообщений, EXIF, AdBlock, скриншоты и фильтры"_q
-				: u"Ghost mode, kept messages, EXIF, AdBlock, screenshots and filters"_q,
-			u"приватность призрак ghost удалённые изменённые keep exif gps adblock реклама скриншот фильтры regex шаблоны сообщения безопасность звонки подтверждения privacy deleted edited filters adblock screenshot safety calls"_q,
+				? u"Скриншоты, EXIF, подтверждения, фильтры и блокировка ботов"_q
+				: u"Screenshots, EXIF, confirmations, filters and bot blocking"_q,
+			u"приватность exif gps скриншот фильтры regex шаблоны сообщения безопасность звонки подтверждения privacy filters screenshot safety calls"_q,
 			2,
 		},
 		{
@@ -3408,9 +3615,9 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Appearance,
 			isRu ? u"Вид и прокрутка"_q : u"Appearance & Scroll"_q,
 			isRu
-				? u"Локальный Premium, иконки, онлайн, эффекты, анимации и прокрутка"_q
-				: u"Local Premium, icons, online, effects, animations and smooth scrolling"_q,
-			u"внешний вид premium иконки статус онлайн прокрутка scroll smooth колесо плавность классический интерфейс liquid glass blur анимации анимация ripple hover appearance icons status online scrolling wheel classic ui glass animations reduce motion"_q,
+				? u"Иконки, статус онлайн, эффекты, анимации и прокрутка"_q
+				: u"Icons, online status, effects, animations and smooth scrolling"_q,
+			u"внешний вид иконки статус онлайн прокрутка scroll smooth колесо плавность классический интерфейс liquid glass blur анимации анимация ripple hover appearance icons status online scrolling wheel classic ui glass animations reduce motion"_q,
 			4,
 		},
 		{
@@ -3431,6 +3638,15 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			u"синхронизация телефон qr экспорт импорт буфер backup резервная копия sync phone export import clipboard backup"_q,
 			6,
 		},
+		{
+			SettingsPage::ToS,
+			isRu ? u"Вне правил Telegram"_q : u"Outside Telegram rules"_q,
+			isRu
+				? u"Призрак, сохранение удалённых, AdBlock, protected-контент и локальный Premium"_q
+				: u"Ghost mode, kept messages, AdBlock, protected content and Local Premium"_q,
+			u"вне правил telegram tos политика policy api terms риск опасные призрак ghost удалённые изменённые keep deleted edited adblock реклама protected защищённые копирование локальный premium outside rules risky"_q,
+			7,
+		},
 	};
 }
 
@@ -3439,10 +3655,12 @@ public:
 	SettingsShell(
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
-		bool isRu)
+		bool isRu,
+		Fn<void()> onClose)
 	: Ui::RpWidget(parent)
 	, _controller(controller)
 	, _isRu(isRu)
+	, _onClose(std::move(onClose))
 	, _pages(BuildSettingsPages(isRu)) {
 		setAttribute(Qt::WA_OpaquePaintEvent);
 
@@ -3454,6 +3672,25 @@ public:
 			Ui::InputField::Mode::SingleLine,
 			rpl::single(_isRu ? u"Поиск настроек..."_q : u"Search settings..."_q));
 		_search->show();
+		_searchIcon = Ui::CreateChild<Ui::RpWidget>(_search);
+		_searchIcon->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_searchIcon->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(_searchIcon);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto c = _search->hasFocus()
+				? st::windowBgActive->c
+				: st::windowSubTextFg->c;
+			QPen pen(c, 1.6);
+			pen.setCapStyle(Qt::RoundCap);
+			p.setPen(pen);
+			p.setBrush(Qt::NoBrush);
+			p.drawEllipse(QRectF(3.5, 3.5, 9.5, 9.5));
+			p.drawLine(QPointF(11.6, 11.6), QPointF(15.2, 15.2));
+		}, _searchIcon->lifetime());
+		_searchIcon->resize(18, 18);
+		_searchIcon->move(11, 9);
+		_searchIcon->show();
+		_searchIcon->raise();
 		_search->changes() | rpl::on_next([=] {
 			if (_suppressSearchOverlay) {
 				return;
@@ -3462,6 +3699,9 @@ public:
 			updateSearchOverlay();
 		}, _search->lifetime());
 		_search->focusedChanges() | rpl::on_next([=](bool) {
+			if (_searchIcon) {
+				_searchIcon->update();
+			}
 			if (_suppressSearchOverlay) {
 				return;
 			}
@@ -3471,6 +3711,12 @@ public:
 		_nav = Ui::CreateChild<Ui::VerticalLayout>(this);
 		_nav->show();
 
+		_versionBtn = Ui::CreateChild<SettingsVersionButton>(
+			this,
+			u"NovaGram v"_q + Novagram::BuildInfo::Version(),
+			[=] { ShowBuildTrustBox(_controller); });
+		_versionBtn->show();
+
 		_title = Ui::CreateChild<Ui::FlatLabel>(this, QString(), st::boxTitle);
 		_title->show();
 		_subtitle = Ui::CreateChild<Ui::FlatLabel>(
@@ -3478,6 +3724,16 @@ public:
 			QString(),
 			st::boxDividerLabel);
 		_subtitle->show();
+
+		_closeBtn = Ui::CreateChild<SettingsCloseButton>(
+			this,
+			_isRu ? u"Закрыть"_q : u"Close"_q,
+			[=] {
+				if (_onClose) {
+					_onClose();
+				}
+			});
+		_closeBtn->show();
 
 		_scroll = Ui::CreateChild<Ui::ScrollArea>(
 			this,
@@ -3505,7 +3761,13 @@ public:
 
 protected:
 	int resizeGetHeight(int newWidth) override {
-		return kSettingsShellHeight;
+		if (const auto w = _controller->window().widget()) {
+			return std::clamp(
+				w->height() - 100,
+				kSettingsShellMinHeight,
+				kSettingsShellMaxHeight);
+		}
+		return kSettingsShellDefaultHeight;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
@@ -3548,35 +3810,48 @@ protected:
 		p.setPen(st::windowFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
-			QRect(66, 18, kSettingsSidebarWidth - 74, 22),
+			QRect(66, 18, kSettingsSidebarWidth - 78, 22),
 			Qt::AlignVCenter | Qt::AlignLeft,
 			u"NovaGram"_q);
 		p.setPen(st::windowSubTextFg);
 		p.setFont(st::normalFont);
 		p.drawText(
-			QRect(66, 39, kSettingsSidebarWidth - 74, 18),
+			QRect(66, 39, kSettingsSidebarWidth - 78, 18),
 			Qt::AlignVCenter | Qt::AlignLeft,
 			_isRu ? u"Настройки"_q : u"Settings"_q);
 
 		// Right header badge.
 		const auto info = FindPage(_currentPage);
-		const QRectF badgeRect(kSettingsSidebarWidth + 24, 20, 42, 42);
-		auto badgeColor = st::windowBgActive->c;
-		badgeColor.setAlpha(32);
+		const QRectF badgeRect(
+			kSettingsSidebarWidth + kContentMarginX,
+			(kSettingsShellHeaderHeight - 40) / 2,
+			40,
+			40);
+		const auto isToS = (info.page == SettingsPage::ToS);
+		auto badgeColor = isToS
+			? QColor(0xE0, 0x8A, 0x2B)
+			: st::windowBgActive->c;
+		auto badgeBg = badgeColor;
+		badgeBg.setAlpha(32);
 		p.setPen(Qt::NoPen);
-		p.setBrush(badgeColor);
-		p.drawRoundedRect(badgeRect, 12, 12);
+		p.setBrush(badgeBg);
+		p.drawRoundedRect(badgeRect, 11, 11);
 		PaintSettingsGlyph(
 			p,
-			badgeRect.adjusted(10, 10, -10, -10),
+			badgeRect.adjusted(9, 9, -9, -9),
 			info.glyph,
-			st::windowBgActive->c);
+			badgeColor);
 
-		auto line = st::shadowFg->c;
-		line.setAlpha(48);
+		auto line = st::windowFg->c;
+		line.setAlpha(20);
 		p.setPen(QPen(line, 1));
 		p.drawLine(kSettingsSidebarWidth, 0, kSettingsSidebarWidth, height());
-		p.drawLine(kSettingsSidebarWidth, 96, width(), 96);
+		p.drawLine(
+			kSettingsSidebarWidth,
+			kSettingsShellHeaderHeight,
+			width(),
+			kSettingsShellHeaderHeight);
+		p.drawLine(14, height() - 46, kSettingsSidebarWidth - 14, height() - 46);
 		Q_UNUSED(e);
 	}
 
@@ -3613,6 +3888,9 @@ private:
 			break;
 		case SettingsPage::Sync:
 			FillSyncAndBackup(_controller, container, _isRu);
+			break;
+		case SettingsPage::ToS:
+			FillOutsideTelegram(_controller, container, _isRu);
 			break;
 		}
 	}
@@ -3679,39 +3957,65 @@ private:
 		}
 		if (_search) {
 			_search->setGeometry(
-				16,
-				82,
-				kSettingsSidebarWidth - 32,
+				14,
+				76,
+				kSettingsSidebarWidth - 28,
 				36);
 		}
 		if (_nav) {
-			const auto navWidth = kSettingsSidebarWidth - 16;
+			const auto navWidth = kSettingsSidebarWidth - 20;
 			_nav->setGeometry(
-				8,
-				130,
+				10,
+				126,
 				navWidth,
-				std::max(1, h - 130 - 42));
+				std::max(1, h - 126 - 56));
 			_nav->resizeToWidth(navWidth);
 		}
+		if (_versionBtn) {
+			_versionBtn->setGeometry(
+				10,
+				h - 38,
+				kSettingsSidebarWidth - 20,
+				30);
+		}
 		const auto rightX = kSettingsSidebarWidth;
-		const auto textX = rightX + 24 + 54;
-		const auto textWidth = std::max(1, w - textX - 24);
+		const auto textX = rightX + kContentMarginX + 52;
+		const auto closeReserve = _closeBtn ? 52 : 0;
+		const auto textWidth = std::max(
+			1,
+			w - textX - kContentMarginX - closeReserve);
 		if (_title) {
 			_title->resizeToWidth(textWidth);
-			_title->moveToLeft(textX, 17);
 		}
 		if (_subtitle) {
 			_subtitle->resizeToWidth(textWidth);
+		}
+		const auto blockHeight = (_title ? _title->height() : 0)
+			+ 2
+			+ (_subtitle ? _subtitle->height() : 0);
+		const auto textTop = std::max(
+			10,
+			(kSettingsShellHeaderHeight - blockHeight) / 2);
+		if (_title) {
+			_title->moveToLeft(textX, textTop);
+		}
+		if (_subtitle) {
 			_subtitle->moveToLeft(
 				textX,
-				17 + (_title ? _title->height() : 0) + 2);
+				textTop + (_title ? _title->height() : 0) + 2);
+		}
+		if (_closeBtn) {
+			_closeBtn->move(
+				w - kContentMarginX - _closeBtn->width(),
+				(kSettingsShellHeaderHeight - _closeBtn->height()) / 2);
+			_closeBtn->raise();
 		}
 		if (_scroll) {
 			_scroll->setGeometry(
 				rightX,
-				102,
+				kSettingsShellHeaderHeight + 1,
 				std::max(1, w - rightX),
-				std::max(1, h - 102));
+				std::max(1, h - kSettingsShellHeaderHeight - 1));
 		}
 		if (_searchOverlay) {
 			_searchOverlay->setGeometry(
@@ -3782,6 +4086,30 @@ private:
 		_nav->resizeToWidth(navWidth);
 	}
 	void showPage(SettingsPage page, const QString &scrollKey = QString()) {
+		if (page == SettingsPage::ToS
+			&& !OptionToSWarningAcknowledged.value()
+			&& !_tosWarningShown) {
+			_tosWarningShown = true;
+			QPointer<SettingsShell> self(this);
+			ShowToSWarningBox(
+				_controller,
+				_isRu,
+				[self, page, scrollKey] {
+					if (!self) {
+						return;
+					}
+					self->_tosWarningShown = false;
+					OptionToSWarningAcknowledged.set(true);
+					Core::App().saveSettingsDelayed();
+					self->showPage(page, scrollKey);
+				},
+				[self] {
+					if (self) {
+						self->_tosWarningShown = false;
+					}
+				});
+			return;
+		}
 		if (_search && (!_search->getLastText().isEmpty() || _search->hasFocus())) {
 			_suppressSearchOverlay = true;
 			_search->clear();
@@ -3828,11 +4156,15 @@ private:
 
 	const not_null<Window::SessionController*> _controller;
 	const bool _isRu = false;
+	Fn<void()> _onClose;
 	const std::vector<SettingsPageInfo> _pages;
 	Ui::InputField *_search = nullptr;
+	Ui::RpWidget *_searchIcon = nullptr;
 	Ui::VerticalLayout *_nav = nullptr;
+	SettingsVersionButton *_versionBtn = nullptr;
 	Ui::FlatLabel *_title = nullptr;
 	Ui::FlatLabel *_subtitle = nullptr;
+	SettingsCloseButton *_closeBtn = nullptr;
 	Ui::ScrollArea *_scroll = nullptr;
 	SettingsSearchOverlay *_searchOverlay = nullptr;
 	SettingsSearchRegistry _registry;
@@ -3840,6 +4172,7 @@ private:
 	std::vector<SettingsNavButton*> _navButtons;
 	SettingsPage _currentPage = SettingsPage::General;
 	bool _suppressSearchOverlay = false;
+	bool _tosWarningShown = false;
 };
 
 } // namespace
@@ -3854,9 +4187,12 @@ void NovaGramSettingsBox(
 
 	const auto container = box->verticalLayout();
 	container->add(
-		object_ptr<SettingsShell>(container, controller, isRu),
+		object_ptr<SettingsShell>(
+			container,
+			controller,
+			isRu,
+			[=] { box->closeBox(); }),
 		style::margins());
-	box->addButton(tr::lng_box_ok(), [=] { box->closeBox(); });
 }
 
 } // namespace Novagram
