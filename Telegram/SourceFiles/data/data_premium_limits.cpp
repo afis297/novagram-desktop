@@ -38,9 +38,8 @@ int PremiumLimits::gifsPremium() const {
 	return appConfigLimit("saved_gifs_limit_premium", 400);
 }
 int PremiumLimits::gifsCurrent() const {
-	return isPremium()
-		? gifsPremium()
-		: gifsDefault();
+	// Match Android NovaGram's 10,000 local cap for saved GIFs.
+	return std::max(isPremium() ? gifsPremium() : gifsDefault(), 10000);
 }
 
 int PremiumLimits::stickersFavedDefault() const {
@@ -50,9 +49,10 @@ int PremiumLimits::stickersFavedPremium() const {
 	return appConfigLimit("stickers_faved_limit_premium", 10);
 }
 int PremiumLimits::stickersFavedCurrent() const {
-	return isPremium()
-		? stickersFavedPremium()
-		: stickersFavedDefault();
+	// Match Android NovaGram's 10,000 local cap for favorite stickers.
+	return std::max(
+		isPremium() ? stickersFavedPremium() : stickersFavedDefault(),
+		10000);
 }
 
 int PremiumLimits::dialogFiltersDefault() const {

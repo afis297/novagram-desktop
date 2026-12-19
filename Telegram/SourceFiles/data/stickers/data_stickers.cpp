@@ -1216,6 +1216,22 @@ void Stickers::specialSetReceived(
 		if (pack.isEmpty()) {
 			sets.erase(it);
 		} else {
+			if (setId == FavedSetId) {
+				// shortcut: preserve local favorite stickers beyond server cap; server deletions under cap still sync only when local list is at/below server size.
+				const auto serverLimit = std::max(
+					Data::PremiumLimits(&session()).stickersFavedDefault(),
+					Data::PremiumLimits(&session()).stickersFavedPremium());
+				if (set->stickers.size() > serverLimit) {
+					for (const auto existing : std::as_const(set->stickers)) {
+						if (pack.size() >= 10000) {
+							break;
+						}
+						if (!pack.contains(existing)) {
+							pack.push_back(existing);
+						}
+					}
+				}
+			}
 			setPackAndEmoji(*set, std::move(pack), std::move(dates), packs);
 		}
 
@@ -1424,9 +1440,10 @@ void Stickers::featuredReceived(
 
 void Stickers::gifsReceived(const QVector<MTPDocument> &items, uint64 hash) {
 	auto &saved = savedGifsRef();
+	const auto previous = saved;
 	saved.clear();
 
-	saved.reserve(items.size());
+	saved.reserve(std::max(int(items.size()), int(previous.size())));
 	for (const auto &item : items) {
 		const auto document = owner().processDocument(item);
 		if (!document->isGifv()) {
@@ -1436,6 +1453,20 @@ void Stickers::gifsReceived(const QVector<MTPDocument> &items, uint64 hash) {
 		}
 
 		saved.push_back(document);
+	}
+	const auto serverLimit = std::max(
+		Data::PremiumLimits(&session()).gifsDefault(),
+		Data::PremiumLimits(&session()).gifsPremium());
+	// shortcut: preserve local GIFs beyond server cap (200/400) so server sync won't wipe them.
+	if (previous.size() > serverLimit) {
+		for (const auto document : previous) {
+			if (saved.size() >= 10000) {
+				break;
+			}
+			if (!saved.contains(document)) {
+				saved.push_back(document);
+			}
+		}
 	}
 	const auto counted = Api::CountSavedGifsHash(&session());
 	if (counted != hash) {
