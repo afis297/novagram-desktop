@@ -1444,7 +1444,7 @@ void FillChatAndMedia(
 	const auto selfInitial = selfName.left(1).toUpper();
 
 	const auto chatPreview = container->add(
-		object_ptr<Ui::FixedHeightWidget>(container, 336),
+		object_ptr<Ui::FixedHeightWidget>(container, 352),
 		st::boxRowPadding);
 	Window::Theme::Background()->updates(
 	) | rpl::on_next([=] {
@@ -1575,7 +1575,7 @@ void FillChatAndMedia(
 		p.drawText(dateRect, Qt::AlignCenter, dateText);
 
 		const int inTop = card.top() + headerH + 38;
-		const int inH = hideReact ? 94 : 118;
+		const int inH = hideReact ? 114 : 138;
 		const int inWidth = std::min(std::max(180, r.width() - 96), 380);
 		const auto inRect = QRect(card.left() + 48, inTop, inWidth, inH);
 		const auto inAvRect = QRect(card.left() + 12, inTop + inH - 32, 30, 30);
@@ -1622,12 +1622,12 @@ void FillChatAndMedia(
 			inRect.left() + 10,
 			inRect.top() + 27,
 			inRect.width() - 20,
-			20);
+			34);
 		if (!simpleQ) {
 			const auto accent = st::msgInServiceFg->c;
 			p.setPen(Qt::NoPen);
 			p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 34));
-			p.drawRoundedRect(qRect, 6, 6);
+			p.drawRoundedRect(qRect, 5, 5);
 		}
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::msgInServiceFg);
@@ -1636,33 +1636,43 @@ void FillChatAndMedia(
 			1.5,
 			1.5);
 		p.setPen(st::msgInServiceFg->c);
+		p.setFont(st::semiboldFont);
+		p.drawText(
+			QRect(
+				qRect.left() + 9,
+				qRect.top() + 2,
+				qRect.width() - 13,
+				15),
+			Qt::AlignLeft | Qt::AlignVCenter,
+			peerName);
+		p.setPen(st::historyTextInFg->c);
 		p.setFont(st::normalFont);
 		p.drawText(
 			QRect(
 				qRect.left() + 9,
-				qRect.top(),
+				qRect.top() + 17,
 				qRect.width() - 13,
-				qRect.height()),
+				15),
 			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu ? u"Ответ на сообщение"_q : u"Reply to message"_q);
+			isRu ? u"Как тебе тема?"_q : u"How's the theme?"_q);
 
 		p.setPen(st::historyTextInFg->c);
 		p.setFont(st::normalFont);
 		p.drawText(
 			QRect(
 				inRect.left() + 11,
-				inRect.top() + 52,
+				inRect.top() + 66,
 				inRect.width() - 22,
 				18),
 			Qt::AlignLeft | Qt::AlignVCenter,
 			isRu
-				? u"Привет! Как тебе новая тема?"_q
-				: u"Hey! How do you like the new look?"_q);
+				? u"Привет! Выглядит отлично."_q
+				: u"Hey! Looks great."_q);
 
 		if (!hideReact) {
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::windowBgOver);
-			const auto reactTop = inRect.top() + 76;
+			const auto reactTop = inRect.top() + 88;
 			const auto pill1 = QRect(inRect.left() + 11, reactTop, 46, 22);
 			const auto pill2 = QRect(pill1.right() + 6, reactTop, 42, 22);
 			p.drawRoundedRect(pill1, 11, 11);
@@ -1673,10 +1683,9 @@ void FillChatAndMedia(
 			p.drawText(pill2, Qt::AlignCenter, u"👍 2"_q);
 		}
 
-		QString inMeta;
-		if (showFwd) inMeta += u"↪ 12  "_q;
-		if (showId) inMeta += u"#4821  "_q;
-		inMeta += showSec ? u"15:10:24"_q : u"15:10"_q;
+		QString inMeta = showSec ? u"15:10:24"_q : u"15:10"_q;
+		if (showId) inMeta += u" | 19043"_q;
+		if (showFwd) inMeta += u"  ↪ 12"_q;
 		p.setPen(st::msgInDateFg->c);
 		p.setFont(st::normalFont);
 		p.drawText(
@@ -1703,13 +1712,17 @@ void FillChatAndMedia(
 				st::windowSubTextFg->c);
 		}
 
-		const auto outText = isRu ? u"Выглядит отлично!"_q : u"Looks great!"_q;
-		const int outTop = inRect.bottom() + 12;
-		const int outRight = card.right() - (showOwnAv ? 46 : 16);
-		const int outW = std::min(
-			std::max(150, st::normalFont->width(outText) + 48),
-			240);
-		const auto outRect = QRect(outRight - outW, outTop, outW, 48);
+		const auto outText = isRu ? u"Отлично!"_q : u"Looks great!"_q;
+		const auto outMeta = (showSec ? u"22:28:19"_q : u"22:28"_q)
+			+ (showId ? u" | 19045"_q : QString());
+		const auto textW = st::normalFont->width(outText);
+		const auto metaW = st::normalFont->width(outMeta);
+		const auto outTop = inRect.bottom() + 12;
+		const auto outRight = card.right() - (showOwnAv ? 46 : 16);
+		const auto outW = std::min(
+			std::max(140, 12 + textW + 14 + metaW + 30),
+			300);
+		const auto outRect = QRect(outRight - outW, outTop, outW, 34);
 		if (showOwnAv) {
 			const auto ownAv = QRect(outRight + 8, outRect.bottom() - 30, 30, 30);
 			drawAvatar(
@@ -1724,36 +1737,34 @@ void FillChatAndMedia(
 		p.drawText(
 			QRect(
 				outRect.left() + 12,
-				outRect.top() + 6,
-				outRect.width() - 24,
-				20),
+				outRect.top(),
+				textW + 4,
+				outRect.height()),
 			Qt::AlignLeft | Qt::AlignVCenter,
 			outText);
 
-		const auto outMeta = (showId ? u"#4822  "_q : QString())
-			+ (showSec ? u"15:11:02"_q : u"15:11"_q);
 		p.setPen(st::msgOutDateFg->c);
 		p.setFont(st::normalFont);
 		p.drawText(
 			QRect(
 				outRect.left() + 12,
-				outRect.bottom() - 21,
-				outRect.width() - 42,
-				16),
+				outRect.top() + 3,
+				outRect.width() - 38,
+				outRect.height() - 4),
 			Qt::AlignRight | Qt::AlignVCenter,
 			outMeta);
-		QPen checkPen(st::historyOutIconFg->c, 1.6);
+		QPen checkPen(st::historyOutIconFg->c, 1.5);
 		checkPen.setCapStyle(Qt::RoundCap);
 		checkPen.setJoinStyle(Qt::RoundJoin);
 		p.setPen(checkPen);
-		const auto checkX = outRect.right() - 26;
-		const auto checkY = outRect.bottom() - 15;
+		const auto checkX = outRect.right() - 24;
+		const auto checkY = outRect.center().y() + 1;
 		const auto drawCheck = [&](int x) {
-			p.drawLine(QPointF(x, checkY), QPointF(x + 3, checkY + 4));
-			p.drawLine(QPointF(x + 3, checkY + 4), QPointF(x + 9, checkY - 2));
+			p.drawLine(QPointF(x, checkY), QPointF(x + 3, checkY + 3.5));
+			p.drawLine(QPointF(x + 3, checkY + 3.5), QPointF(x + 8.5, checkY - 2.5));
 		};
 		drawCheck(checkX);
-		drawCheck(checkX + 6);
+		drawCheck(checkX + 5.5);
 
 		const auto composeH = 44;
 		const auto compose = QRect(card.left(), card.bottom() - composeH + 1, card.width(), composeH);
@@ -1765,20 +1776,26 @@ void FillChatAndMedia(
 			QRect(compose.left() + 8, centerY - 12, 24, 24),
 			iconColor);
 
-		int cursor = compose.right() - 8;
-		const auto sendSize = 30;
-		cursor -= sendSize;
-		const auto sendRect = QRect(
-			cursor,
-			centerY - sendSize / 2,
-			sendSize,
-			sendSize);
-		st::historySendIcon.paintInCenter(
-			p,
-			QRectF(sendRect).adjusted(4, 4, -4, -4),
-			st::activeButtonBg->c);
-		cursor -= 6;
-		cursor -= 26;
+		int cursor = compose.right() - 10;
+		const auto micSize = 24;
+		cursor -= micSize;
+		{
+			p.save();
+			QPen mp(iconColor, 1.6);
+			mp.setCapStyle(Qt::RoundCap);
+			mp.setJoinStyle(Qt::RoundJoin);
+			p.setPen(mp);
+			p.setBrush(Qt::NoBrush);
+			const auto mx = cursor + micSize / 2.0;
+			const auto my = double(centerY);
+			p.drawRoundedRect(QRectF(mx - 3.2, my - 7.5, 6.4, 10.5), 3.2, 3.2);
+			p.drawArc(QRectF(mx - 5.8, my - 3.5, 11.6, 9.5), 180 * 16, 180 * 16);
+			p.drawLine(QPointF(mx, my + 6.0), QPointF(mx, my + 8.5));
+			p.drawLine(QPointF(mx - 3.2, my + 8.5), QPointF(mx + 3.2, my + 8.5));
+			p.restore();
+		}
+		cursor -= 8;
+		cursor -= 24;
 		st::historyAttachEmojiInner.icon.paintInCenter(
 			p,
 			QRect(cursor, centerY - 12, 24, 24),
@@ -1820,7 +1837,7 @@ void FillChatAndMedia(
 				std::max(1, cursor - compose.left() - 48),
 				compose.height()),
 			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu ? u"Написать сообщение..."_q : u"Write a message..."_q);
+			isRu ? u"Сообщение..."_q : u"Message..."_q);
 
 		p.setBrush(Qt::NoBrush);
 		p.setPen(QPen(st::shadowFg->c, 1));
