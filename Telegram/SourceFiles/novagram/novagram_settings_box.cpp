@@ -82,6 +82,34 @@ constexpr auto kSettingsShellMaxHeight = 740;
 constexpr auto kSettingsShellDefaultHeight = 680;
 constexpr auto kContentMarginX = 20;
 
+const auto &SettingsScrollStyle() {
+	static const auto st = [] {
+		auto result = st::defaultScrollArea;
+		result.bg = st::transparent;
+		result.bgOver = st::transparent;
+		result.barBg = st::scrollBarBg;
+		result.barBgOver = st::windowBgActive;
+		result.round = 3;
+		result.width = 10;
+		result.deltax = 3;
+		result.deltat = 8;
+		result.deltab = 8;
+		return result;
+	}();
+	return st;
+}
+
+const auto &SettingsLayerBoxStyle() {
+	static const auto st = [] {
+		auto result = st::layerBox;
+		result.buttonPadding = QMargins(0, 0, 0, 0);
+		result.buttonHeight = 0;
+		result.margin = QMargins(0, 0, 0, 0);
+		return result;
+	}();
+	return st;
+}
+
 void PaintSettingsCard(
 		QPainter &p,
 		const QRect &r,
@@ -1020,7 +1048,7 @@ public:
 			QString(),
 			st::boxDividerLabel);
 		_hint->show();
-		_scroll = Ui::CreateChild<Ui::ScrollArea>(this, st::defaultScrollArea);
+		_scroll = Ui::CreateChild<Ui::ScrollArea>(this, SettingsScrollStyle());
 		_scroll->show();
 		_layout = _scroll->setOwnedWidget(
 			object_ptr<Ui::VerticalLayout>(_scroll));
@@ -1560,10 +1588,21 @@ void FillChatAndMedia(
 
 		const auto headerTop = inRect.top() + 7;
 		const auto headerLeft = inRect.left() + 11;
-		st::historyForwardIcon.paintInCenter(
-			p,
-			QRectF(headerLeft, headerTop, 14, 14),
-			st::msgInServiceFg->c);
+		{
+			p.save();
+			QPen fp(st::msgInServiceFg->c, 1.4);
+			fp.setCapStyle(Qt::RoundCap);
+			fp.setJoinStyle(Qt::RoundJoin);
+			p.setPen(fp);
+			p.setBrush(Qt::NoBrush);
+			QPainterPath arrow;
+			arrow.moveTo(headerLeft + 1, headerTop + 10);
+			arrow.quadTo(headerLeft + 2, headerTop + 5, headerLeft + 9, headerTop + 5);
+			p.drawPath(arrow);
+			p.drawLine(QPointF(headerLeft + 6.5, headerTop + 2.5), QPointF(headerLeft + 9.5, headerTop + 5));
+			p.drawLine(QPointF(headerLeft + 6.5, headerTop + 7.5), QPointF(headerLeft + 9.5, headerTop + 5));
+			p.restore();
+		}
 		const auto fwdText = (isRu ? u"Переслано"_q : u"Forwarded"_q)
 			+ (showFwdDate
 				? (isRu ? u" · 14 дек"_q : u" · Dec 14"_q)
@@ -1572,9 +1611,9 @@ void FillChatAndMedia(
 		p.setFont(st::normalFont);
 		p.drawText(
 			QRect(
-				headerLeft + 18,
+				headerLeft + 15,
 				headerTop - 1,
-				inRect.width() - 38,
+				inRect.width() - 32,
 				16),
 			Qt::AlignLeft | Qt::AlignVCenter,
 			fwdText);
@@ -1716,18 +1755,14 @@ void FillChatAndMedia(
 		drawCheck(checkX);
 		drawCheck(checkX + 6);
 
-		const auto compose = QRect(10, r.height() - 54, r.width() - 20, 44);
-		p.setPen(QPen(st::windowBgOver->c, 1));
-		p.setBrush(st::historyComposeAreaBg);
-		p.drawRoundedRect(compose, 14, 14);
+		const auto composeH = 44;
+		const auto compose = QRect(card.left(), card.bottom() - composeH + 1, card.width(), composeH);
+		p.fillRect(compose, st::historyComposeAreaBg);
+		p.fillRect(QRect(compose.left(), compose.top(), compose.width(), 1), st::shadowFg->c);
 		const auto centerY = compose.center().y();
 		st::historyAttach.icon.paintInCenter(
 			p,
 			QRect(compose.left() + 8, centerY - 12, 24, 24),
-			iconColor);
-		st::historyAttachEmojiInner.icon.paintInCenter(
-			p,
-			QRect(compose.left() + 40, centerY - 12, 24, 24),
 			iconColor);
 
 		int cursor = compose.right() - 8;
@@ -1738,16 +1773,19 @@ void FillChatAndMedia(
 			centerY - sendSize / 2,
 			sendSize,
 			sendSize);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::activeButtonBg);
-		p.drawEllipse(sendRect);
 		st::historySendIcon.paintInCenter(
 			p,
-			QRectF(sendRect).adjusted(7, 7, -7, -7),
-			st::activeButtonFg->c);
+			QRectF(sendRect).adjusted(4, 4, -4, -4),
+			st::activeButtonBg->c);
+		cursor -= 6;
+		cursor -= 26;
+		st::historyAttachEmojiInner.icon.paintInCenter(
+			p,
+			QRect(cursor, centerY - 12, 24, 24),
+			iconColor);
 		cursor -= 6;
 		if (!hideSendAs) {
-			const auto size = 26;
+			const auto size = 24;
 			cursor -= size;
 			const auto asRect = QRect(cursor, centerY - size / 2, size, size);
 			drawAvatar(
@@ -1777,12 +1815,12 @@ void FillChatAndMedia(
 		p.setFont(st::normalFont);
 		p.drawText(
 			QRect(
-				compose.left() + 72,
+				compose.left() + 42,
 				compose.top(),
-				std::max(1, cursor - compose.left() - 80),
+				std::max(1, cursor - compose.left() - 48),
 				compose.height()),
 			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu ? u"Сообщение..."_q : u"Message..."_q);
+			isRu ? u"Написать сообщение..."_q : u"Write a message..."_q);
 
 		p.setBrush(Qt::NoBrush);
 		p.setPen(QPen(st::shadowFg->c, 1));
@@ -3725,7 +3763,7 @@ public:
 
 		_scroll = Ui::CreateChild<Ui::ScrollArea>(
 			this,
-			st::defaultScrollArea);
+			SettingsScrollStyle());
 		_scroll->show();
 		_scroll->sizeValue() | rpl::on_next([=](QSize) {
 			updateScrollSize();
@@ -4169,7 +4207,7 @@ void NovaGramSettingsBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller) {
 	const auto isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
-	box->setStyle(st::layerBox);
+	box->setStyle(SettingsLayerBoxStyle());
 	box->setNoContentMargin(true);
 	box->setWidth(kMainSettingsBoxWidth);
 
