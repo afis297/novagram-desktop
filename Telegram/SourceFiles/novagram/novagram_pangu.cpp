@@ -3,6 +3,7 @@ This file is part of Novagram Desktop Client.
 */
 #include "novagram/novagram_pangu.h"
 
+#include "base/options.h"
 #include "novagram/novagram_options.h"
 
 #include <QtCore/QRegularExpression>
@@ -10,6 +11,41 @@ This file is part of Novagram Desktop Client.
 
 namespace Novagram::Pangu {
 namespace {
+
+base::options::toggle OptionZalgoFilter({
+	.id = "zalgo-filter",
+	.name = "Zalgo filter",
+	.description = "Limits consecutive combining diacritic marks in incoming messages.",
+});
+
+[[nodiscard]] bool IsCombiningMark(QChar ch) {
+	const auto cat = ch.category();
+	return (cat == QChar::Mark_NonSpacing)
+		|| (cat == QChar::Mark_SpacingCombining)
+		|| (cat == QChar::Mark_Enclosing);
+}
+
+[[nodiscard]] QString StripZalgo(const QString &text) {
+	constexpr auto kMaxMarksPerChar = 2;
+	QString out;
+	out.reserve(text.size());
+	int marks = 0;
+	bool changed = false;
+	for (const auto ch : text) {
+		if (IsCombiningMark(ch)) {
+			if (marks < kMaxMarksPerChar) {
+				out.append(ch);
+				++marks;
+			} else {
+				changed = true;
+			}
+		} else {
+			marks = 0;
+			out.append(ch);
+		}
+	}
+	return changed ? out : text;
+}
 
 // The CJK character classes the original spells out as \p{InHiragana} and
 // friends. Qt understands the script names, which cover the same range and
@@ -37,10 +73,14 @@ QString Spacing(const QString &text) {
 	if (text.isEmpty()) {
 		return text;
 	}
+	const auto cleaned = OptionZalgoFilter.value() ? StripZalgo(text) : text;
+	if (!OptionPanguOnReceive.value() && !OptionPanguOnSend.value()) {
+		return cleaned;
+	}
 	// Fast path: nothing to do unless there is at least one CJK character.
 	static const auto hasCjk = QRegularExpression(kCjk);
-	if (!hasCjk.match(text).hasMatch()) {
-		return text;
+	if (!hasCjk.match(cleaned).hasMatch()) {
+		return cleaned;
 	}
 
 	static const auto cjkAns = Rx(u"(" + kCjk + ")(" + kAnsNoPunct + ")"_q);
@@ -58,31 +98,31 @@ QString Spacing(const QString &text) {
 	// Split the text into URL and non-URL runs and only space the latter.
 	auto parts = QStringList();
 	auto plain = QString();
-	if (!text.contains(u"://"_q)) {
-		plain = text;
+	if (!cleaned.contains(u"://"_q)) {
+		plain = cleaned;
 	} else {
 		auto offset = 0;
 		auto from = 0;
-		while ((offset = text.indexOf(u"://"_q, from)) >= 0) {
+		while ((offset = cleaned.indexOf(u"://"_q, from)) >= 0) {
 			// Walk left to the start of the word holding the scheme.
 			auto start = offset;
-			while (start > 0 && !text.at(start - 1).isSpace()) {
+			while (start > 0 && !cleaned.at(start - 1).isSpace()) {
 				--start;
 			}
 			// Walk right to the end of the address.
 			auto end = offset + 3;
-			while (end < text.size() && !text.at(end).isSpace()) {
+			while (end < cleaned.size() && !cleaned.at(end).isSpace()) {
 				++end;
 			}
 			if (start > from) {
-				parts.append(text.mid(from, start - from));
+				parts.append(cleaned.mid(from, start - from));
 			}
 			parts.append(QString()); // marks the URL slot
-			parts.append(text.mid(start, end - start));
+			parts.append(cleaned.mid(start, end - start));
 			from = end;
 		}
-		if (from < text.size()) {
-			parts.append(text.mid(from));
+		if (from < cleaned.size()) {
+			parts.append(cleaned.mid(from));
 		}
 	}
 

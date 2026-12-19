@@ -935,7 +935,9 @@ bool AddReplyToMessageAction(
 	const auto topic = item ? item->topic() : nullptr;
 	const auto peer = item ? item->history()->peer.get() : nullptr;
 	if (!item
-		|| (!item->isRegular() && !CanReplyToEphemeral(item))
+		|| (!item->isRegular()
+			&& !CanReplyToEphemeral(item)
+			&& !Novagram::Deleted::IsKept(item->fullId()))
 		|| IsAnchoredEphemeral(item)
 		|| (context != Context::History
 			&& context != Context::Replies
@@ -2076,7 +2078,9 @@ void FillContextMenuItems(
 			? Data::CanSendAnything(topic)
 			: Data::CanSendAnything(peer);
 		if (canSendText
-			&& (item->isRegular() || CanReplyToEphemeral(item))
+			&& (item->isRegular()
+				|| CanReplyToEphemeral(item)
+				|| Novagram::Deleted::IsKept(item->fullId()))
 			&& document
 			&& document->isVoiceMessage()) {
 			const auto msgId = item->fullId();

@@ -4299,10 +4299,10 @@ const TextWithEntities &HistoryItem::originalText() const {
 		_maskedText = Novagram::Privacy::MaskText(baseText);
 		return _maskedText;
 	}
-	// Novagram: optional Pangu spacing for incoming text. Skipped when the
-	// message carries entities, because inserting characters would shift
-	// every link, mention and formatting range.
-	if (Novagram::OptionPanguOnReceive.value()
+	// Novagram: optional Pangu spacing / Zalgo filter for incoming text. Skipped when
+	// the message carries entities, because changing lengths would shift every range.
+	if ((Novagram::OptionPanguOnReceive.value()
+			|| base::options::lookup<bool>("zalgo-filter").value())
 		&& baseText.entities.empty()
 		&& !baseText.text.isEmpty()) {
 		_panguText = { Novagram::Pangu::Spacing(baseText.text), {} };

@@ -130,6 +130,8 @@ namespace Novagram::Ghost {
 [[nodiscard]] bool ShouldGhost(quint64 dialogId, Keep::Scope scope);
 [[nodiscard]] Keep::Mode GetMode(quint64 dialogId);
 void SetMode(quint64 dialogId, Keep::Mode mode);
+[[nodiscard]] Keep::Mode GetAccountMode(quint64 userId);
+void SetAccountMode(quint64 userId, Keep::Mode mode);
 [[nodiscard]] QByteArray ExportJson();
 int MergeJson(const QByteArray &json);
 

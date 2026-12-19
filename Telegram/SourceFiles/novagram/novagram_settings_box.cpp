@@ -25,7 +25,9 @@ This file is part of Novagram Desktop Client.
 #include <QtGui/QImage>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPainter>
+#include <QtCore/QFile>
 #include <QtGui/QPainterPath>
+#include <QtSvg/QSvgRenderer>
 #include <rpl/event_stream.h>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -1425,6 +1427,11 @@ void FillGeneral(
 		u"CJK spacing on receive"_q,
 		u"Добавляет пробел между латиницей и иероглифами."_q,
 		u"Adds spaces between CJK and Latin characters."_q);
+	AddBaseToggle(container, isRu, "zalgo-filter",
+		u"Фильтр Zalgo-символов"_q,
+		u"Zalgo text filter"_q,
+		u"Схлопывает лишние диакритические знаки во входящих сообщениях."_q,
+		u"Collapses excessive combining diacritic marks in incoming messages."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
@@ -2899,6 +2906,280 @@ void FillThemes(
 	}, gallery->lifetime());
 }
 
+namespace {
+
+constexpr auto kNovaGramIconSvg = R"SVG(
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Паттерн для диагональной штриховки -->
+    <pattern id="hatch" width="16" height="16" patternTransform="rotate(28)" patternUnits="userSpaceOnUse">
+      <rect width="7" height="16" fill="#000000" />
+    </pattern>
+    <!-- Паттерн для сетки -->
+    <pattern id="grid" width="26" height="26" patternTransform="rotate(-35)" patternUnits="userSpaceOnUse">
+      <path d="M 26 0 L 0 0 0 26" fill="none" stroke="#000000" stroke-width="4.5" />
+    </pattern>
+    <!-- Клипы для левой и правой половины (со смещением по вертикали) -->
+    <clipPath id="left-clip">
+      <rect x="0" y="0" width="496" height="1024" />
+    </clipPath>
+    <clipPath id="right-clip">
+      <rect x="528" y="0" width="496" height="1024" />
+    </clipPath>
+  </defs>
+
+  <!-- Желтый фон -->
+  <rect width="1024" height="1024" fill="#F9C80E" />
+
+  <!-- Центральная ось разреза -->
+  <g stroke="#000000" stroke-width="5">
+    <line x1="496" y1="150" x2="496" y2="870" stroke-dasharray="16 12" />
+    <line x1="512" y1="120" x2="512" y2="900" />
+    <line x1="528" y1="140" x2="528" y2="880" stroke-dasharray="40 12 6 12" />
+  </g>
+
+  <!-- ЛЕВАЯ ПОЛОВИНА (смещена вниз на 55px) -->
+  <g clip-path="url(#left-clip)" transform="translate(0, 55)">
+    <!-- Конструктивистские лучи на фоне -->
+    <line x1="160" y1="220" x2="496" y2="556" stroke="#000000" stroke-width="5" />
+    <line x1="120" y1="260" x2="496" y2="636" stroke="#000000" stroke-width="5" />
+    <polygon points="220,390 250,360 360,470 330,500" fill="#000000" />
+    <polygon points="105,710 496,319 514,337 123,728" fill="#000000" />
+    <line x1="170" y1="740" x2="360" y2="550" stroke="#000000" stroke-width="4" />
+    <line x1="190" y1="760" x2="380" y2="570" stroke="#000000" stroke-width="4" />
+    <polygon points="260,820 496,584 516,604 280,840" fill="#000000" />
+
+    <!-- Основной контур самолетика -->
+    <!-- Верхнее крыло -->
+    <polygon points="85,550 855,205 265,650" fill="#F9C80E" stroke="#000000" stroke-width="8" stroke-linejoin="miter" />
+    <!-- Сетка внутри верхнего крыла -->
+    <polygon points="360,425 496,365 496,475 415,535" fill="url(#grid)" stroke="#000000" stroke-width="5" />
+    <!-- Глитч-зубцы на верхнем крыле -->
+    <polygon points="85,550 280,462 310,490 250,515 340,485 370,510 290,545 390,515 415,540 265,650" fill="#000000" />
+    <polygon points="210,420 270,410 245,440" fill="#000000" />
+    <polygon points="280,385 330,375 310,400" fill="#000000" />
+
+    <!-- Центральный сгиб (штриховка) -->
+    <polygon points="265,650 855,205 345,715" fill="url(#hatch)" stroke="#000000" stroke-width="7" />
+    <polygon points="265,650 496,475 496,535 310,680" fill="#000000" />
+
+    <!-- Нижний киль -->
+    <polygon points="345,715 496,600 496,760 345,845" fill="#F9C80E" stroke="#000000" stroke-width="7" />
+    <line x1="345" y1="715" x2="496" y2="670" stroke="#000000" stroke-width="6" />
+    <polygon points="345,745 415,725 345,845" fill="url(#hatch)" />
+  </g>
+
+  <!-- ПРАВАЯ ПОЛОВИНА (смещена вверх на 55px) -->
+  <g clip-path="url(#right-clip)" transform="translate(0, -55)">
+    <!-- Конструктивистские лучи на фоне -->
+    <polygon points="528,260 660,128 680,148 528,300" fill="#000000" />
+    <polygon points="528,690 820,398 842,420 528,734" fill="#000000" />
+    <polyline points="528,640 730,842 840,842 910,912" fill="none" stroke="#000000" stroke-width="5" />
+    <line x1="528" y1="670" x2="710" y2="852" stroke="#000000" stroke-width="4" />
+
+    <!-- Основной контур самолетика -->
+    <!-- Верхнее крыло (нос) -->
+    <polygon points="85,550 855,205 265,650" fill="#F9C80E" stroke="#000000" stroke-width="8" stroke-linejoin="miter" />
+    <line x1="575" y1="330" x2="575" y2="415" stroke="#000000" stroke-width="4" stroke-dasharray="12 8" />
+
+    <!-- Центральный сгиб (штриховка) -->
+    <polygon points="265,650 855,205 345,715" fill="url(#hatch)" stroke="#000000" stroke-width="7" />
+    <polygon points="528,452 670,345 528,530" fill="#000000" />
+
+    <!-- Нижнее крыло и глитч-осколки -->
+    <polygon points="345,715 855,205 565,795" fill="#F9C80E" stroke="#000000" stroke-width="8" stroke-linejoin="miter" />
+    <!-- Сетка в нижней части -->
+    <polygon points="528,620 620,545 675,660 565,795 528,750" fill="url(#grid)" stroke="#000000" stroke-width="5" />
+    <!-- Глитч-разрывы справа -->
+    <polygon points="528,530 740,320 710,390 770,360 720,450 660,470 690,520 590,580" fill="#000000" />
+    <polygon points="750,480 810,430 795,495 745,515" fill="#000000" />
+    <polygon points="690,560 760,515 735,585 675,605" fill="#000000" />
+    <polygon points="645,635 715,595 695,665 640,675" fill="#000000" />
+  </g>
+</svg>
+)SVG";
+
+struct IconVariant {
+	const char *id;
+	const char *label;
+	const char *bg;
+	const char *ink;
+};
+
+constexpr IconVariant kNovaGramIconVariants[] = {
+	{ "gold", "NovaGold", "#F9C80E", "#000000" },
+	{ "amber", "NovaAmber", "#D4A72C", "#0E0E10" },
+	{ "amoled", "AMOLED Gold", "#000000", "#F9C80E" },
+	{ "dark_white", "Black & White", "#09090A", "#F4F4F5" },
+	{ "white_dark", "White & Black", "#F4F4F5", "#09090A" },
+	{ "neon", "NovaNeon", "#090B12", "#00E5FF" },
+	{ "dracula", "Dracula", "#282A36", "#BD93F9" },
+	{ "catppuccin", "Catppuccin", "#1E1E2E", "#CBA6F7" },
+	{ "matrix", "Matrix", "#0B120C", "#00FF41" },
+};
+
+[[nodiscard]] QString IconChoiceFilePath() {
+	return cWorkingDir() + u"tdata/novagram_icon.txt"_q;
+}
+
+[[nodiscard]] QString LoadSavedIconChoice() {
+	QFile f(IconChoiceFilePath());
+	if (!f.open(QIODevice::ReadOnly)) {
+		return u"gold"_q;
+	}
+	const auto id = QString::fromUtf8(f.readAll()).trimmed();
+	for (const auto &v : kNovaGramIconVariants) {
+		if (id == QString::fromLatin1(v.id)) {
+			return id;
+		}
+	}
+	return u"gold"_q;
+}
+
+void SaveIconChoice(const QString &id) {
+	QFile f(IconChoiceFilePath());
+	if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		f.write(id.toUtf8());
+	}
+}
+
+[[nodiscard]] QImage RenderNovaGramIcon(const IconVariant &v, int px) {
+	QByteArray svg(kNovaGramIconSvg);
+	svg.replace("#F9C80E", "__NG_BG__");
+	svg.replace("#000000", "__NG_INK__");
+	svg.replace("__NG_BG__", v.bg);
+	svg.replace("__NG_INK__", v.ink);
+	QSvgRenderer renderer(svg);
+	QImage img(px, px, QImage::Format_ARGB32_Premultiplied);
+	img.fill(Qt::transparent);
+	QPainter p(&img);
+	p.setRenderHint(QPainter::Antialiasing, true);
+	QPainterPath clip;
+	clip.addRoundedRect(QRectF(0, 0, px, px), px * 0.22, px * 0.22);
+	p.setClipPath(clip);
+	renderer.render(&p, QRectF(0, 0, px, px));
+	return img;
+}
+
+void ApplyNovaGramIcon(const IconVariant &v) {
+	QIcon icon;
+	for (const auto sz : { 32, 64, 128, 256 }) {
+		icon.addPixmap(QPixmap::fromImage(RenderNovaGramIcon(v, sz)));
+	}
+	QGuiApplication::setWindowIcon(icon);
+	SaveIconChoice(QString::fromLatin1(v.id));
+}
+
+class IconPickerTile final : public Ui::RippleButton {
+public:
+	IconPickerTile(QWidget *parent, IconVariant variant, Fn<void()> onClick)
+	: Ui::RippleButton(parent, st::settingsButtonNoIcon.ripple)
+	, _variant(variant)
+	, _preview(RenderNovaGramIcon(variant, 96)) {
+		setPointerCursor(true);
+		setClickedCallback(std::move(onClick));
+	}
+	void setSelected(bool selected) {
+		if (_selected != selected) {
+			_selected = selected;
+			update();
+		}
+	}
+	[[nodiscard]] QString id() const {
+		return QString::fromLatin1(_variant.id);
+	}
+	QString accessibilityName() override {
+		return QString::fromUtf8(_variant.label);
+	}
+
+protected:
+	int resizeGetHeight(int) override {
+		return 88;
+	}
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto r = rect().adjusted(0, 0, -1, -1);
+		const auto over = isOver() || isDown();
+		PaintSettingsCard(p, r, over, 11.0);
+		if (_selected) {
+			p.setPen(QPen(st::windowBgActive->c, 1.8));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 10, 10);
+		}
+		const auto iconSize = 46;
+		const QRect iconRect((width() - iconSize) / 2, 10, iconSize, iconSize);
+		p.drawImage(iconRect, _preview);
+		p.setPen(st::windowFg);
+		p.setFont(_selected ? st::semiboldFont : st::normalFont);
+		p.drawText(
+			QRect(4, 60, width() - 8, 20),
+			Qt::AlignCenter,
+			(_selected ? st::semiboldFont : st::normalFont)->elided(
+				QString::fromUtf8(_variant.label),
+				std::max(1, width() - 8)));
+		if (_selected) {
+			const QRect badge(width() - 22, 6, 16, 16);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowBgActive);
+			p.drawEllipse(badge);
+			QPen check(st::activeButtonFg->c, 1.6);
+			check.setCapStyle(Qt::RoundCap);
+			check.setJoinStyle(Qt::RoundJoin);
+			p.setPen(check);
+			const auto cx = badge.center().x();
+			const auto cy = badge.center().y();
+			p.drawLine(QPointF(cx - 3, cy), QPointF(cx - 0.5, cy + 2.5));
+			p.drawLine(QPointF(cx - 0.5, cy + 2.5), QPointF(cx + 3.5, cy - 2.5));
+		}
+		Q_UNUSED(e);
+	}
+
+private:
+	IconVariant _variant;
+	QImage _preview;
+	bool _selected = false;
+};
+
+class IconPickerGrid final : public Ui::RpWidget {
+public:
+	IconPickerGrid(QWidget *parent, QString currentId, Fn<void(const IconVariant&)> onPick)
+	: Ui::RpWidget(parent) {
+		for (const auto &v : kNovaGramIconVariants) {
+			auto *tile = Ui::CreateChild<IconPickerTile>(this, v, [=] {
+				for (auto *t : _tiles) {
+					t->setSelected(t->id() == QString::fromLatin1(v.id));
+				}
+				onPick(v);
+			});
+			tile->setSelected(currentId == QString::fromLatin1(v.id));
+			tile->show();
+			_tiles.push_back(tile);
+		}
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		const auto cols = (newWidth >= 420) ? 3 : 2;
+		const auto gap = 8;
+		const auto tileH = 88;
+		const auto tileW = std::max(1, (newWidth - gap * (cols - 1)) / cols);
+		for (auto i = 0; i != int(_tiles.size()); ++i) {
+			const auto row = i / cols;
+			const auto col = i % cols;
+			_tiles[i]->setGeometry(col * (tileW + gap), row * (tileH + gap), tileW, tileH);
+		}
+		const auto count = int(_tiles.size());
+		const auto rows = (count + cols - 1) / cols;
+		return rows * tileH + std::max(0, rows - 1) * gap;
+	}
+
+private:
+	std::vector<IconPickerTile*> _tiles;
+};
+
+} // namespace
+
 void FillAppearanceAndScroll(
 		not_null<Ui::VerticalLayout*> container,
 		bool isRu) {
@@ -2936,6 +3217,19 @@ void FillAppearanceAndScroll(
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
 		rpl::single(isRu ? u"Эффекты и анимации"_q : u"Effects & animations"_q));
+	const auto iconGrid = container->add(
+		object_ptr<IconPickerGrid>(
+			container,
+			LoadSavedIconChoice(),
+			[=](const IconVariant &v) {
+				ApplyNovaGramIcon(v);
+			}),
+		style::margins(kContentMarginX, 4, kContentMarginX, 8));
+	RecordSettingRow(
+		iconGrid,
+		isRu ? u"Иконка приложения"_q : u"App icon"_q,
+		isRu ? u"9 вариантов SVG-иконки NovaGram."_q : u"9 SVG variants of the NovaGram icon."_q,
+		u"icon иконка logo логотип svg gold amber amoled neon dracula catppuccin matrix"_q);
 	AddToggle(container, isRu, OptionClassicUi,
 		u"Классический интерфейс"_q,
 		u"Classic UI"_q,
@@ -3078,6 +3372,37 @@ void FillOutsideTelegram(
 	AddToggle(container, isRu, OptionGhostChannels,
 		u"Призрак в каналах"_q,
 		u"Ghost in channels"_q);
+	{
+		const auto selfId = controller->session().userId().bare;
+		const auto modeLabel = [=](Keep::Mode m) {
+			const auto prefix = isRu ? u"Призрак для аккаунта: "_q : u"Ghost for account: "_q;
+			if (m == Keep::Mode::Always) return prefix + (isRu ? u"всегда"_q : u"always"_q);
+			if (m == Keep::Mode::Never) return prefix + (isRu ? u"выкл"_q : u"off"_q);
+			return prefix + (isRu ? u"по умолчанию"_q : u"default"_q);
+		};
+		auto gStream = std::make_shared<rpl::event_stream<QString>>();
+		const auto gBtn = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(modeLabel(Novagram::Ghost::GetAccountMode(selfId)))
+					| rpl::then(gStream->events()),
+				st::settingsButtonNoIcon));
+		RecordSettingRow(
+			gBtn,
+			isRu ? u"Призрак для аккаунта"_q : u"Ghost for account"_q,
+			isRu ? u"Отдельное правило режима призрака для текущего аккаунта."_q : u"Per-account Ghost Mode override."_q,
+			u"ghost account аккаунт призрак"_q);
+		gBtn->setClickedCallback([=] {
+			const auto cur = Novagram::Ghost::GetAccountMode(selfId);
+			const auto next = (cur == Keep::Mode::Inherit)
+				? Keep::Mode::Always
+				: (cur == Keep::Mode::Always)
+				? Keep::Mode::Never
+				: Keep::Mode::Inherit;
+			Novagram::Ghost::SetAccountMode(selfId, next);
+			gStream->fire(modeLabel(next));
+		});
+	}
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);

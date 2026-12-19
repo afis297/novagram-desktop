@@ -61,6 +61,16 @@ QSet<quint64> &NeverRef() {
 	return set;
 }
 
+QSet<quint64> &AccountsAlwaysRef() {
+	static QSet<quint64> set;
+	return set;
+}
+
+QSet<quint64> &AccountsNeverRef() {
+	static QSet<quint64> set;
+	return set;
+}
+
 bool &LoadedRef() {
 	static bool loaded = false;
 	return loaded;
@@ -86,12 +96,16 @@ void Load() {
 	const auto obj = doc.object();
 	AlwaysRef() = FromArray(obj.value(u"always"_q).toArray());
 	NeverRef() = FromArray(obj.value(u"never"_q).toArray());
+	AccountsAlwaysRef() = FromArray(obj.value(u"accounts_always"_q).toArray());
+	AccountsNeverRef() = FromArray(obj.value(u"accounts_never"_q).toArray());
 }
 
 void Save() {
 	QJsonObject obj;
 	obj.insert(u"always"_q, ToArray(AlwaysRef()));
 	obj.insert(u"never"_q, ToArray(NeverRef()));
+	obj.insert(u"accounts_always"_q, ToArray(AccountsAlwaysRef()));
+	obj.insert(u"accounts_never"_q, ToArray(AccountsNeverRef()));
 	QSaveFile file(ConfigFilePath());
 	if (file.open(QIODevice::WriteOnly)) {
 		file.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
@@ -109,12 +123,44 @@ bool ShouldGhost(quint64 dialogId, Keep::Scope scope) {
 	if (AlwaysRef().contains(dialogId)) {
 		return true;
 	}
+	if (const auto session = Core::App().maybePrimarySession()) {
+		const auto selfId = session->userId().bare;
+		if (AccountsNeverRef().contains(selfId)) {
+			return false;
+		}
+		if (AccountsAlwaysRef().contains(selfId)) {
+			return true;
+		}
+	}
 	switch (scope) {
 	case Keep::Scope::User: return OptionGhostUsers.value();
 	case Keep::Scope::Group: return OptionGhostGroups.value();
 	case Keep::Scope::Channel: return OptionGhostChannels.value();
 	}
 	return true;
+}
+
+Keep::Mode GetAccountMode(quint64 userId) {
+	Load();
+	if (AccountsAlwaysRef().contains(userId)) {
+		return Keep::Mode::Always;
+	}
+	if (AccountsNeverRef().contains(userId)) {
+		return Keep::Mode::Never;
+	}
+	return Keep::Mode::Inherit;
+}
+
+void SetAccountMode(quint64 userId, Keep::Mode mode) {
+	Load();
+	AccountsAlwaysRef().remove(userId);
+	AccountsNeverRef().remove(userId);
+	if (mode == Keep::Mode::Always) {
+		AccountsAlwaysRef().insert(userId);
+	} else if (mode == Keep::Mode::Never) {
+		AccountsNeverRef().insert(userId);
+	}
+	Save();
 }
 
 Keep::Mode GetMode(quint64 dialogId) {
