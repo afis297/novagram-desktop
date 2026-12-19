@@ -38,10 +38,20 @@ This file is part of Novagram Desktop Client.
 #include <set>
 
 #include "base/options.h"
+#include "base/unixtime.h"
 #include "chat_helpers/stickers_list_widget.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/data_channel.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/view/history_view_element.h"
+#include "ui/chat/chat_style.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/effects/path_shift_gradient.h"
+#include "window/section_widget.h"
 #include "info/downloads/info_downloads_widget.h"
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
@@ -1433,6 +1443,229 @@ void FillGeneral(
 		});
 }
 
+constexpr auto kPreviewChannelId = ChannelId(0xFFFFFFF042ULL);
+
+class ChatPreviewDelegate final : public HistoryView::DefaultElementDelegate {
+public:
+	ChatPreviewDelegate(
+		not_null<QWidget*> parent,
+		not_null<Ui::ChatStyle*> st,
+		Fn<void()> update)
+	: _parent(parent)
+	, _pathGradient(HistoryView::MakePathShiftGradient(st, std::move(update))) {
+	}
+
+	bool elementAnimationsPaused() override {
+		return !_parent->window()->isActiveWindow();
+	}
+	not_null<Ui::PathShiftGradient*> elementPathShiftGradient() override {
+		return _pathGradient.get();
+	}
+	HistoryView::Context elementContext() override {
+		return HistoryView::Context::History;
+	}
+
+private:
+	const not_null<QWidget*> _parent;
+	const std::unique_ptr<Ui::PathShiftGradient> _pathGradient;
+};
+
+class RealChatPreview final : public Ui::RpWidget {
+public:
+	RealChatPreview(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		bool isRu)
+	: Ui::RpWidget(parent)
+	, _session(&controller->session())
+	, _fake(_session->data().channel(kPreviewChannelId))
+	, _history(_fake->owner().history(_fake))
+	, _theme(controller->defaultChatTheme())
+	, _style(std::make_shared<Ui::ChatStyle>(_session->colorIndicesValue()))
+	, _delegate(std::make_unique<ChatPreviewDelegate>(
+		this,
+		_style.get(),
+		[=] { update(); }))
+	, _isRu(isRu) {
+		_fake->setName(isRu ? u"Анна"_q : u"Anna"_q, QString());
+		_style->apply(_theme.get());
+
+		const auto now = base::unixtime::now();
+		_replyToItem = _history->addNewLocalMessage({
+			.id = _history->nextNonHistoryEntryId(),
+			.flags = MessageFlag::FakeHistoryItem | MessageFlag::HasFromId,
+			.from = _fake->id,
+			.date = now - 120,
+		}, TextWithEntities{
+			_isRu ? u"Как тебе тема?"_q : u"How's the theme?"_q,
+		}, MTP_messageMediaEmpty());
+
+		_inItem = _history->addNewLocalMessage({
+			.id = _history->nextNonHistoryEntryId(),
+			.flags = MessageFlag::FakeHistoryItem
+				| MessageFlag::HasFromId
+				| MessageFlag::HasReplyInfo,
+			.from = _fake->id,
+			.replyTo = FullReplyTo{ .messageId = _replyToItem->fullId() },
+			.date = now - 60,
+		}, TextWithEntities{
+			_isRu ? u"Привет! Выглядит отлично."_q : u"Hey! Looks great."_q,
+		}, MTP_messageMediaEmpty());
+
+		_outItem = _history->addNewLocalMessage({
+			.id = _history->nextNonHistoryEntryId(),
+			.flags = MessageFlag::FakeHistoryItem
+				| MessageFlag::Outgoing
+				| MessageFlag::HasFromId
+				| MessageFlag::HasReplyInfo,
+			.from = _session->userPeerId(),
+			.replyTo = FullReplyTo{ .messageId = _inItem->fullId() },
+			.date = now,
+		}, TextWithEntities{
+			_isRu ? u"Отлично!"_q : u"Looks great!"_q,
+		}, MTP_messageMediaEmpty());
+
+		Window::Theme::Background()->updates(
+		) | rpl::on_next([=] {
+			_style->apply(_theme.get());
+			refresh();
+		}, lifetime());
+
+		_session->data().viewRepaintRequest(
+		) | rpl::on_next([=](Data::RequestViewRepaint data) {
+			if (data.view == _inView.get() || data.view == _outView.get()) {
+				update();
+			}
+		}, lifetime());
+
+		widthValue() | rpl::on_next([=](int w) {
+			if (w > 0) {
+				relayoutElements(w);
+			}
+		}, lifetime());
+
+		rebuildViews();
+	}
+
+	~RealChatPreview() override {
+		_outView = nullptr;
+		_inView = nullptr;
+		_outItem->destroy();
+		_inItem->destroy();
+		_replyToItem->destroy();
+	}
+
+	void refresh() {
+		rebuildViews();
+		update();
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		if (newWidth > 0) {
+			relayoutElements(newWidth);
+		}
+		return std::max(120, _contentHeight);
+	}
+
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto r = rect();
+		const auto card = r.adjusted(0, 0, -1, -1);
+		QPainterPath clip;
+		clip.addRoundedRect(QRectF(card), 12, 12);
+		p.setClipPath(clip);
+
+		Window::SectionWidget::PaintBackground(
+			p,
+			_theme.get(),
+			size(),
+			r);
+
+		auto context = _theme->preparePaintContext(
+			_style.get(),
+			r,
+			r,
+			r,
+			!window()->isActiveWindow());
+
+		const auto topPad = 12;
+		const auto gap = 6;
+		const auto drawElement = [&](HistoryView::Element *view, int y) {
+			if (!view) {
+				return 0;
+			}
+			const auto h = view->height();
+			p.save();
+			p.translate(0, y);
+			context.outbg = view->hasOutLayout();
+			view->draw(p, context);
+			if (view->displayFromPhoto()) {
+				const auto userpicTop = h - view->marginBottom() - st::msgPhotoSize;
+				_fake->paintUserpicLeft(
+					p,
+					_userpic,
+					st::historyPhotoLeft,
+					userpicTop,
+					width(),
+					st::msgPhotoSize);
+			}
+			p.restore();
+			return h;
+		};
+
+		auto y = topPad;
+		y += drawElement(_inView.get(), y) + gap;
+		drawElement(_outView.get(), y);
+
+		p.setClipping(false);
+		p.setPen(QPen(st::shadowFg->c, 1));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12);
+		Q_UNUSED(e);
+	}
+
+private:
+	void rebuildViews() {
+		_inView = _inItem->createView(_delegate.get());
+		_outView = _outItem->createView(_delegate.get());
+		_inView->initDimensions();
+		_outView->initDimensions();
+		if (width() > 0) {
+			relayoutElements(width());
+		}
+	}
+
+	void relayoutElements(int w) {
+		if (!_inView || !_outView || w <= 0) {
+			return;
+		}
+		const auto inH = _inView->resizeGetHeight(w);
+		const auto outH = _outView->resizeGetHeight(w);
+		const auto nextH = 12 + inH + 6 + outH + 12;
+		if (_contentHeight != nextH) {
+			_contentHeight = nextH;
+			resize(w, nextH);
+		}
+	}
+
+	const not_null<Main::Session*> _session;
+	const not_null<ChannelData*> _fake;
+	const not_null<History*> _history;
+	const std::shared_ptr<Ui::ChatTheme> _theme;
+	const std::shared_ptr<Ui::ChatStyle> _style;
+	const std::unique_ptr<ChatPreviewDelegate> _delegate;
+	const bool _isRu = false;
+	HistoryItem *_replyToItem = nullptr;
+	HistoryItem *_inItem = nullptr;
+	HistoryItem *_outItem = nullptr;
+	std::unique_ptr<HistoryView::Element> _inView;
+	std::unique_ptr<HistoryView::Element> _outView;
+	Ui::PeerUserpicView _userpic;
+	int _contentHeight = 200;
+};
+
 void FillChatAndMedia(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
@@ -1444,405 +1677,8 @@ void FillChatAndMedia(
 	const auto selfInitial = selfName.left(1).toUpper();
 
 	const auto chatPreview = container->add(
-		object_ptr<Ui::FixedHeightWidget>(container, 352),
+		object_ptr<RealChatPreview>(container, controller, isRu),
 		st::boxRowPadding);
-	Window::Theme::Background()->updates(
-	) | rpl::on_next([=] {
-		chatPreview->update();
-	}, chatPreview->lifetime());
-	chatPreview->paintRequest() | rpl::on_next([=] {
-		QPainter p(chatPreview);
-		PainterHighQualityEnabler hq(p);
-		const auto r = chatPreview->rect();
-		const auto card = r.adjusted(0, 0, -1, -1);
-		QPainterPath clip;
-		clip.addRoundedRect(QRectF(card), 12, 12);
-		p.setClipPath(clip);
-		p.fillRect(r, st::windowBg);
-
-		const auto bubbleR = (OptionBubbleRadius.value() >= 0)
-			? std::clamp(OptionBubbleRadius.value(), 0, 20)
-			: 16;
-		const auto avatarPct = std::clamp(OptionAvatarRadius.value(), 0, 100);
-		const auto noTail = OptionRemoveMessageTail.value();
-		const auto simpleQ = OptionSimpleQuotes.value();
-		const auto showSec = OptionShowSecondsInMessages.value();
-		const auto showId = OptionShowMessageId.value();
-		const auto showFwd = OptionShowForwardsCount.value();
-		const auto showServiceTime = OptionShowServiceTime.value();
-		const auto showFwdDate = OptionShowForwardDate.value();
-		const auto hideShare = OptionHideShareButton.value();
-		const auto hideReact = OptionHideReactions.value();
-		const auto showOwnAv = OptionShowOwnAvatarInGroups.value();
-		const auto hideSendAs = OptionHideSendAsButton.value();
-		const auto hideGift = OptionHideSendGiftButton.value();
-		const auto hideAi = base::options::lookup<bool>(
-			Ui::kOptionHideAiButton).value();
-		const auto iconColor = st::historyComposeIconFg->c;
-		const auto peerName = isRu ? u"Анна"_q : u"Anna"_q;
-		const auto peerInitial = peerName.left(1).toUpper();
-
-		const auto drawBubble = [&](const QRect &rect, const QColor &bg, bool out) {
-			p.setPen(Qt::NoPen);
-			p.setBrush(bg);
-			p.drawRoundedRect(rect, bubbleR, bubbleR);
-			if (!noTail && bubbleR > 2) {
-				QPainterPath tail;
-				if (out) {
-					const auto bx = rect.right() - 2;
-					const auto by = rect.bottom();
-					tail.moveTo(bx - 10, by - 2);
-					tail.quadTo(bx - 1, by - 1, bx + 3, by + 5);
-					tail.quadTo(bx - 2, by + 3, bx - 8, by + 1);
-				} else {
-					const auto bx = rect.left() + 2;
-					const auto by = rect.bottom();
-					tail.moveTo(bx + 10, by - 2);
-					tail.quadTo(bx + 1, by - 1, bx - 3, by + 5);
-					tail.quadTo(bx + 2, by + 3, bx + 8, by + 1);
-				}
-				tail.closeSubpath();
-				p.drawPath(tail);
-			}
-		};
-
-		const auto drawAvatar = [&](const QRect &rect, const QString &initial, const QColor &bg, const QColor &fg) {
-			const auto radius = (rect.width() / 2.0) * (avatarPct / 100.0);
-			p.setPen(Qt::NoPen);
-			p.setBrush(bg);
-			if (avatarPct >= 100) {
-				p.drawEllipse(rect);
-			} else {
-				p.drawRoundedRect(rect, radius, radius);
-			}
-			p.setPen(fg);
-			p.setFont(st::semiboldFont);
-			p.drawText(rect, Qt::AlignCenter, initial);
-		};
-
-		const int headerH = 46;
-		p.fillRect(
-			QRect(card.left(), card.top(), card.width(), headerH),
-			st::windowBgOver);
-		p.fillRect(
-			QRect(card.left(), card.top() + headerH - 1, card.width(), 1),
-			st::shadowFg->c);
-		const auto peerAv = QRect(card.left() + 12, card.top() + 7, 32, 32);
-		drawAvatar(
-			peerAv,
-			peerInitial,
-			QColor(82, 138, 191),
-			QColor(255, 255, 255));
-		p.setPen(st::windowFg->c);
-		p.setFont(st::semiboldFont);
-		p.drawText(
-			QRect(peerAv.right() + 9, card.top() + 6, card.width() - 140, 18),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			peerName);
-		p.setPen(st::historyStatusFgActive->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(peerAv.right() + 9, card.top() + 23, card.width() - 140, 16),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu ? u"в сети"_q : u"online"_q);
-		st::topBarSearch.icon.paintInCenter(
-			p,
-			QRectF(card.right() - 78, card.top() + 9, 28, 28),
-			st::windowSubTextFg->c);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowSubTextFg->c);
-		const auto dotsX = card.right() - 30;
-		const auto dotsY = card.top() + 23;
-		for (int i = -1; i <= 1; ++i) {
-			p.drawEllipse(QPointF(dotsX, dotsY + i * 5), 1.6, 1.6);
-		}
-
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::msgServiceBg);
-		const auto dateText = (isRu ? u"Сегодня"_q : u"Today"_q)
-			+ (showServiceTime ? u" 15:09"_q : QString());
-		const auto dateWidth = std::max(
-			86,
-			st::semiboldFont->width(dateText) + 24);
-		const auto dateRect = QRect(
-			(card.width() - dateWidth) / 2,
-			card.top() + headerH + 8,
-			dateWidth,
-			20);
-		p.drawRoundedRect(dateRect, 10, 10);
-		p.setPen(st::msgServiceFg->c);
-		p.setFont(st::semiboldFont);
-		p.drawText(dateRect, Qt::AlignCenter, dateText);
-
-		const int inTop = card.top() + headerH + 38;
-		const int inH = hideReact ? 114 : 138;
-		const int inWidth = std::min(std::max(180, r.width() - 96), 380);
-		const auto inRect = QRect(card.left() + 48, inTop, inWidth, inH);
-		const auto inAvRect = QRect(card.left() + 12, inTop + inH - 32, 30, 30);
-		drawAvatar(
-			inAvRect,
-			peerInitial,
-			QColor(82, 138, 191),
-			QColor(255, 255, 255));
-		drawBubble(inRect, st::msgInBg->c, false);
-
-		const auto headerTop = inRect.top() + 7;
-		const auto headerLeft = inRect.left() + 11;
-		{
-			p.save();
-			QPen fp(st::msgInServiceFg->c, 1.4);
-			fp.setCapStyle(Qt::RoundCap);
-			fp.setJoinStyle(Qt::RoundJoin);
-			p.setPen(fp);
-			p.setBrush(Qt::NoBrush);
-			QPainterPath arrow;
-			arrow.moveTo(headerLeft + 1, headerTop + 10);
-			arrow.quadTo(headerLeft + 2, headerTop + 5, headerLeft + 9, headerTop + 5);
-			p.drawPath(arrow);
-			p.drawLine(QPointF(headerLeft + 6.5, headerTop + 2.5), QPointF(headerLeft + 9.5, headerTop + 5));
-			p.drawLine(QPointF(headerLeft + 6.5, headerTop + 7.5), QPointF(headerLeft + 9.5, headerTop + 5));
-			p.restore();
-		}
-		const auto fwdText = (isRu ? u"Переслано"_q : u"Forwarded"_q)
-			+ (showFwdDate
-				? (isRu ? u" · 14 дек"_q : u" · Dec 14"_q)
-				: QString());
-		p.setPen(st::msgInServiceFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				headerLeft + 15,
-				headerTop - 1,
-				inRect.width() - 32,
-				16),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			fwdText);
-
-		const auto qRect = QRect(
-			inRect.left() + 10,
-			inRect.top() + 27,
-			inRect.width() - 20,
-			34);
-		if (!simpleQ) {
-			const auto accent = st::msgInServiceFg->c;
-			p.setPen(Qt::NoPen);
-			p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 34));
-			p.drawRoundedRect(qRect, 5, 5);
-		}
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::msgInServiceFg);
-		p.drawRoundedRect(
-			QRect(qRect.left(), qRect.top(), 3, qRect.height()),
-			1.5,
-			1.5);
-		p.setPen(st::msgInServiceFg->c);
-		p.setFont(st::semiboldFont);
-		p.drawText(
-			QRect(
-				qRect.left() + 9,
-				qRect.top() + 2,
-				qRect.width() - 13,
-				15),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			peerName);
-		p.setPen(st::historyTextInFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				qRect.left() + 9,
-				qRect.top() + 17,
-				qRect.width() - 13,
-				15),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu ? u"Как тебе тема?"_q : u"How's the theme?"_q);
-
-		p.setPen(st::historyTextInFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				inRect.left() + 11,
-				inRect.top() + 66,
-				inRect.width() - 22,
-				18),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu
-				? u"Привет! Выглядит отлично."_q
-				: u"Hey! Looks great."_q);
-
-		if (!hideReact) {
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgOver);
-			const auto reactTop = inRect.top() + 88;
-			const auto pill1 = QRect(inRect.left() + 11, reactTop, 46, 22);
-			const auto pill2 = QRect(pill1.right() + 6, reactTop, 42, 22);
-			p.drawRoundedRect(pill1, 11, 11);
-			p.drawRoundedRect(pill2, 11, 11);
-			p.setPen(st::historyTextInFg->c);
-			p.setFont(st::normalFont);
-			p.drawText(pill1, Qt::AlignCenter, u"🔥 5"_q);
-			p.drawText(pill2, Qt::AlignCenter, u"👍 2"_q);
-		}
-
-		QString inMeta = showSec ? u"15:10:24"_q : u"15:10"_q;
-		if (showId) inMeta += u" | 19043"_q;
-		if (showFwd) inMeta += u"  ↪ 12"_q;
-		p.setPen(st::msgInDateFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				inRect.left() + 11,
-				inRect.bottom() - 22,
-				inRect.width() - 22,
-				16),
-			Qt::AlignRight | Qt::AlignVCenter,
-			inMeta);
-
-		if (!hideShare) {
-			const auto shareRect = QRect(
-				inRect.right() + 8,
-				inRect.bottom() - 28,
-				24,
-				24);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgOver);
-			p.drawEllipse(shareRect);
-			st::historyForwardIcon.paintInCenter(
-				p,
-				QRectF(shareRect).adjusted(5, 5, -5, -5),
-				st::windowSubTextFg->c);
-		}
-
-		const auto outText = isRu ? u"Отлично!"_q : u"Looks great!"_q;
-		const auto outMeta = (showSec ? u"22:28:19"_q : u"22:28"_q)
-			+ (showId ? u" | 19045"_q : QString());
-		const auto textW = st::normalFont->width(outText);
-		const auto metaW = st::normalFont->width(outMeta);
-		const auto outTop = inRect.bottom() + 12;
-		const auto outRight = card.right() - (showOwnAv ? 46 : 16);
-		const auto outW = std::min(
-			std::max(140, 12 + textW + 14 + metaW + 30),
-			300);
-		const auto outRect = QRect(outRight - outW, outTop, outW, 34);
-		if (showOwnAv) {
-			const auto ownAv = QRect(outRight + 8, outRect.bottom() - 30, 30, 30);
-			drawAvatar(
-				ownAv,
-				selfInitial,
-				st::activeButtonBg->c,
-				st::activeButtonFg->c);
-		}
-		drawBubble(outRect, st::msgOutBg->c, true);
-		p.setPen(st::historyTextOutFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				outRect.left() + 12,
-				outRect.top(),
-				textW + 4,
-				outRect.height()),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			outText);
-
-		p.setPen(st::msgOutDateFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				outRect.left() + 12,
-				outRect.top() + 3,
-				outRect.width() - 38,
-				outRect.height() - 4),
-			Qt::AlignRight | Qt::AlignVCenter,
-			outMeta);
-		QPen checkPen(st::historyOutIconFg->c, 1.5);
-		checkPen.setCapStyle(Qt::RoundCap);
-		checkPen.setJoinStyle(Qt::RoundJoin);
-		p.setPen(checkPen);
-		const auto checkX = outRect.right() - 24;
-		const auto checkY = outRect.center().y() + 1;
-		const auto drawCheck = [&](int x) {
-			p.drawLine(QPointF(x, checkY), QPointF(x + 3, checkY + 3.5));
-			p.drawLine(QPointF(x + 3, checkY + 3.5), QPointF(x + 8.5, checkY - 2.5));
-		};
-		drawCheck(checkX);
-		drawCheck(checkX + 5.5);
-
-		const auto composeH = 44;
-		const auto compose = QRect(card.left(), card.bottom() - composeH + 1, card.width(), composeH);
-		p.fillRect(compose, st::historyComposeAreaBg);
-		p.fillRect(QRect(compose.left(), compose.top(), compose.width(), 1), st::shadowFg->c);
-		const auto centerY = compose.center().y();
-		st::historyAttach.icon.paintInCenter(
-			p,
-			QRect(compose.left() + 8, centerY - 12, 24, 24),
-			iconColor);
-
-		int cursor = compose.right() - 10;
-		const auto micSize = 24;
-		cursor -= micSize;
-		{
-			p.save();
-			QPen mp(iconColor, 1.6);
-			mp.setCapStyle(Qt::RoundCap);
-			mp.setJoinStyle(Qt::RoundJoin);
-			p.setPen(mp);
-			p.setBrush(Qt::NoBrush);
-			const auto mx = cursor + micSize / 2.0;
-			const auto my = double(centerY);
-			p.drawRoundedRect(QRectF(mx - 3.2, my - 7.5, 6.4, 10.5), 3.2, 3.2);
-			p.drawArc(QRectF(mx - 5.8, my - 3.5, 11.6, 9.5), 180 * 16, 180 * 16);
-			p.drawLine(QPointF(mx, my + 6.0), QPointF(mx, my + 8.5));
-			p.drawLine(QPointF(mx - 3.2, my + 8.5), QPointF(mx + 3.2, my + 8.5));
-			p.restore();
-		}
-		cursor -= 8;
-		cursor -= 24;
-		st::historyAttachEmojiInner.icon.paintInCenter(
-			p,
-			QRect(cursor, centerY - 12, 24, 24),
-			iconColor);
-		cursor -= 6;
-		if (!hideSendAs) {
-			const auto size = 24;
-			cursor -= size;
-			const auto asRect = QRect(cursor, centerY - size / 2, size, size);
-			drawAvatar(
-				asRect,
-				selfInitial,
-				st::windowBgOver->c,
-				st::windowFg->c);
-			cursor -= 6;
-		}
-		if (!hideGift) {
-			cursor -= 26;
-			st::historyGiftToUser.icon.paintInCenter(
-				p,
-				QRect(cursor, centerY - 12, 24, 24),
-				iconColor);
-			cursor -= 4;
-		}
-		if (!hideAi) {
-			cursor -= 26;
-			st::historyAiComposeButtonLetters.paintInCenter(
-				p,
-				QRect(cursor, centerY - 12, 24, 24),
-				st::windowActiveTextFg->c);
-			cursor -= 4;
-		}
-		p.setPen(st::windowSubTextFg->c);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(
-				compose.left() + 42,
-				compose.top(),
-				std::max(1, cursor - compose.left() - 48),
-				compose.height()),
-			Qt::AlignLeft | Qt::AlignVCenter,
-			isRu ? u"Сообщение..."_q : u"Message..."_q);
-
-		p.setBrush(Qt::NoBrush);
-		p.setPen(QPen(st::shadowFg->c, 1));
-		p.drawRoundedRect(card, 12, 12);
-	}, chatPreview->lifetime());
 	{
 		const auto initR = (OptionBubbleRadius.value() >= 0)
 			? std::clamp(OptionBubbleRadius.value(), 0, 20)
@@ -1871,7 +1707,7 @@ void FillChatAndMedia(
 			OptionBubbleRadius.set(v);
 			Novagram::Tags::TouchSettingsTimestamp();
 			Core::App().saveSettingsDelayed();
-			chatPreview->update();
+			chatPreview->refresh();
 		});
 	}
 
@@ -1979,7 +1815,7 @@ void FillChatAndMedia(
 			Novagram::Tags::TouchSettingsTimestamp();
 			Core::App().saveSettingsDelayed();
 			avatarPreview->update();
-			chatPreview->update();
+			chatPreview->refresh();
 		});
 	}
 
@@ -1998,7 +1834,7 @@ void FillChatAndMedia(
 		u"Отображает счётчик репостов рядом с просмотрами."_q,
 		u"Displays forward count next to message views."_q);
 	fwdCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, fwdCb->lifetime());
 	const auto idCb = AddToggle(container, isRu, OptionShowMessageId,
 		u"Показывать ID сообщения"_q,
@@ -2006,7 +1842,7 @@ void FillChatAndMedia(
 		u"Добавляет номер сообщения рядом со временем отправки."_q,
 		u"Shows numeric message ID next to the timestamp."_q);
 	idCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, idCb->lifetime());
 	const auto serviceTimeCb = AddToggle(container, isRu, OptionShowServiceTime,
 		u"Время у сервисных сообщений"_q,
@@ -2014,7 +1850,7 @@ void FillChatAndMedia(
 		u"Показывает время у уведомлений о входе, закрепах и звонках."_q,
 		u"Shows time on join, pin, and call service messages."_q);
 	serviceTimeCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, serviceTimeCb->lifetime());
 	const auto fwdDateCb = AddToggle(container, isRu, OptionShowForwardDate,
 		u"Показывать дату пересылки"_q,
@@ -2022,7 +1858,7 @@ void FillChatAndMedia(
 		u"Отображает дату оригинального сообщения в заголовке пересылки."_q,
 		u"Displays original message date in the forward header."_q);
 	fwdDateCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, fwdDateCb->lifetime());
 	const auto tailCb = AddToggle(container, isRu, OptionRemoveMessageTail,
 		u"Убрать хвост пузыря"_q,
@@ -2030,7 +1866,7 @@ void FillChatAndMedia(
 		u"Делает углы пузырей сообщений симметричными."_q,
 		u"Makes message bubble corners symmetrical without tails."_q);
 	tailCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, tailCb->lifetime());
 	const auto quotesCb = AddToggle(container, isRu, OptionSimpleQuotes,
 		u"Простые цитаты и ответы"_q,
@@ -2038,7 +1874,7 @@ void FillChatAndMedia(
 		u"Упрощает фон блоков цитат и ответов."_q,
 		u"Simplifies quote and reply block backgrounds."_q);
 	quotesCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, quotesCb->lifetime());
 	const auto shareCb = AddToggle(container, isRu, OptionHideShareButton,
 		u"Скрыть кнопку «Поделиться»"_q,
@@ -2046,7 +1882,7 @@ void FillChatAndMedia(
 		u"Убирает быструю кнопку пересылки справа от постов."_q,
 		u"Hides the quick forward button beside channel posts."_q);
 	shareCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, shareCb->lifetime());
 	AddToggle(container, isRu, OptionHideStickerTime,
 		u"Скрыть время на стикерах"_q,
@@ -2059,7 +1895,7 @@ void FillChatAndMedia(
 		u"Не отображать панель реакций под сообщениями."_q,
 		u"Hides reaction pills below messages."_q);
 	reactCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, reactCb->lifetime());
 	const auto sendAsCb = AddToggle(container, isRu, OptionHideSendAsButton,
 		u"Скрыть «Отправить как»"_q,
@@ -2067,7 +1903,7 @@ void FillChatAndMedia(
 		u"Убирает переключатель профиля/канала в поле ввода."_q,
 		u"Hides the Send As peer selector in the compose bar."_q);
 	sendAsCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, sendAsCb->lifetime());
 	const auto giftCb = AddToggle(container, isRu, OptionHideSendGiftButton,
 		u"Скрыть кнопку подарка"_q,
@@ -2075,7 +1911,7 @@ void FillChatAndMedia(
 		u"Убирает иконку отправки подарка из строки ввода."_q,
 		u"Hides the Send Gift icon in the compose bar."_q);
 	giftCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, giftCb->lifetime());
 	const auto aiCb = AddBaseToggle(container, isRu, Ui::kOptionHideAiButton,
 		u"Скрыть кнопки и функции ИИ"_q,
@@ -2083,7 +1919,7 @@ void FillChatAndMedia(
 		u"Убирает кнопку ИИ, действия с текстом и стили."_q,
 		u"Hides AI compose buttons, text actions and styles."_q);
 	aiCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, aiCb->lifetime());
 	AddToggle(container, isRu, OptionDisableGreetingSticker,
 		u"Скрыть стикер-приветствие"_q,
@@ -2116,7 +1952,7 @@ void FillChatAndMedia(
 		u"Отображает ваш аватар рядом с исходящими сообщениями в группах."_q,
 		u"Shows your avatar beside your outgoing messages in groups."_q);
 	ownAvCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->update();
+		chatPreview->refresh();
 	}, ownAvCb->lifetime());
 	AddToggle(container, isRu, OptionShowVoiceFileSize,
 		u"Размер голосовых сообщений"_q,
