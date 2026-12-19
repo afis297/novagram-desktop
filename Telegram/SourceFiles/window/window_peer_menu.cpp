@@ -2030,6 +2030,7 @@ void Filler::fillContextMenuActions() {
 	}
 	addNovagramE2ee();
 	addNovagramAdBlock();
+	addNovagramKeep();
 	addToggleMuteSubmenu(false);
 	addToggleUnreadMark();
 	addToggleTopicClosed();
@@ -2366,8 +2367,8 @@ void Filler::addNovagramAdBlock() {
 	const auto peerBareId = _peer->id.value;
 	const auto whitelisted = Novagram::AdBlock::IsWhitelisted(peerBareId);
 	const auto text = whitelisted
-		? u"Заблокировать рекламу в канале"_q
-		: u"Разрешить рекламу (Вайтлист)"_q;
+		? u"Блокировать рекламу"_q
+		: u"Разрешить рекламу"_q;
 	_addAction(
 		text,
 		[=] { Novagram::AdBlock::ToggleWhitelist(peerBareId); },
