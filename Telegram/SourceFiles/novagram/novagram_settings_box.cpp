@@ -1684,6 +1684,8 @@ void FillChatAndMedia(
 		: selfUser->name().trimmed();
 	const auto selfInitial = selfName.left(1).toUpper();
 
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Предпросмотр сообщений"_q : u"Message preview"_q));
 	const auto chatPreview = container->add(
 		object_ptr<RealChatPreview>(container, controller, isRu),
 		st::boxRowPadding);
@@ -1719,6 +1721,83 @@ void FillChatAndMedia(
 		});
 	}
 
+	const auto tailCb = AddToggle(container, isRu, OptionRemoveMessageTail,
+		u"Убрать хвост пузыря"_q,
+		u"Remove bubble tail"_q,
+		u"Делает углы пузырей сообщений симметричными."_q,
+		u"Makes message bubble corners symmetrical without tails."_q);
+	tailCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, tailCb->lifetime());
+	const auto quotesCb = AddToggle(container, isRu, OptionSimpleQuotes,
+		u"Простые цитаты и ответы"_q,
+		u"Simple quotes & replies"_q,
+		u"Упрощает фон блоков цитат и ответов."_q,
+		u"Simplifies quote and reply block backgrounds."_q);
+	quotesCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, quotesCb->lifetime());
+	const auto idCb = AddToggle(container, isRu, OptionShowMessageId,
+		u"Показывать ID сообщения"_q,
+		u"Show message ID"_q,
+		u"Добавляет номер сообщения рядом со временем отправки."_q,
+		u"Shows numeric message ID next to the timestamp."_q);
+	idCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, idCb->lifetime());
+	const auto fwdDateCb = AddToggle(container, isRu, OptionShowForwardDate,
+		u"Показывать дату пересылки"_q,
+		u"Show forward date"_q,
+		u"Отображает дату оригинального сообщения в заголовке пересылки."_q,
+		u"Displays original message date in the forward header."_q);
+	fwdDateCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, fwdDateCb->lifetime());
+	const auto fwdCb = AddToggle(container, isRu, OptionShowForwardsCount,
+		u"Число пересылок сообщений"_q,
+		u"Message forwards count"_q,
+		u"Отображает счётчик репостов рядом с просмотрами."_q,
+		u"Displays forward count next to message views."_q);
+	fwdCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, fwdCb->lifetime());
+	const auto serviceTimeCb = AddToggle(container, isRu, OptionShowServiceTime,
+		u"Время у сервисных сообщений"_q,
+		u"Time on service messages"_q,
+		u"Показывает время у уведомлений о входе, закрепах и звонках."_q,
+		u"Shows time on join, pin, and call service messages."_q);
+	serviceTimeCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, serviceTimeCb->lifetime());
+	const auto reactCb = AddToggle(container, isRu, OptionHideReactions,
+		u"Скрыть реакции"_q,
+		u"Hide reactions"_q,
+		u"Не отображать панель реакций под сообщениями."_q,
+		u"Hides reaction pills below messages."_q);
+	reactCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, reactCb->lifetime());
+	const auto shareCb = AddToggle(container, isRu, OptionHideShareButton,
+		u"Скрыть кнопку «Поделиться»"_q,
+		u"Hide share button"_q,
+		u"Убирает быструю кнопку пересылки справа от постов."_q,
+		u"Hides the quick forward button beside channel posts."_q);
+	shareCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, shareCb->lifetime());
+	const auto ownAvCb = AddToggle(container, isRu, OptionShowOwnAvatarInGroups,
+		u"Свой аватар в группах"_q,
+		u"Show own avatar in groups"_q,
+		u"Отображает ваш аватар рядом с исходящими сообщениями в группах."_q,
+		u"Shows your avatar beside your outgoing messages in groups."_q);
+	ownAvCb->checkedChanges() | rpl::on_next([=](bool) {
+		chatPreview->refresh();
+	}, ownAvCb->lifetime());
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Аватары и список чатов"_q : u"Avatars & chat list"_q));
 	const auto avatarPreview = container->add(
 		object_ptr<Ui::FixedHeightWidget>(container, 86),
 		st::boxRowPadding);
@@ -1827,84 +1906,41 @@ void FillChatAndMedia(
 		});
 	}
 
+	AddToggle(container, isRu, OptionDisableVideoAvatars,
+		u"Отключить видео-аватары"_q,
+		u"Disable video avatars"_q,
+		u"Статичный кадр вместо анимации."_q,
+		u"Static frame instead of animation."_q);
+	AddToggle(container, isRu, OptionHideOnlineCounter,
+		u"Скрыть счётчик онлайна в группах"_q,
+		u"Hide online counter in groups"_q,
+		u"Показывает только общее число участников без «в сети»."_q,
+		u"Shows only total member count without online count."_q);
+	AddToggle(container, isRu, OptionHideSimilarChannels,
+		u"Скрыть похожие каналы"_q,
+		u"Hide similar channels"_q,
+		u"Убирает рекомендации похожих каналов внизу ленты."_q,
+		u"Hides recommended similar channels."_q);
+	AddToggle(container, isRu, OptionHideBlockedMessages,
+		u"Скрыть сообщения заблокированных"_q,
+		u"Hide blocked users' messages"_q,
+		u"Убирает сообщения от заблокированных пользователей в группах."_q,
+		u"Hides messages from blocked users in groups."_q);
+	AddToggle(container, isRu, OptionHideSavedTags,
+		u"Скрыть теги в «Избранном»"_q,
+		u"Hide tags in Saved Messages"_q,
+		u"Убирает панель тегов-реакций вверху «Избранного»."_q,
+		u"Hides the reaction tags bar in Saved Messages."_q);
+	AddToggle(container, isRu, OptionDisableStories,
+		u"Отключить истории"_q,
+		u"Disable stories"_q,
+		u"Скрывает ленту, обводки аватаров и кнопки историй."_q,
+		u"Hides the stories bar, rings and profile buttons."_q);
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
-
-	AddToggle(container, isRu, OptionShowPollVotes,
-		u"Голоса в опросах до ответа"_q,
-		u"Poll results before voting"_q,
-		u"Показывает результаты до выбора ответа."_q,
-		u"Shows poll results before you vote."_q);
-	const auto fwdCb = AddToggle(container, isRu, OptionShowForwardsCount,
-		u"Число пересылок сообщений"_q,
-		u"Message forwards count"_q,
-		u"Отображает счётчик репостов рядом с просмотрами."_q,
-		u"Displays forward count next to message views."_q);
-	fwdCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, fwdCb->lifetime());
-	const auto idCb = AddToggle(container, isRu, OptionShowMessageId,
-		u"Показывать ID сообщения"_q,
-		u"Show message ID"_q,
-		u"Добавляет номер сообщения рядом со временем отправки."_q,
-		u"Shows numeric message ID next to the timestamp."_q);
-	idCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, idCb->lifetime());
-	const auto serviceTimeCb = AddToggle(container, isRu, OptionShowServiceTime,
-		u"Время у сервисных сообщений"_q,
-		u"Time on service messages"_q,
-		u"Показывает время у уведомлений о входе, закрепах и звонках."_q,
-		u"Shows time on join, pin, and call service messages."_q);
-	serviceTimeCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, serviceTimeCb->lifetime());
-	const auto fwdDateCb = AddToggle(container, isRu, OptionShowForwardDate,
-		u"Показывать дату пересылки"_q,
-		u"Show forward date"_q,
-		u"Отображает дату оригинального сообщения в заголовке пересылки."_q,
-		u"Displays original message date in the forward header."_q);
-	fwdDateCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, fwdDateCb->lifetime());
-	const auto tailCb = AddToggle(container, isRu, OptionRemoveMessageTail,
-		u"Убрать хвост пузыря"_q,
-		u"Remove bubble tail"_q,
-		u"Делает углы пузырей сообщений симметричными."_q,
-		u"Makes message bubble corners symmetrical without tails."_q);
-	tailCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, tailCb->lifetime());
-	const auto quotesCb = AddToggle(container, isRu, OptionSimpleQuotes,
-		u"Простые цитаты и ответы"_q,
-		u"Simple quotes & replies"_q,
-		u"Упрощает фон блоков цитат и ответов."_q,
-		u"Simplifies quote and reply block backgrounds."_q);
-	quotesCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, quotesCb->lifetime());
-	const auto shareCb = AddToggle(container, isRu, OptionHideShareButton,
-		u"Скрыть кнопку «Поделиться»"_q,
-		u"Hide share button"_q,
-		u"Убирает быструю кнопку пересылки справа от постов."_q,
-		u"Hides the quick forward button beside channel posts."_q);
-	shareCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, shareCb->lifetime());
-	AddToggle(container, isRu, OptionHideStickerTime,
-		u"Скрыть время на стикерах"_q,
-		u"Hide time on stickers"_q,
-		u"Прячет плашку времени под стикерами и видеостикерами."_q,
-		u"Hides the timestamp pill under stickers."_q);
-	const auto reactCb = AddToggle(container, isRu, OptionHideReactions,
-		u"Скрыть реакции"_q,
-		u"Hide reactions"_q,
-		u"Не отображать панель реакций под сообщениями."_q,
-		u"Hides reaction pills below messages."_q);
-	reactCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, reactCb->lifetime());
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Поле ввода и кнопки"_q : u"Input bar & buttons"_q));
 	const auto sendAsCb = AddToggle(container, isRu, OptionHideSendAsButton,
 		u"Скрыть «Отправить как»"_q,
 		u"Hide Send As button"_q,
@@ -1929,39 +1965,114 @@ void FillChatAndMedia(
 	aiCb->checkedChanges() | rpl::on_next([=](bool) {
 		chatPreview->refresh();
 	}, aiCb->lifetime());
+	AddToggle(container, isRu, OptionAddCommaAfterMention,
+		u"Запятая после @упоминания"_q,
+		u"Comma after @mention"_q,
+		u"Добавляет запятую при выборе @username из подсказки."_q,
+		u"Adds a comma after picking @username from autocomplete."_q);
+	AddToggle(container, isRu, OptionSendLinksWithoutPreview,
+		u"Ссылки без предпросмотра"_q,
+		u"Links without preview"_q,
+		u"Не добавляет превью ссылок при отправке."_q,
+		u"Disables link previews on sent messages."_q);
+	AddToggle(container, isRu, OptionShareWithoutSound,
+		u"Делиться без звука"_q,
+		u"Share without sound"_q,
+		u"Пересылает сообщения через окно «Поделиться» тихо по умолчанию."_q,
+		u"Forwards messages silently by default when sharing."_q);
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Сообщения и поведение"_q : u"Messages & behavior"_q));
+	AddToggle(container, isRu, OptionShowPollVotes,
+		u"Голоса в опросах до ответа"_q,
+		u"Poll results before voting"_q,
+		u"Показывает результаты до выбора ответа."_q,
+		u"Shows poll results before you vote."_q);
+	AddToggle(container, isRu, OptionRevealSpoilersImmediately,
+		u"Раскрывать спойлеры сразу"_q,
+		u"Reveal spoilers immediately"_q,
+		u"Открывает текстовые и медиа-спойлеры."_q,
+		u"Reveals text and media spoilers."_q);
+	AddToggle(container, isRu, OptionDisableQuickReaction,
+		u"Отключить быструю реакцию"_q,
+		u"Disable quick reaction"_q,
+		u"Отключает постановку реакции по двойному клику на сообщение."_q,
+		u"Disables double-click quick reaction on messages."_q);
+	AddToggle(container, isRu, OptionHideStickerTime,
+		u"Скрыть время на стикерах"_q,
+		u"Hide time on stickers"_q,
+		u"Прячет плашку времени под стикерами и видеостикерами."_q,
+		u"Hides the timestamp pill under stickers."_q);
 	AddToggle(container, isRu, OptionDisableGreetingSticker,
 		u"Скрыть стикер-приветствие"_q,
 		u"Hide greeting sticker"_q,
 		u"Не показывать стикер «Помахать рукой» в пустых чатах."_q,
 		u"Hides the greeting sticker in empty chats."_q);
-	AddToggle(container, isRu, OptionHideSimilarChannels,
-		u"Скрыть похожие каналы"_q,
-		u"Hide similar channels"_q,
-		u"Убирает рекомендации похожих каналов внизу ленты."_q,
-		u"Hides recommended similar channels."_q);
-	AddToggle(container, isRu, OptionHideOnlineCounter,
-		u"Скрыть счётчик онлайна в группах"_q,
-		u"Hide online counter in groups"_q,
-		u"Показывает только общее число участников без «в сети»."_q,
-		u"Shows only total member count without online count."_q);
-	AddToggle(container, isRu, OptionHideBlockedMessages,
-		u"Скрыть сообщения заблокированных"_q,
-		u"Hide blocked users' messages"_q,
-		u"Убирает сообщения от заблокированных пользователей в группах."_q,
-		u"Hides messages from blocked users in groups."_q);
-	AddToggle(container, isRu, OptionHideSavedTags,
-		u"Скрыть теги в «Избранном»"_q,
-		u"Hide tags in Saved Messages"_q,
-		u"Убирает панель тегов-реакций вверху «Избранного»."_q,
-		u"Hides the reaction tags bar in Saved Messages."_q);
-	const auto ownAvCb = AddToggle(container, isRu, OptionShowOwnAvatarInGroups,
-		u"Свой аватар в группах"_q,
-		u"Show own avatar in groups"_q,
-		u"Отображает ваш аватар рядом с исходящими сообщениями в группах."_q,
-		u"Shows your avatar beside your outgoing messages in groups."_q);
-	ownAvCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
-	}, ownAvCb->lifetime());
+	AddToggle(container, isRu, OptionDisableChannelWallpapers,
+		u"Отключить обои каналов"_q,
+		u"Disable channel wallpapers"_q,
+		u"Не показывает фоны, заданные каналом."_q,
+		u"Ignores backgrounds set by channels."_q);
+	AddToggle(container, isRu,
+		base::options::lookup<bool>(ChatHelpers::kOptionUnlimitedRecentStickers),
+		u"Безлимит недавних стикеров"_q,
+		u"Unlimited recent stickers"_q,
+		u"Снимает ограничение в 20 недавно использованных стикеров."_q,
+		u"Removes the 20-sticker cap on recent stickers."_q);
+
+	AddToggle(container, isRu, OptionQuickRepeat,
+		u"Быстрый повтор сообщений"_q,
+		u"Quick repeat message"_q,
+		u"Добавляет пункт «Повторить» в меню сообщения."_q,
+		u"Adds Repeat to the message menu."_q);
+	AddToggle(container, isRu, OptionGoToFirstMessage,
+		u"«К первому сообщению» в меню"_q,
+		u"Go to first message"_q,
+		u"Добавляет быстрый переход к началу истории чата."_q,
+		u"Adds a Go to first message action to chat menus."_q);
+	AddToggle(container, isRu, OptionOpenAsJson,
+		u"Открыть как JSON"_q,
+		u"Open as JSON"_q,
+		u"Просмотр сырых данных сообщения в меню."_q,
+		u"Raw message JSON viewer in the context menu."_q);
+	const auto addMarkButton = [&](bool edited) {
+		const auto current = edited
+			? OptionEditedMark.value()
+			: OptionDeletedMark.value();
+		const auto baseTitle = edited
+			? (isRu ? u"Метка изменённого"_q : u"Edited mark"_q)
+			: (isRu ? u"Метка удалённого"_q : u"Deleted mark"_q);
+		const auto title = baseTitle
+			+ (current.isEmpty()
+				? (isRu ? u": по умолчанию"_q : u": default"_q)
+				: (u": "_q + current));
+		const auto button = container->add(
+			object_ptr<Ui::SettingsButton>(
+				container,
+				rpl::single(title),
+				st::settingsButtonNoIcon));
+		RecordSettingRow(
+			button,
+			baseTitle,
+			edited
+				? (isRu ? u"Текст или иконка для изменённых сообщений."_q : u"Text or icon shown on edited messages."_q)
+				: (isRu ? u"Текст или иконка для удалённых сообщений."_q : u"Text or icon shown on deleted messages."_q),
+			edited
+				? u"edited mark метка изменённого правки"_q
+				: u"deleted mark метка удалённого удалённые"_q);
+		button->setClickedCallback([=] {
+			controller->uiShow()->showBox(Box<MarksBox>(controller, edited));
+		});
+	};
+	addMarkButton(true);
+	addMarkButton(false);
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Голос и расшифровка (STT)"_q : u"Voice & transcription (STT)"_q));
 	AddToggle(container, isRu, OptionShowVoiceFileSize,
 		u"Размер голосовых сообщений"_q,
 		u"Voice message file size"_q,
@@ -2075,26 +2186,11 @@ void FillChatAndMedia(
 			editOption(isRu ? u"Модель STT"_q : u"STT model"_q, OptionSttModel, u"whisper-large-v3-turbo"_q);
 		});
 	}
-	AddToggle(container, isRu, OptionRevealSpoilersImmediately,
-		u"Раскрывать спойлеры сразу"_q,
-		u"Reveal spoilers immediately"_q,
-		u"Открывает текстовые и медиа-спойлеры."_q,
-		u"Reveals text and media spoilers."_q);
-	AddToggle(container, isRu, OptionAddCommaAfterMention,
-		u"Запятая после @упоминания"_q,
-		u"Comma after @mention"_q,
-		u"Добавляет запятую при выборе @username из подсказки."_q,
-		u"Adds a comma after picking @username from autocomplete."_q);
-	AddToggle(container, isRu, OptionQuickRepeat,
-		u"Быстрый повтор сообщений"_q,
-		u"Quick repeat message"_q,
-		u"Добавляет пункт «Повторить» в меню сообщения."_q,
-		u"Adds Repeat to the message menu."_q);
-	AddToggle(container, isRu, OptionOpenAsJson,
-		u"Открыть как JSON"_q,
-		u"Open as JSON"_q,
-		u"Просмотр сырых данных сообщения в меню."_q,
-		u"Raw message JSON viewer in the context menu."_q);
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Перевод сообщений"_q : u"Translation"_q));
 	AddToggle(container, isRu, OptionLocalTranslate,
 		u"Локальный перевод сообщений"_q,
 		u"Local translation"_q,
@@ -2200,79 +2296,6 @@ void FillChatAndMedia(
 			editTrField(u"ИИ-промпт перевода"_q, OptionTranslatePrompt, u"Translate into {lang}."_q);
 		});
 	}
-	AddToggle(container, isRu, OptionGoToFirstMessage,
-		u"«К первому сообщению» в меню"_q,
-		u"Go to first message"_q,
-		u"Добавляет быстрый переход к началу истории чата."_q,
-		u"Adds a Go to first message action to chat menus."_q);
-	AddToggle(container, isRu, OptionDisableQuickReaction,
-		u"Отключить быструю реакцию"_q,
-		u"Disable quick reaction"_q,
-		u"Отключает постановку реакции по двойному клику на сообщение."_q,
-		u"Disables double-click quick reaction on messages."_q);
-	AddToggle(container, isRu, OptionShareWithoutSound,
-		u"Делиться без звука"_q,
-		u"Share without sound"_q,
-		u"Пересылает сообщения через окно «Поделиться» тихо по умолчанию."_q,
-		u"Forwards messages silently by default when sharing."_q);
-	AddToggle(container, isRu, OptionSendLinksWithoutPreview,
-		u"Ссылки без предпросмотра"_q,
-		u"Links without preview"_q,
-		u"Не добавляет превью ссылок при отправке."_q,
-		u"Disables link previews on sent messages."_q);
-	AddToggle(container, isRu, OptionDisableVideoAvatars,
-		u"Отключить видео-аватары"_q,
-		u"Disable video avatars"_q,
-		u"Статичный кадр вместо анимации."_q,
-		u"Static frame instead of animation."_q);
-	AddToggle(container, isRu, OptionDisableChannelWallpapers,
-		u"Отключить обои каналов"_q,
-		u"Disable channel wallpapers"_q,
-		u"Не показывает фоны, заданные каналом."_q,
-		u"Ignores backgrounds set by channels."_q);
-	AddToggle(container, isRu, OptionDisableStories,
-		u"Отключить истории"_q,
-		u"Disable stories"_q,
-		u"Скрывает ленту, обводки аватаров и кнопки историй."_q,
-		u"Hides the stories bar, rings and profile buttons."_q);
-	AddToggle(container, isRu,
-		base::options::lookup<bool>(ChatHelpers::kOptionUnlimitedRecentStickers),
-		u"Безлимит недавних стикеров"_q,
-		u"Unlimited recent stickers"_q,
-		u"Снимает ограничение в 20 недавно использованных стикеров."_q,
-		u"Removes the 20-sticker cap on recent stickers."_q);
-
-	const auto addMarkButton = [&](bool edited) {
-		const auto current = edited
-			? OptionEditedMark.value()
-			: OptionDeletedMark.value();
-		const auto baseTitle = edited
-			? (isRu ? u"Метка изменённого"_q : u"Edited mark"_q)
-			: (isRu ? u"Метка удалённого"_q : u"Deleted mark"_q);
-		const auto title = baseTitle
-			+ (current.isEmpty()
-				? (isRu ? u": по умолчанию"_q : u": default"_q)
-				: (u": "_q + current));
-		const auto button = container->add(
-			object_ptr<Ui::SettingsButton>(
-				container,
-				rpl::single(title),
-				st::settingsButtonNoIcon));
-		RecordSettingRow(
-			button,
-			baseTitle,
-			edited
-				? (isRu ? u"Текст или иконка для изменённых сообщений."_q : u"Text or icon shown on edited messages."_q)
-				: (isRu ? u"Текст или иконка для удалённых сообщений."_q : u"Text or icon shown on deleted messages."_q),
-			edited
-				? u"edited mark метка изменённого правки"_q
-				: u"deleted mark метка удалённого удалённые"_q);
-		button->setClickedCallback([=] {
-			controller->uiShow()->showBox(Box<MarksBox>(controller, edited));
-		});
-	};
-	addMarkButton(true);
-	addMarkButton(false);
 }
 
 void FillPrivacyAndFilters(
