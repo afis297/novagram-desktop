@@ -667,6 +667,8 @@ QJsonObject ExportSettingsJson() {
 	s.insert(u"translateModel"_q, OptionTranslateModel.value());
 	s.insert(u"translatePrompt"_q, OptionTranslatePrompt.value());
 	s.insert(u"activeTheme"_q, Novagram::CurrentSyncThemeName());
+	s.insert(u"adblockEnabled"_q, AdBlock::IsEnabled());
+	s.insert(u"screenshotMode"_q, Privacy::IsScreenshotMode());
 	return s;
 }
 
@@ -815,6 +817,53 @@ void ApplySettingsJson(const QJsonObject &s) {
 
 namespace {
 
+void StripSensitiveSyncKeys(QJsonObject &s) {
+	for (const auto &k : {
+		u"sttApiKey"_q,
+		u"translateApiKey"_q,
+		u"sttApiUrl"_q,
+		u"translateApiUrl"_q,
+		u"cfProxyDomain"_q,
+		u"cfWorkerDomains"_q,
+		u"tgWsDcMap"_q,
+		u"emergencyProxy"_q,
+		u"cfProxyEnabled"_q,
+		u"cfProxyCustomDomain"_q,
+		u"cfProxyHttp2"_q,
+		u"cfWorkerEnabled"_q,
+		u"tgWsProxyEnabled"_q,
+		u"tgWsProxyPort"_q,
+	}) {
+		s.remove(k);
+	}
+}
+
+void FilterAppearanceKeys(QJsonObject &s, bool syncSettings, bool syncAppearance) {
+	const auto appKeys = {
+		u"avatarCorners"_q,
+		u"bubbleRadius"_q,
+		u"activeTheme"_q,
+		u"localEmojiStatus"_q,
+		u"flatDesign"_q,
+		u"classicUi"_q,
+		u"disableAnimations"_q,
+	};
+	if (!syncAppearance) {
+		for (const auto &k : appKeys) {
+			s.remove(k);
+		}
+	}
+	if (!syncSettings) {
+		QJsonObject appOnly;
+		for (const auto &k : appKeys) {
+			if (s.contains(k)) {
+				appOnly.insert(k, s.value(k));
+			}
+		}
+		s = appOnly;
+	}
+}
+
 int MergeSyncPayload(const QJsonObject &obj) {
 	int changed = 0;
 	if (OptionSyncTags.value() && obj.contains(u"tags"_q)) {
@@ -933,19 +982,8 @@ int MergeSyncPayload(const QJsonObject &obj) {
 		&& obj.contains(u"settings"_q)
 		&& incomingTs > curTs) {
 		auto s = obj.value(u"settings"_q).toObject();
-		if (!OptionSyncAppearance.value()) {
-			s.remove(u"avatarCorners"_q);
-			s.remove(u"bubbleRadius"_q);
-			s.remove(u"activeTheme"_q);
-			s.remove(u"localEmojiStatus"_q);
-		}
-		if (!OptionSyncSettings.value()) {
-			QJsonObject appOnly;
-			for (const auto &k : { u"avatarCorners"_q, u"bubbleRadius"_q, u"activeTheme"_q, u"localEmojiStatus"_q }) {
-				if (s.contains(k)) appOnly.insert(k, s.value(k));
-			}
-			s = appOnly;
-		}
+		StripSensitiveSyncKeys(s);
+		FilterAppearanceKeys(s, OptionSyncSettings.value(), OptionSyncAppearance.value());
 		ApplySettingsJson(s);
 		if (incomingTs > curTs) {
 			SaveDesktopSettingsTs(incomingTs);
@@ -1014,19 +1052,8 @@ QJsonObject BuildSyncPayload() {
 	}
 	if (OptionSyncSettings.value() || OptionSyncAppearance.value()) {
 		auto s = ExportSettingsJson();
-		if (!OptionSyncAppearance.value()) {
-			s.remove(u"avatarCorners"_q);
-			s.remove(u"bubbleRadius"_q);
-			s.remove(u"activeTheme"_q);
-			s.remove(u"localEmojiStatus"_q);
-		}
-		if (!OptionSyncSettings.value()) {
-			QJsonObject appOnly;
-			for (const auto &k : { u"avatarCorners"_q, u"bubbleRadius"_q, u"activeTheme"_q, u"localEmojiStatus"_q }) {
-				if (s.contains(k)) appOnly.insert(k, s.value(k));
-			}
-			s = appOnly;
-		}
+		StripSensitiveSyncKeys(s);
+		FilterAppearanceKeys(s, OptionSyncSettings.value(), OptionSyncAppearance.value());
 		syncRoot.insert(u"settings"_q, s);
 		syncRoot.insert(u"settingsTs"_q, EnsureDesktopSettingsTsLoaded());
 	}
