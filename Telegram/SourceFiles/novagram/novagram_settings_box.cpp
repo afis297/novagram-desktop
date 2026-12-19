@@ -232,8 +232,8 @@ void ShowToSWarningBox(
 		box->setWidth(st::boxWideWidth);
 		const auto container = box->verticalLayout();
 		const auto text = isRu
-			? u"Здесь собраны функции, которые могут противоречить API Terms и политике Telegram: режим призрака, сохранение удалённых и изменённых сообщений, копирование защищённого контента, блокировка рекламы и локальный Premium.\n\nTelegram может ограничить API, показать предупреждение в профиле или ограничить аккаунт. Включайте их только если понимаете риск и принимаете ответственность на себя."_q
-			: u"These features may violate Telegram API Terms and policy: Ghost Mode, keeping deleted and edited messages, copying protected content, ad blocking and Local Premium.\n\nTelegram may restrict API access, show a warning in your profile or limit your account. Enable them only if you understand and accept the risk."_q;
+			? u"Функции этого раздела могут нарушать правила и API Terms Telegram: режим призрака, сохранение удалённых и изменённых сообщений, копирование защищённого контента, блокировка рекламы и локальный Premium.\n\nВозможны ограничения API, предупреждение в профиле или ограничение аккаунта."_q
+			: u"These features may violate Telegram API Terms and policy: Ghost Mode, keeping deleted and edited messages, copying protected content, ad blocking and Local Premium.\n\nAPI restrictions, a profile warning or account limits are possible."_q;
 		container->add(
 			object_ptr<Ui::FlatLabel>(container, text, st::boxDividerLabel),
 			st::defaultBoxDividerLabelPadding);
@@ -371,8 +371,8 @@ protected:
 			object_ptr<Ui::FlatLabel>(
 				content,
 				_isRu
-					? u"Пусто — стандартная иконка. Текст показывается вместо неё."_q
-					: u"Empty keeps the stock icon. Text replaces it."_q,
+					? u"Если пусто, останется стандартная иконка."_q
+					: u"Leave empty to keep the default icon."_q,
 				st::boxLabel),
 			st::boxRowPadding);
 		const auto current = _edited
@@ -1312,8 +1312,8 @@ void FillGeneral(
 	AddToggle(container, isRu, OptionShowIdAndDcInProfile,
 		u"Показывать ID и DC в профиле"_q,
 		u"Show ID and DC in profile"_q,
-		u"Добавляет числовой ID и номер дата-центра в профиль."_q,
-		u"Adds numeric ID and datacenter number to profiles."_q);
+		u"Числовой ID и номер DC в профиле."_q,
+		u"Numeric ID and DC number in profiles."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
@@ -1321,13 +1321,13 @@ void FillGeneral(
 	AddToggle(container, isRu, OptionOpenLinksWithoutConfirm,
 		u"Открывать ссылки без запроса"_q,
 		u"Open links without confirm"_q,
-		u"Не показывать окно подтверждения при переходе по внешним URL."_q,
-		u"Skip confirmation popup when opening external URLs."_q);
+		u"Без окна подтверждения для внешних ссылок."_q,
+		u"Skip confirmation popup for external links."_q);
 	AddToggle(container, isRu, OptionStripBotLinkParams,
 		u"Чистить параметры ботовых ссылок"_q,
 		u"Strip bot link parameters"_q,
-		u"Удаляет ?start= и реферальные хвосты при открытии ботов."_q,
-		u"Removes ?start= and referral parameters from bot links."_q);
+		u"Убирает ?start= и реферальные параметры."_q,
+		u"Removes ?start= and referral parameters."_q);
 	AddToggle(container, isRu, OptionHideFolderCounters,
 		u"Скрывать счётчики папок"_q,
 		u"Hide folder counters"_q,
@@ -1336,23 +1336,23 @@ void FillGeneral(
 	AddToggle(container, isRu, OptionHideAllChatsTab,
 		u"Скрыть вкладку «Все чаты»"_q,
 		u"Hide «All Chats» tab"_q,
-		u"Скрывает вкладку со всеми чатами, если есть другие папки. Применяется сразу."_q,
-		u"Hides the All Chats folder tab when custom folders exist. Applies live."_q);
+		u"Работает, если есть другие папки."_q,
+		u"Works when custom folders exist."_q);
 	AddToggle(container, isRu, OptionBottomFolderTabs,
 		u"Вкладки папок внизу"_q,
 		u"Folder tabs at the bottom"_q,
-		u"Показывает горизонтальную панель папок под списком чатов вместо боковой колонки."_q,
-		u"Shows the horizontal folder tabs bar below the chat list instead of the sidebar."_q);
+		u"Горизонтальная панель под списком чатов вместо боковой."_q,
+		u"Horizontal bar below the chat list instead of the sidebar."_q);
 	AddToggle(container, isRu, OptionNextUnreadShortcut,
 		u"Alt+↑/↓ к следующему непрочитанному"_q,
 		u"Alt+Up/Down to next unread chat"_q,
-		u"Переключает Alt+↑/↓ с соседнего чата на следующий непрочитанный."_q,
-		u"Makes Alt+Up/Down jump to the next or previous unread chat."_q);
+		u"Переход к следующему непрочитанному вместо соседнего чата."_q,
+		u"Jump to the next or previous unread chat."_q);
 	AddToggle(container, isRu, OptionUnlimitedLocalFolders,
 		u"Папки и закрепы без лимитов"_q,
 		u"Unlimited folders & pins"_q,
-		u"Локальные папки и закреплённые чаты сверх ограничений."_q,
-		u"Allows extra local folders and pinned chats."_q);
+		u"Локальные папки и закрепы сверх ограничений."_q,
+		u"Extra local folders and pinned chats."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
@@ -1360,33 +1360,33 @@ void FillGeneral(
 	AddToggle(container, isRu, OptionSendWithoutFormatting,
 		u"Отправка без форматирования"_q,
 		u"Send without formatting"_q,
-		u"Снимает жирность, курсив и прочие стили текста при отправке."_q,
-		u"Strips text formatting entities when sending messages."_q);
+		u"Убирает стили текста при отправке."_q,
+		u"Strips text formatting on send."_q);
 	AddToggle(container, isRu, OptionDisableGlobalSearch,
 		u"Отключить глобальный поиск"_q,
 		u"Disable global search"_q,
-		u"Скрывает результаты глобального поиска по публичным чатам и людям."_q,
-		u"Disables global search queries for public peers."_q);
+		u"Скрывает публичные чаты и людей из поиска."_q,
+		u"Hides public peers from search."_q);
 	AddToggle(container, isRu, OptionDisableCloudDrafts,
 		u"Не синхронизировать черновики"_q,
 		u"Disable cloud drafts"_q,
-		u"Не отправляет черновики сообщений на сервер Telegram."_q,
-		u"Prevents syncing message drafts to Telegram cloud."_q);
+		u"Не отправляет черновики на сервер Telegram."_q,
+		u"Does not sync drafts to Telegram cloud."_q);
 	AddToggle(container, isRu, OptionAutoArchiveNonContacts,
 		u"Автоархив чатов от неконтактов"_q,
 		u"Auto-archive non-contacts"_q,
-		u"Автоматически убирает в архив новые входящие чаты не из контактов."_q,
-		u"Automatically archives new incoming chats from non-contacts."_q);
+		u"Убирает в архив новые чаты не из контактов."_q,
+		u"Archives new incoming chats from non-contacts."_q);
 	AddToggle(container, isRu, OptionPanguOnSend,
 		u"Пробелы CJK при отправке"_q,
 		u"CJK spacing on send"_q,
-		u"Автоматически разделяет пробелом латиницу и иероглифы при отправке."_q,
-		u"Adds spaces between CJK and Latin characters on send."_q);
+		u"Добавляет пробел между латиницей и иероглифами."_q,
+		u"Adds spaces between CJK and Latin characters."_q);
 	AddToggle(container, isRu, OptionPanguOnReceive,
 		u"Пробелы CJK во входящих"_q,
 		u"CJK spacing on receive"_q,
-		u"Форматирует пробелы между латиницей и иероглифами в чатах."_q,
-		u"Formats spaces between CJK and Latin in incoming messages."_q);
+		u"Добавляет пробел между латиницей и иероглифами."_q,
+		u"Adds spaces between CJK and Latin characters."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
@@ -1397,8 +1397,8 @@ void FillGeneral(
 		container,
 		isRu ? u"Менеджер загрузок"_q : u"Download manager"_q,
 		isRu
-			? u"Активные загрузки, скорость и оставшееся время, отмена и история завершённых файлов."_q
-			: u"Active downloads, speed and ETA, cancel and completed files history."_q,
+			? u"Активные загрузки, скорость, отмена и история."_q
+			: u"Active downloads, speed, cancel and history."_q,
 		[=] {
 			controller->showSection(
 				Info::Downloads::Make(controller->session().user()));
@@ -1902,7 +1902,7 @@ void FillChatAndMedia(
 		container->add(
 			object_ptr<Ui::FlatLabel>(
 				container,
-				isRu ? u"Скругление аватаров (0% — квадрат, 100% — круг)"_q : u"Avatar corner radius (0% = square, 100% = circle)"_q,
+				isRu ? u"Скругление аватаров"_q : u"Avatar corner radius"_q,
 				st::defaultFlatLabel),
 			st::settingsCheckboxPadding);
 		auto slider = Settings::MakeSliderWithLabel(
@@ -1913,7 +1913,7 @@ void FillChatAndMedia(
 		RecordSettingRow(
 			sliderWidget,
 			isRu ? u"Скругление аватаров"_q : u"Avatar corner radius"_q,
-			isRu ? u"0% — квадрат, 100% — круг."_q : u"0% = square, 100% = circle."_q,
+			isRu ? u"0%: квадрат, 100%: круг."_q : u"0%: square, 100%: circle."_q,
 			u"avatar radius аватар скругление форма"_q);
 		const auto lbl = slider.label;
 		const auto update = [=](int v) { lbl->setText(u"%1%"_q.arg(v)); };
@@ -1935,8 +1935,8 @@ void FillChatAndMedia(
 	AddToggle(container, isRu, OptionShowPollVotes,
 		u"Голоса в опросах до ответа"_q,
 		u"Poll results before voting"_q,
-		u"Показывать распределение голосов ещё до выбора варианта."_q,
-		u"Show poll vote percentages before you vote."_q);
+		u"Показывает результаты до выбора ответа."_q,
+		u"Shows poll results before you vote."_q);
 	const auto fwdCb = AddToggle(container, isRu, OptionShowForwardsCount,
 		u"Число пересылок сообщений"_q,
 		u"Message forwards count"_q,
@@ -2025,8 +2025,8 @@ void FillChatAndMedia(
 	const auto aiCb = AddBaseToggle(container, isRu, Ui::kOptionHideAiButton,
 		u"Скрыть кнопки и функции ИИ"_q,
 		u"Hide AI buttons & features"_q,
-		u"Убирает кнопку ИИ-редактора в поле ввода и подписях, действия «Создать/Переписать с ИИ» и ИИ-стили. Применяется сразу."_q,
-		u"Hides the AI compose button in inputs and captions, Create/Rewrite with AI actions and AI styles. Applies live."_q);
+		u"Убирает кнопку ИИ, действия с текстом и стили."_q,
+		u"Hides AI compose buttons, text actions and styles."_q);
 	aiCb->checkedChanges() | rpl::on_next([=](bool) {
 		chatPreview->update();
 	}, aiCb->lifetime());
@@ -2071,8 +2071,8 @@ void FillChatAndMedia(
 	AddToggle(container, isRu, OptionSkipOwnVoiceAutoplay,
 		u"Пропускать свои голосовые"_q,
 		u"Skip own voice on autoplay"_q,
-		u"При автопереходе перескакивает через ваши собственные голосовые."_q,
-		u"Skips your own voice messages during continuous playback."_q);
+		u"Пропускает ваши голосовые при автопереходе."_q,
+		u"Skips your voice messages during autoplay."_q);
 	{
 		const auto filterLabel = [=](int m) {
 			const QString prefix = isRu ? u"Фильтр голоса: "_q : u"Voice filter: "_q;
@@ -2165,42 +2165,42 @@ void FillChatAndMedia(
 		});
 		const auto modelBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(isRu ? u"STT Модель"_q : u"STT Model"_q),
+			rpl::single(isRu ? u"Модель STT"_q : u"STT model"_q),
 			st::settingsButton));
 		RecordSettingRow(
 			modelBtn,
-			isRu ? u"STT Модель"_q : u"STT Model"_q,
+			isRu ? u"Модель STT"_q : u"STT model"_q,
 			isRu ? u"Модель Whisper для расшифровки."_q : u"Whisper model used for transcription."_q,
 			u"stt model модель whisper расшифровка"_q);
 		modelBtn->setClickedCallback([=] {
-			editOption(u"STT Model"_q, OptionSttModel, u"whisper-large-v3-turbo"_q);
+			editOption(isRu ? u"Модель STT"_q : u"STT model"_q, OptionSttModel, u"whisper-large-v3-turbo"_q);
 		});
 	}
 	AddToggle(container, isRu, OptionRevealSpoilersImmediately,
 		u"Раскрывать спойлеры сразу"_q,
 		u"Reveal spoilers immediately"_q,
-		u"Автоматически открывает текстовые и медиа-спойлеры."_q,
-		u"Automatically reveals text and media spoilers."_q);
+		u"Открывает текстовые и медиа-спойлеры."_q,
+		u"Reveals text and media spoilers."_q);
 	AddToggle(container, isRu, OptionAddCommaAfterMention,
 		u"Запятая после @упоминания"_q,
 		u"Comma after @mention"_q,
-		u"При выборе @username из подсказки добавляет запятую."_q,
+		u"Добавляет запятую при выборе @username из подсказки."_q,
 		u"Adds a comma after picking @username from autocomplete."_q);
 	AddToggle(container, isRu, OptionQuickRepeat,
 		u"Быстрый повтор сообщений"_q,
 		u"Quick repeat message"_q,
-		u"Добавляет пункт «Повторить» в контекстное меню сообщения."_q,
-		u"Adds a Repeat action to the message context menu."_q);
+		u"Добавляет пункт «Повторить» в меню сообщения."_q,
+		u"Adds Repeat to the message menu."_q);
 	AddToggle(container, isRu, OptionOpenAsJson,
 		u"Открыть как JSON"_q,
 		u"Open as JSON"_q,
-		u"Добавляет просмотр сырых данных сообщения в контекстное меню."_q,
-		u"Adds raw message JSON viewer to the context menu."_q);
+		u"Просмотр сырых данных сообщения в меню."_q,
+		u"Raw message JSON viewer in the context menu."_q);
 	AddToggle(container, isRu, OptionLocalTranslate,
 		u"Локальный перевод сообщений"_q,
-		u"Client-side translation"_q,
-		u"Бесплатный перевод сообщений через контекстное меню без Premium."_q,
-		u"Free client-side message translation in context menu without Premium."_q);
+		u"Local translation"_q,
+		u"Перевод через контекстное меню без Premium."_q,
+		u"Message translation in the context menu without Premium."_q);
 	{
 		const auto provLabel = [=](int p) {
 			const QString prefix = isRu ? u"Провайдер перевода: "_q : u"Translator: "_q;
@@ -2242,35 +2242,35 @@ void FillChatAndMedia(
 		};
 		const auto langBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(isRu ? u"Язык перевода (ru/en/uk/de...)"_q : u"Target language (ru/en/uk/de...)"_q),
+			rpl::single(isRu ? u"Язык перевода"_q : u"Target language"_q),
 			st::settingsButton));
 		RecordSettingRow(
 			langBtn,
 			isRu ? u"Язык перевода"_q : u"Target language"_q,
-			isRu ? u"Целевой язык перевода сообщений."_q : u"Target language for message translation."_q,
+			isRu ? u"Код целевого языка (ru, en, uk, de)."_q : u"Target language code (ru, en, uk, de)."_q,
 			u"translate язык перевод language"_q);
 		langBtn->setClickedCallback([=] {
-			editTrField(u"Язык перевода"_q, OptionTranslateTargetLang, u"ru"_q);
+			editTrField(isRu ? u"Язык перевода"_q : u"Target language"_q, OptionTranslateTargetLang, u"ru"_q);
 		});
 		const auto urlBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"Translate API URL (DeepL / LLM)"_q),
+			rpl::single(isRu ? u"URL API перевода"_q : u"Translate API URL"_q),
 			st::settingsButton));
 		RecordSettingRow(
 			urlBtn,
-			u"Translate API URL"_q,
-			isRu ? u"Адрес API переводчика DeepL или LLM."_q : u"Translate API endpoint for DeepL or LLM."_q,
+			isRu ? u"URL API перевода"_q : u"Translate API URL"_q,
+			isRu ? u"Адрес API DeepL или LLM."_q : u"API endpoint for DeepL or LLM."_q,
 			u"translate api url перевод deepl llm gpt"_q);
 		urlBtn->setClickedCallback([=] {
 			editTrField(u"Translate API URL"_q, OptionTranslateApiUrl, u"https://api.openai.com/v1/chat/completions"_q);
 		});
 		const auto keyBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"Translate API Key"_q),
+			rpl::single(isRu ? u"Ключ API перевода"_q : u"Translate API key"_q),
 			st::settingsButton));
 		RecordSettingRow(
 			keyBtn,
-			u"Translate API Key"_q,
+			isRu ? u"Ключ API перевода"_q : u"Translate API key"_q,
 			isRu ? u"Ключ API переводчика."_q : u"API key for the translation provider."_q,
 			u"translate api key ключ перевод deepl llm"_q);
 		keyBtn->setClickedCallback([=] {
@@ -2278,11 +2278,11 @@ void FillChatAndMedia(
 		});
 		const auto modelBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(u"Translate Модель (LLM)"_q),
+			rpl::single(isRu ? u"Модель перевода (LLM)"_q : u"Translate model (LLM)"_q),
 			st::settingsButton));
 		RecordSettingRow(
 			modelBtn,
-			u"Translate Модель (LLM)"_q,
+			isRu ? u"Модель перевода (LLM)"_q : u"Translate model (LLM)"_q,
 			isRu ? u"Модель LLM для перевода."_q : u"LLM model used for translation."_q,
 			u"translate model модель перевод llm"_q);
 		modelBtn->setClickedCallback([=] {
@@ -2290,12 +2290,12 @@ void FillChatAndMedia(
 		});
 		const auto promptBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(isRu ? u"ИИ-промпт перевода ({lang})"_q : u"AI translation prompt ({lang})"_q),
+			rpl::single(isRu ? u"Промпт перевода ({lang})"_q : u"Translation prompt ({lang})"_q),
 			st::settingsButton));
 		RecordSettingRow(
 			promptBtn,
-			isRu ? u"ИИ-промпт перевода"_q : u"AI translation prompt"_q,
-			isRu ? u"Системная подсказка для LLM-переводчика."_q : u"System prompt for the LLM translator."_q,
+			isRu ? u"Промпт перевода"_q : u"Translation prompt"_q,
+			isRu ? u"Системный промпт для LLM."_q : u"System prompt for LLM translation."_q,
 			u"translate prompt промпт перевод ии llm"_q);
 		promptBtn->setClickedCallback([=] {
 			editTrField(u"ИИ-промпт перевода"_q, OptionTranslatePrompt, u"Translate into {lang}."_q);
@@ -2319,23 +2319,23 @@ void FillChatAndMedia(
 	AddToggle(container, isRu, OptionSendLinksWithoutPreview,
 		u"Ссылки без предпросмотра"_q,
 		u"Links without preview"_q,
-		u"Отключает генерацию превью веб-страниц при отправке."_q,
-		u"Disables webpage link previews on sent messages."_q);
+		u"Не добавляет превью ссылок при отправке."_q,
+		u"Disables link previews on sent messages."_q);
 	AddToggle(container, isRu, OptionDisableVideoAvatars,
 		u"Отключить видео-аватары"_q,
 		u"Disable video avatars"_q,
-		u"Показывает статичный кадр вместо анимированных аватаров."_q,
-		u"Shows static frames instead of animated avatars."_q);
+		u"Статичный кадр вместо анимации."_q,
+		u"Static frame instead of animation."_q);
 	AddToggle(container, isRu, OptionDisableChannelWallpapers,
 		u"Отключить обои каналов"_q,
 		u"Disable channel wallpapers"_q,
-		u"Игнорирует кастомные фоны, заданные администраторами каналов."_q,
-		u"Ignores custom backgrounds set by channels."_q);
+		u"Не показывает фоны, заданные каналом."_q,
+		u"Ignores backgrounds set by channels."_q);
 	AddToggle(container, isRu, OptionDisableStories,
 		u"Отключить истории"_q,
 		u"Disable stories"_q,
-		u"Скрывает ленту историй, обводки аватаров, кнопки добавления историй в профилях и меню. Применяется сразу."_q,
-		u"Hides the stories bar, avatar story rings and story buttons in profiles and menus. Applies live."_q);
+		u"Скрывает ленту, обводки аватаров и кнопки историй."_q,
+		u"Hides the stories bar, rings and profile buttons."_q);
 	AddToggle(container, isRu,
 		base::options::lookup<bool>(ChatHelpers::kOptionUnlimitedRecentStickers),
 		u"Безлимит недавних стикеров"_q,
@@ -2415,27 +2415,21 @@ void FillPrivacyAndFilters(
 
 	AddToggle(container, isRu, OptionConfirmCalls,
 		u"Подтверждение звонков"_q,
-		u"Confirm outgoing calls"_q,
-		u"Спрашивает подтверждение перед началом звонка."_q,
-		u"Asks confirmation before placing a call."_q);
+		u"Confirm outgoing calls"_q);
 	AddToggle(container, isRu, OptionConfirmSticker,
 		u"Подтверждение стикеров"_q,
-		u"Confirm stickers"_q,
-		u"Запрашивает подтверждение перед отправкой стикера."_q,
-		u"Asks confirmation before sending a sticker."_q);
+		u"Confirm stickers"_q);
 	AddToggle(container, isRu, OptionConfirmGif,
 		u"Подтверждение GIF"_q,
-		u"Confirm GIFs"_q,
-		u"Запрашивает подтверждение перед отправкой GIF."_q,
-		u"Asks confirmation before sending a GIF."_q);
+		u"Confirm GIFs"_q);
 	AddToggle(container, isRu, OptionAnonymizeFilenames,
 		u"Обезличивать имена файлов"_q,
 		u"Anonymize filenames"_q,
 		u"Заменяет имена отправляемых файлов на случайные."_q,
 		u"Replaces outgoing file names with random IDs."_q);
 	AddToggle(container, isRu, OptionStripExifOnSend,
-		u"Удалять EXIF/GPS из фото"_q,
-		u"Strip EXIF/GPS from photos"_q,
+		u"Удалять EXIF и GPS из фото"_q,
+		u"Strip EXIF and GPS from photos"_q,
 		u"Перекодирует фото при отправке, стирая метаданные камеры."_q,
 		u"Re-encodes sent photos to strip camera metadata and GPS."_q);
 	AddToggle(container, isRu, OptionBlockBotWebApps,
@@ -2792,8 +2786,8 @@ void FillThemes(
 			}
 		}, noctaliaToggle->lifetime());
 		AddDescription(container, isRu
-			? u"Отдельная от End4 интеграция с Noctalia Shell (под Niri): читает ~/.config/gtk-4.0/colors.css и следит за изменениями палитры."_q
-			: u"Separate from End4: syncs with Noctalia Shell under Niri from ~/.config/gtk-4.0/colors.css and watches palette changes."_q);
+			? u"Читает ~/.config/gtk-4.0/colors.css и следит за изменениями."_q
+			: u"Reads ~/.config/gtk-4.0/colors.css and watches for changes."_q);
 		const auto refreshNoctalia = container->add(
 			object_ptr<Ui::SettingsButton>(
 				container,
@@ -2820,9 +2814,6 @@ void FillThemes(
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
 		rpl::single(isRu ? u"Встроенные темы NovaGram"_q : u"Built-in NovaGram themes"_q));
-	AddDescription(container, isRu
-		? u"Выберите готовое оформление — превью покажет цвета фона, сообщений и акцентов."_q
-		: u"Pick a ready-made look — previews show the background, bubbles and accent colors."_q);
 
 	const auto nightPath = Novagram::NightThemePath();
 	const auto blackGreenPath = Novagram::BlackGreenThemePath();
@@ -2856,42 +2847,42 @@ void FillThemes(
 	choices.push_back(makeChoice(
 		u"night"_q,
 		tr::lng_settings_novagram_theme(tr::now),
-		isRu ? u"Фирменная тёмная тема NovaGram"_q : u"Signature dark NovaGram theme"_q,
+		isRu ? u"Тёмная тема по умолчанию"_q : u"Default dark theme"_q,
 		"#0b0e14", "#151a23", "#1a2030", "#2a1f4d", "#7c5cff", "#e6eaf2", "#8b94a7"));
 	choices.push_back(makeChoice(
 		u"blackgreen"_q,
 		isRu ? u"Чёрно-зелёная"_q : u"Black & Green"_q,
-		isRu ? u"Контрастная чёрная тема с зелёными акцентами"_q : u"High-contrast black theme with green accents"_q,
+		isRu ? u"Чёрная тема с зелёным акцентом"_q : u"Black theme with green accents"_q,
 		"#111311", "#1f231f", "#161916", "#323933", "#00ff11", "#f5f5f5", "#8a998c"));
 	choices.push_back(makeChoice(
 		u"amoled"_q,
 		u"AMOLED"_q,
-		isRu ? u"Чисто чёрная тема для OLED-экранов"_q : u"True black theme for OLED displays"_q,
+		isRu ? u"Чисто чёрная для OLED"_q : u"True black for OLED"_q,
 		"#000000", "#09090a", "#141416", "#222226", "#f4f4f5", "#f5f5f5", "#8e8e93"));
 	choices.push_back(makeChoice(
 		u"black"_q,
 		isRu ? u"Чёрная"_q : u"Black"_q,
-		isRu ? u"Нейтральная тёмная тема без синего оттенка"_q : u"Neutral dark theme without a blue tint"_q,
+		isRu ? u"Тёмная тема без синего оттенка"_q : u"Dark theme without a blue tint"_q,
 		"#09090a", "#17171a", "#1e1e22", "#2a2a30", "#e4e4e7", "#f4f4f5", "#94949c"));
 	choices.push_back(makeChoice(
 		u"novaneon"_q,
 		u"NovaNeon"_q,
-		isRu ? u"Кибер-тёмная тема с неоновыми акцентами"_q : u"Cyber dark theme with neon accents"_q,
+		isRu ? u"Тёмная тема с неоном"_q : u"Dark theme with neon accents"_q,
 		"#090b12", "#141728", "#1a1e33", "#1a3b5c", "#00e5ff", "#e8f1ff", "#8ea4c8"));
 	choices.push_back(makeChoice(
 		u"catppuccin"_q,
 		u"Catppuccin Mocha"_q,
-		isRu ? u"Тёплая пастельная тёмная палитра"_q : u"Warm pastel dark palette"_q,
+		isRu ? u"Пастельная тёмная палитра"_q : u"Pastel dark palette"_q,
 		"#11111b", "#181825", "#313244", "#3e3557", "#cba6f7", "#cdd6f4", "#a6adc8"));
 	choices.push_back(makeChoice(
 		u"dracula"_q,
 		u"Dracula"_q,
-		isRu ? u"Классическая тёмная тема с фиолетовыми акцентами"_q : u"Classic dark theme with violet accents"_q,
+		isRu ? u"Тёмная тема с фиолетовым акцентом"_q : u"Dark theme with violet accents"_q,
 		"#191a21", "#21222c", "#343746", "#443c68", "#bd93f9", "#f8f8f2", "#6272a4"));
 	choices.push_back(makeChoice(
 		u"novagold"_q,
 		u"NovaGold"_q,
-		isRu ? u"Больше насыщенного золота и тёплых тонов"_q : u"Richer gold and warm tones"_q,
+		isRu ? u"Золотые акценты, тёплый тёмный фон"_q : u"Gold accents, warm dark background"_q,
 		"#0d0c08", "#1c190f", "#26200e", "#594507", "#f9c80e", "#fff8dc", "#cbb878"));
 	choices.push_back(makeChoice(
 		u"novagold_amoled"_q,
@@ -2901,12 +2892,12 @@ void FillThemes(
 	choices.push_back(makeChoice(
 		u"novaamber_soft"_q,
 		u"NovaAmber Soft"_q,
-		isRu ? u"Мягкий янтарный акцент и спокойный тёмный фон"_q : u"Soft amber accent on a calm dark background"_q,
+		isRu ? u"Янтарный акцент на тёмном фоне"_q : u"Amber accent on dark background"_q,
 		"#0e0e10", "#1c1c1e", "#211f19", "#3a3015", "#d4a72c", "#f0eee8", "#a39a80"));
 	choices.push_back(makeChoice(
 		u"novaamber_amoled"_q,
 		u"NovaAmber AMOLED"_q,
-		isRu ? u"Мягкий янтарь на чистом чёрном"_q : u"Soft amber on true black"_q,
+		isRu ? u"Янтарь на чистом чёрном"_q : u"Amber on true black"_q,
 		"#000000", "#080809", "#151410", "#332910", "#d4a72c", "#f0eee8", "#a39a80"));
 
 	const auto currentId = [=]() -> QString {
@@ -3024,15 +3015,15 @@ void FillAppearanceAndScroll(
 	Ui::AddSubsectionTitle(container,
 		rpl::single(isRu ? u"Эффекты и анимации"_q : u"Effects & animations"_q));
 	AddToggle(container, isRu, OptionClassicUi,
-		u"Классический интерфейс (без Liquid Glass и blur)"_q,
-		u"Classic UI (no Liquid Glass & blur)"_q,
-		u"Отключает размытие обоев, ripple/hover-анимации и переходы. Цвета NovaGold/NovaAmber сохраняются."_q,
-		u"Disables wallpaper blur, ripple/hover animations and transitions. NovaGold/NovaAmber colors stay intact."_q);
+		u"Классический интерфейс"_q,
+		u"Classic UI"_q,
+		u"Без размытия обоев и анимаций. Цвета NovaGold/NovaAmber остаются."_q,
+		u"No wallpaper blur or animations. NovaGold/NovaAmber colors stay."_q);
 	AddToggle(container, isRu, OptionDisableAnimations,
-		u"Отключить новые анимации (меньше движения)"_q,
-		u"Disable animations (reduce motion)"_q,
-		u"Переходы, ripple и hover-анимации выполняются мгновенно; интерфейс и загрузка не замирают."_q,
-		u"Makes transitions, ripples and hover animations instant; UI and loading keep running."_q);
+		u"Отключить анимации"_q,
+		u"Disable animations"_q,
+		u"Переходы, ripple и hover срабатывают сразу."_q,
+		u"Transitions, ripples and hover states apply immediately."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
@@ -3204,11 +3195,8 @@ void FillOutsideTelegram(
 	AddToggle(container, isRu, OptionLocalPremium,
 		u"Локальный Telegram Premium"_q,
 		u"Local Telegram Premium"_q,
-		u"Открывает клиентские возможности Premium локально."_q,
-		u"Enables client-side Premium UI features locally."_q);
-	AddDescription(container, isRu
-		? u"Telegram может считать обход платных функций нарушением правил; серверные лимиты и реклама не отключаются."_q
-		: u"Telegram may treat bypassing paid features as a rules violation; server limits and sponsored messages are not disabled."_q);
+		u"Серверные лимиты и реклама не отключаются."_q,
+		u"Server limits and sponsored messages stay active."_q);
 }
 
 void FillNetwork(
@@ -3218,8 +3206,8 @@ void FillNetwork(
 	const auto tgCb = AddToggle(container, isRu, OptionTgWsProxyEnabled,
 		u"Встроенный tg-ws-proxy"_q,
 		u"Built-in tg-ws-proxy"_q,
-		u"Локальный MTProto → WebSocket мост для обхода блокировок Telegram."_q,
-		u"Local MTProto → WebSocket bridge for bypassing Telegram blocks."_q);
+		u"Локальный мост MTProto → WebSocket."_q,
+		u"Local MTProto → WebSocket bridge."_q);
 	tgCb->checkedChanges() | rpl::on_next([](bool checked) {
 		TgWs::ApplyProxyToTelegram(checked);
 	}, tgCb->lifetime());
@@ -3449,15 +3437,15 @@ void FillNetwork(
 	AddToggle(container, isRu, OptionCfWorkerEnabled,
 		u"Включить Cloudflare Worker"_q,
 		u"Enable Cloudflare Worker"_q,
-		u"Использует ваши домены *.workers.dev для WebSocket-моста с автопереключением."_q,
-		u"Uses your *.workers.dev domains as WebSocket bridge with failover."_q);
+		u"Домены *.workers.dev для WebSocket-моста с переключением."_q,
+		u"*.workers.dev domains for WebSocket bridge with failover."_q);
 
 	const auto workerDomainsBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu
-				? u"Cloudflare Worker домены (через запятую)"_q
-				: u"Cloudflare Worker domains (comma-separated)"_q),
+				? u"Домены Cloudflare Worker"_q
+				: u"Cloudflare Worker domains"_q),
 			st::settingsButtonNoIcon));
 	RecordSettingRow(
 		workerDomainsBtn,
@@ -3558,10 +3546,10 @@ void FillSyncAndBackup(
 		rpl::single(isRu ? u"Доверие и версия"_q : u"Trust & version"_q));
 	AddActionRow(
 		container,
-		isRu ? u"Доверие и версия"_q : u"Trust & version"_q,
+		isRu ? u"Проверка сборки"_q : u"Verify build"_q,
 		isRu
-			? u"Версия, коммит сборки, SHA-256 файла и отчёт для проверки."_q
-			: u"Version, build commit, file SHA-256 and verification report."_q,
+			? u"Версия, коммит сборки, SHA-256 файла и отчёт."_q
+			: u"Version, build commit, file SHA-256 and report."_q,
 		[=] { ShowBuildTrustBox(controller); });
 }
 
@@ -3579,8 +3567,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::General,
 			isRu ? u"Основные"_q : u"General"_q,
 			isRu
-				? u"Секунды, числа, телефон, ссылки, папки, загрузки и черновики"_q
-				: u"Seconds, numbers, phone, links, folders, downloads and drafts"_q,
+				? u"Профиль, папки, ссылки и поведение"_q
+				: u"Profile, folders, links and behavior"_q,
 			u"общие основные секунды числа округление телефон id dc ссылки бот папки счётчики вкладки внизу all chats все чаты черновики архив cjk пробелы отправка форматирование поиск загрузки скачивания download manager general seconds numbers phone links folders tabs bottom downloads drafts archive search formatting"_q,
 			0,
 		},
@@ -3588,8 +3576,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::ChatMedia,
 			isRu ? u"Чат и медиа"_q : u"Chat & Media"_q,
 			isRu
-				? u"Пузыри, аватары, спойлеры, голос, реакции, стикеры, ИИ, истории и перевод"_q
-				: u"Bubbles, avatars, spoilers, voice, reactions, stickers, AI, stories and translation"_q,
+				? u"Вид сообщений, голос, перевод и меню"_q
+				: u"Message look, voice, translation and menus"_q,
 			u"чат медиа пузыри скругление аватар превью спойлеры голос фильтр stt whisper расшифровка перевод translate deepl gpt реакции стикеры подарок истории stories скрыть истории ai ии кнопка ии опросы пересылки chat media bubbles avatars voice reactions stickers poll spoiler translation ai stories hide"_q,
 			1,
 		},
@@ -3597,8 +3585,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Privacy,
 			isRu ? u"Приватность и фильтры"_q : u"Privacy & Filters"_q,
 			isRu
-				? u"Скриншоты, EXIF, подтверждения, фильтры и блокировка ботов"_q
-				: u"Screenshots, EXIF, confirmations, filters and bot blocking"_q,
+				? u"Скриншоты, EXIF, подтверждения и фильтры"_q
+				: u"Screenshots, EXIF, confirmations and filters"_q,
 			u"приватность exif gps скриншот фильтры regex шаблоны сообщения безопасность звонки подтверждения privacy filters screenshot safety calls"_q,
 			2,
 		},
@@ -3606,8 +3594,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Themes,
 			isRu ? u"Темы"_q : u"Themes"_q,
 			isRu
-				? u"Noctalia Shell, Material You и встроенные темы NovaGram"_q
-				: u"Noctalia Shell, Material You and built-in NovaGram themes"_q,
+				? u"End4, Noctalia и встроенные темы"_q
+				: u"End4, Noctalia and built-in themes"_q,
 			u"темы тема оформление noctalia end4 material you amoled black neon catppuccin dracula gold amber themes theme appearance dark night"_q,
 			3,
 		},
@@ -3615,8 +3603,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Appearance,
 			isRu ? u"Вид и прокрутка"_q : u"Appearance & Scroll"_q,
 			isRu
-				? u"Иконки, статус онлайн, эффекты, анимации и прокрутка"_q
-				: u"Icons, online status, effects, animations and smooth scrolling"_q,
+				? u"Иконки, эффекты, анимации и скролл"_q
+				: u"Icons, effects, animations and scrolling"_q,
 			u"внешний вид иконки статус онлайн прокрутка scroll smooth колесо плавность классический интерфейс liquid glass blur анимации анимация ripple hover appearance icons status online scrolling wheel classic ui glass animations reduce motion"_q,
 			4,
 		},
@@ -3624,8 +3612,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Network,
 			isRu ? u"Сеть и прокси"_q : u"Network & Proxy"_q,
 			isRu
-				? u"tg-ws-proxy, Cloudflare Proxy и Worker, порт, DC-карта и логи"_q
-				: u"tg-ws-proxy, Cloudflare Proxy and Worker, port, DC map and logs"_q,
+				? u"tg-ws-proxy, Cloudflare и экстренный прокси"_q
+				: u"tg-ws-proxy, Cloudflare and fallback proxy"_q,
 			u"сеть прокси proxy tg-ws-proxy websocket cloudflare cf worker порт dc карта лог экстренный network port map logs emergency"_q,
 			5,
 		},
@@ -3633,8 +3621,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Sync,
 			isRu ? u"Синхронизация и бэкап"_q : u"Sync & Backup"_q,
 			isRu
-				? u"Обмен с телефоном, экспорт и импорт настроек"_q
-				: u"Phone exchange, settings export and import"_q,
+				? u"Телефон, буфер обмена и проверка сборки"_q
+				: u"Phone, clipboard and build check"_q,
 			u"синхронизация телефон qr экспорт импорт буфер backup резервная копия sync phone export import clipboard backup"_q,
 			6,
 		},
@@ -3642,8 +3630,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::ToS,
 			isRu ? u"Вне правил Telegram"_q : u"Outside Telegram rules"_q,
 			isRu
-				? u"Призрак, сохранение удалённых, AdBlock, protected-контент и локальный Premium"_q
-				: u"Ghost mode, kept messages, AdBlock, protected content and Local Premium"_q,
+				? u"Призрак, удалённые, реклама и локальный Premium"_q
+				: u"Ghost mode, kept messages, ads and Local Premium"_q,
 			u"вне правил telegram tos политика policy api terms риск опасные призрак ghost удалённые изменённые keep deleted edited adblock реклама protected защищённые копирование локальный premium outside rules risky"_q,
 			7,
 		},
