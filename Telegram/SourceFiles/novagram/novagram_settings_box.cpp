@@ -1492,7 +1492,7 @@ public:
 
 		const auto now = base::unixtime::now();
 		_replyToItem = _history->addNewLocalMessage({
-			.id = _history->nextNonHistoryEntryId(),
+			.id = MsgId(19041),
 			.flags = MessageFlag::FakeHistoryItem | MessageFlag::HasFromId,
 			.from = _fake->id,
 			.date = now - 120,
@@ -1501,7 +1501,7 @@ public:
 		}, MTP_messageMediaEmpty());
 
 		_inItem = _history->addNewLocalMessage({
-			.id = _history->nextNonHistoryEntryId(),
+			.id = MsgId(19043),
 			.flags = MessageFlag::FakeHistoryItem
 				| MessageFlag::HasFromId
 				| MessageFlag::HasReplyInfo,
@@ -1513,7 +1513,7 @@ public:
 		}, MTP_messageMediaEmpty());
 
 		_outItem = _history->addNewLocalMessage({
-			.id = _history->nextNonHistoryEntryId(),
+			.id = MsgId(19045),
 			.flags = MessageFlag::FakeHistoryItem
 				| MessageFlag::Outgoing
 				| MessageFlag::HasFromId
@@ -1556,6 +1556,15 @@ public:
 	}
 
 	void refresh() {
+		// Release views before replacing delegate; rebuild ChatStyle for live OptionBubbleRadius.
+		_outView = nullptr;
+		_inView = nullptr;
+		_style = std::make_shared<Ui::ChatStyle>(_session->colorIndicesValue());
+		_style->apply(_theme.get());
+		_delegate = std::make_unique<ChatPreviewDelegate>(
+			this,
+			_style.get(),
+			[=] { update(); });
 		rebuildViews();
 		update();
 	}
@@ -1570,7 +1579,6 @@ protected:
 
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
-		auto hq = PainterHighQualityEnabler(p);
 		const auto r = rect();
 		const auto card = r.adjusted(0, 0, -1, -1);
 		QPainterPath clip;
@@ -1654,8 +1662,8 @@ private:
 	const not_null<ChannelData*> _fake;
 	const not_null<History*> _history;
 	const std::shared_ptr<Ui::ChatTheme> _theme;
-	const std::shared_ptr<Ui::ChatStyle> _style;
-	const std::unique_ptr<ChatPreviewDelegate> _delegate;
+	std::shared_ptr<Ui::ChatStyle> _style;
+	std::unique_ptr<ChatPreviewDelegate> _delegate;
 	const bool _isRu = false;
 	HistoryItem *_replyToItem = nullptr;
 	HistoryItem *_inItem = nullptr;
