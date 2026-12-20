@@ -1724,6 +1724,10 @@ void FillChatAndMedia(
 			OptionBubbleRadius.set(v);
 			Novagram::Tags::TouchSettingsTimestamp();
 			Core::App().saveSettingsDelayed();
+			// Avoid touching window_session_controller.h (447-file rebuild): reset cached corner pixmaps directly.
+			const_cast<Ui::ChatStyle*>(controller->chatStyle().get())->apply(
+				controller->defaultChatTheme().get());
+			controller->widget()->update();
 			chatPreview->refresh();
 		});
 	}
