@@ -2,6 +2,13 @@
 
 Кратко: что и зачем изменили. Новое сверху. Одна строка на изменение, без воды.
 
+## 2026-12-19 — настройки NovaGram и раздел «Вне правил Telegram»
+
+- `novagram/novagram_settings_box.cpp`, `novagram/novagram_options.h/.cpp`: окно настроек переделано в сайдбар с поиском и отдельными страницами; ToS-рискованные функции (ghost, сохранение удалённых/правок, правила чатов, копирование protected, AdBlock, локальный Premium) вынесены на страницу «Вне правил Telegram» с заметкой о рисках и одноразовым предупреждением при первом входе (флаг `OptionToSWarningAcknowledged`, отмена возвращает на прежнюю страницу).
+- `novagram/novagram_settings_box.cpp`: страница «Чат и медиа» группирует настройки вокруг живого превью чата на нативном `HistoryView::Element`; убраны пустой футер и лишние разделители, поправлена прокрутка.
+- `history/history_view_context_menu.cpp`, `novagram/novagram_ghost.cpp`, `novagram/novagram_pangu.cpp`, `novagram/novagram_keep.h`: в меню чата/профиля добавлено подменю исключений keep/ghost и правило ghost на аккаунт, добавлены Zalgo-фильтр и ответы на удалённые, расширен выбор SVG-иконок приложения.
+- `novagram/novagram_settings_box.cpp` и синхронизация: экспорт/импорт настроек не переносит чувствительные и прокси-ключи, но включает AdBlock и режим скриншотов; `data/data_premium_limits.cpp`, `data/stickers/data_stickers.cpp`: лимит локальных сохранённых GIF и избранных стикеров поднят до 10 000.
+
 ## 2026-12-18 — доверие и версия сборки
 
 - `CMakeLists.txt`, `Telegram/CMakeLists.txt`, `novagram/novagram_build_info.h/.cpp`: в бинарник вшиваются git-коммит, признак изменённого дерева и время сборки (UTC, с поддержкой `SOURCE_DATE_EPOCH`); `BuildInfo` отдаёт версию, путь к исполняемому файлу, SHA-256 файла и текстовый отчёт о сборке.
