@@ -4,6 +4,7 @@
 /out-docker/
 /out-hdd-backup/
 /CMakeFiles/
+/task/
 *.deb
 Debug/
 Release/
