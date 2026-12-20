@@ -16,15 +16,11 @@
 ## Сборка (Linux)
 
 ```bash
-# конфигурация (пример пути из рабочего окружения)
-cmake -S . -B /home/nulldata/td-build/out
-
-# сборка
-cmake --build /home/nulldata/td-build/out -j$(nproc)
+cmake -S . -B out
+cmake --build out -j$(nproc)
 ```
 
-Готовый бинарник: `/home/nulldata/td-build/out/NovaGram`.
-После нового коммита перезапустите шаг `cmake -S ... -B ...`, чтобы обновились встроенные `commit`/`dirty`/`build time`.
+Готовый бинарник: `out/NovaGram`.
 
 ## Благодарности и лицензия
 
