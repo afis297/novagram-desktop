@@ -56,7 +56,7 @@ void Save() {
 
 	auto arr = QJsonArray();
 	for (const auto id : c.whitelist) {
-		arr.append(static_cast<qint64>(id));
+		arr.append(QString::number(id));
 	}
 	obj[u"whitelist"_q] = arr;
 

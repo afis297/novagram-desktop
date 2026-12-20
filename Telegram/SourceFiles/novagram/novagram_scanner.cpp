@@ -244,7 +244,7 @@ bool Engine::addSource(const QString &url) {
 	const QUrl parsed(trimmed);
 	const auto scheme = parsed.scheme().toLower();
 	if (trimmed.isEmpty()
-		|| (scheme != u"https"_q && scheme != u"http"_q)
+		|| scheme != u"https"_q
 		|| parsed.host().isEmpty()
 		|| _sources.contains(trimmed)) {
 		return false;
@@ -342,7 +342,7 @@ void Engine::fetchNextSource() {
 	for (const auto &srcUrl : _sources) {
 		const QUrl parsed(srcUrl);
 		const auto scheme = parsed.scheme().toLower();
-		if (scheme != u"https"_q && scheme != u"http"_q) {
+		if (scheme != u"https"_q) {
 			(*pendingCount)--;
 			if (*pendingCount <= 0) {
 				nam->deleteLater();
