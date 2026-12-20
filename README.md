@@ -2,8 +2,6 @@
 
 Форк Telegram Desktop (база `v7.5.2`) с расширенной приватностью, локальным сохранением сообщений, тёплыми темами `NovaGold` / `NovaAmber` и синхронизацией настроек по локальной сети.
 
-> Репозиторий ранее назывался `owpengram-desktop-client`. Локальная папка оставлена без переименования, чтобы не сбрасывать CMake-кэш.
-
 ## Основные отличия от Telegram Desktop
 
 - Темы `NovaGold` и `NovaAmber`, 9 вариантов SVG-иконки приложения (`tdata/novagram_icon.txt`).
@@ -28,7 +26,8 @@ cmake --build /home/nulldata/td-build/out -j$(nproc)
 Готовый бинарник: `/home/nulldata/td-build/out/NovaGram`.
 После нового коммита перезапустите шаг `cmake -S ... -B ...`, чтобы обновились встроенные `commit`/`dirty`/`build time`.
 
-## Лицензия
+## Благодарности и лицензия
 
 Распространяется под GPLv3, как и [Telegram Desktop](https://github.com/telegramdesktop/tdesktop).
-Основано на [OwpenGram Desktop](https://github.com/owpengram/owpengram-desktop-client).
+
+Форк [OwpenGram Desktop](https://github.com/owpengram/owpengram-desktop-client). В разработке также использовался код и наработки из [Nagram](https://github.com/NextAlone/Nagram), [Forkgram](https://github.com/Forkgram/tdesktop) и других open-source форков Telegram.
