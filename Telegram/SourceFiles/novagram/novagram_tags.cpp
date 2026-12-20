@@ -1590,9 +1590,12 @@ void SyncServer::syncWithPeer(
 		const auto changed = MergeSyncPayload(*decrypted);
 		_lastPeer = target;
 		_lastPeerSecret = sec;
-		if (auto out = QSaveFile(DataFilePath(u"novagram_sync_peer_secret"_q)); out.open(QIODevice::WriteOnly)) {
+		const auto secretPath = DataFilePath(u"novagram_sync_peer_secret"_q);
+		if (auto out = QSaveFile(secretPath); out.open(QIODevice::WriteOnly)) {
 			out.write(_lastPeerSecret.toUtf8());
-			out.commit();
+			if (out.commit()) {
+				QFile::setPermissions(secretPath, QFile::ReadOwner | QFile::WriteOwner);
+			}
 		}
 		Deleted::Apply(Core::App().maybePrimarySession());
 		_syncedEvents.fire(int(changed));

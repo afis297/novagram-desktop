@@ -893,7 +893,7 @@ const auto kFingerprintEmoji = std::array{
 } // namespace
 
 void Initialize() {
-	static const auto registered = [] {
+	[[maybe_unused]] static const auto registered = [] {
 		RegisterEncryptionKeysWipe([] { ForgetAll(); });
 		return true;
 	}();
