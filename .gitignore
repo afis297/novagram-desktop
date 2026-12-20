@@ -1,6 +1,9 @@
 /logs/
 /out/
+/out
 /out-docker/
+/out-hdd-backup/
+/CMakeFiles/
 *.deb
 Debug/
 Release/
