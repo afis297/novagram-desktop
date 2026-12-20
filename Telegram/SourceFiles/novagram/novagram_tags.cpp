@@ -1426,21 +1426,25 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	// Android client. Same pairing secret as the tag sync, different payload.
 	if (path == u"/api/keep"_q) {
 		if (method == u"POST"_q) {
-			if (const auto decrypted = OpenSyncJson(body, _secret)) {
-				const auto root = *decrypted;
-				const auto incoming = root.value(u"keep"_q).toObject();
-				auto changed = Keep::MergeJson(
-					QJsonDocument(incoming).toJson(QJsonDocument::Compact));
-				if (root.contains(u"deleted"_q) || root.contains(u"localDeleted"_q)) {
-					changed += Deleted::MergeJson(root);
-				}
-				if (root.contains(u"editHistory"_q)) {
-					changed += EditHistory::MergeJson(
-						QJsonDocument(root.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
-				}
-				Deleted::Apply(Core::App().maybePrimarySession());
-				_syncedEvents.fire(int(changed));
+			const auto decrypted = OpenSyncJson(body, _secret);
+			if (!decrypted) {
+				socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+				socket->disconnectFromHost();
+				return;
 			}
+			const auto root = *decrypted;
+			const auto incoming = root.value(u"keep"_q).toObject();
+			auto changed = Keep::MergeJson(
+				QJsonDocument(incoming).toJson(QJsonDocument::Compact));
+			if (root.contains(u"deleted"_q) || root.contains(u"localDeleted"_q)) {
+				changed += Deleted::MergeJson(root);
+			}
+			if (root.contains(u"editHistory"_q)) {
+				changed += EditHistory::MergeJson(
+					QJsonDocument(root.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
+			}
+			Deleted::Apply(Core::App().maybePrimarySession());
+			_syncedEvents.fire(int(changed));
 		}
 		QJsonObject keepRoot;
 		keepRoot.insert(u"status"_q, u"ok"_q);
@@ -1454,26 +1458,30 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	}
 
 	if (method == u"POST"_q) {
-		if (const auto decrypted = OpenSyncJson(body, _secret)) {
-			const auto obj = decrypted->value(u"tags"_q).toObject();
-			QMap<QString, QStringList> incoming;
-			for (auto it = obj.begin(); it != obj.end(); ++it) {
-				QStringList list;
-				if (it.value().isArray()) {
-					for (const auto &v : it.value().toArray()) {
-						list.append(v.toString());
-					}
-				}
-				if (!list.isEmpty()) {
-					incoming.insert(it.key(), list);
+		const auto decrypted = OpenSyncJson(body, _secret);
+		if (!decrypted) {
+			socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+			socket->disconnectFromHost();
+			return;
+		}
+		const auto obj = decrypted->value(u"tags"_q).toObject();
+		QMap<QString, QStringList> incoming;
+		for (auto it = obj.begin(); it != obj.end(); ++it) {
+			QStringList list;
+			if (it.value().isArray()) {
+				for (const auto &v : it.value().toArray()) {
+					list.append(v.toString());
 				}
 			}
-			ImportAndMergeTagsMap(incoming);
-			_syncedEvents.fire(int(incoming.size()));
-			addLog(u"Синхронизация тегов (/api/tags) от %1: %2"_q
-				.arg(socket->peerAddress().toString())
-				.arg(incoming.size()));
+			if (!list.isEmpty()) {
+				incoming.insert(it.key(), list);
+			}
 		}
+		ImportAndMergeTagsMap(incoming);
+		_syncedEvents.fire(int(incoming.size()));
+		addLog(u"Синхронизация тегов (/api/tags) от %1: %2"_q
+			.arg(socket->peerAddress().toString())
+			.arg(incoming.size()));
 	}
 
 	// Always respond with current tags map
@@ -1532,6 +1540,7 @@ void SyncServer::syncWithPeer(
 		if (done) done(false, u"Разрешены только локальные/VPN адреса"_q);
 		return;
 	}
+	target = u"%1:%2"_q.arg(hostOnly).arg(port);
 	if (sec.isEmpty() && target == _lastPeer) {
 		sec = _lastPeerSecret;
 	}
@@ -1539,13 +1548,6 @@ void SyncServer::syncWithPeer(
 		if (done) done(false, u"Укажите секрет пары"_q);
 		return;
 	}
-	_lastPeer = target;
-	_lastPeerSecret = sec;
-	if (auto out = QSaveFile(DataFilePath(u"novagram_sync_peer_secret"_q)); out.open(QIODevice::WriteOnly)) {
-		out.write(_lastPeerSecret.toUtf8());
-		out.commit();
-	}
-	target = u"%1:%2"_q.arg(hostOnly).arg(port);
 	if (!_nam) {
 		_nam = new QNetworkAccessManager(this);
 	}
@@ -1586,6 +1588,12 @@ void SyncServer::syncWithPeer(
 			return;
 		}
 		const auto changed = MergeSyncPayload(*decrypted);
+		_lastPeer = target;
+		_lastPeerSecret = sec;
+		if (auto out = QSaveFile(DataFilePath(u"novagram_sync_peer_secret"_q)); out.open(QIODevice::WriteOnly)) {
+			out.write(_lastPeerSecret.toUtf8());
+			out.commit();
+		}
 		Deleted::Apply(Core::App().maybePrimarySession());
 		_syncedEvents.fire(int(changed));
 		addLog(u"Синхронизация с %1 завершена: обновлено %2"_q.arg(target).arg(changed));

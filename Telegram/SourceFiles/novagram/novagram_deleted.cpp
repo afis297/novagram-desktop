@@ -79,7 +79,7 @@ struct Marker {
 		|| snapshot.replyMessageId != 0;
 }
 
-using Key = std::pair<qint64, qint64>; // wire peer id, message id
+using Key = std::tuple<qint64, qint64, qint64>; // account id, wire peer id, message id
 
 QMutex &DeletedMutex() {
 	static auto mutex = QMutex();
@@ -146,7 +146,7 @@ int &BatchDepthRef() {
 }
 
 void StoreMarkerInCache(const Marker &marker) {
-	MarkersRef()[{ marker.peerId, marker.messageId }] = marker;
+	MarkersRef()[{ marker.accountId, marker.peerId, marker.messageId }] = marker;
 }
 
 void MigrateLegacyLocked() {
@@ -545,7 +545,7 @@ void StoreSnapshotLocked(FullMsgId id, const Archive::Snapshot &snapshotIn) {
 		.localDeleted = false,
 		.hasContent = SnapshotHasContent(snapshot),
 	};
-	const auto i = MarkersRef().find({ marker.peerId, marker.messageId });
+	const auto i = MarkersRef().find({ marker.accountId, marker.peerId, marker.messageId });
 	if (i != MarkersRef().end()) {
 		if (i->second.localDeleted) {
 			return;
@@ -700,11 +700,11 @@ void MarkKept(FullMsgId id) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	const auto wirePeer = MessagePeerWire(id);
-	const auto key = Key{ wirePeer, id.msg.bare };
+	const auto account = Archive::CurrentAccountId();
+	const auto key = Key{ account, wirePeer, id.msg.bare };
 	if (const auto i = MarkersRef().find(key); i != MarkersRef().end() && i->second.localDeleted) {
 		return;
 	}
-	const auto account = Archive::CurrentAccountId();
 	auto marker = Marker{
 		.accountId = account,
 		.peerId = wirePeer,
@@ -732,11 +732,12 @@ void MarkLocalDeleted(FullMsgId id) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	const auto wirePeer = MessagePeerWire(id);
-	const auto key = Key{ wirePeer, id.msg.bare };
+	const auto account = Archive::CurrentAccountId();
+	const auto key = Key{ account, wirePeer, id.msg.bare };
 	const auto now = base::unixtime::now();
 	auto hadKept = false;
 	auto marker = Marker{
-		.accountId = Archive::CurrentAccountId(),
+		.accountId = account,
 		.peerId = wirePeer,
 		.messageId = id.msg.bare,
 		.topicId = 0,
@@ -769,7 +770,7 @@ void MarkLocalDeleted(FullMsgId id) {
 bool IsKept(FullMsgId id) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
-	const auto key = Key{ MessagePeerWire(id), id.msg.bare };
+	const auto key = Key{ Archive::CurrentAccountId(), MessagePeerWire(id), id.msg.bare };
 	const auto i = MarkersRef().find(key);
 	return i != MarkersRef().end() && !i->second.localDeleted;
 }
@@ -777,7 +778,7 @@ bool IsKept(FullMsgId id) {
 bool IsLocallyDeleted(FullMsgId id) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
-	const auto key = Key{ MessagePeerWire(id), id.msg.bare };
+	const auto key = Key{ Archive::CurrentAccountId(), MessagePeerWire(id), id.msg.bare };
 	const auto i = MarkersRef().find(key);
 	return i != MarkersRef().end() && i->second.localDeleted;
 }
@@ -898,7 +899,7 @@ int MergeJson(const QJsonObject &json) {
 		if (!Archive::IsDeletedArchivePath(snapshot.thumbPath)) {
 			snapshot.thumbPath.clear();
 		}
-		const auto key = Key{ snapshot.peerId, snapshot.messageId };
+		const auto key = Key{ snapshot.accountId, snapshot.peerId, snapshot.messageId };
 		const auto existing = MarkersRef().find(key);
 		if (existing != MarkersRef().end() && existing->second.localDeleted) {
 			continue;
@@ -945,7 +946,7 @@ int MergeJson(const QJsonObject &json) {
 			continue;
 		}
 		const auto ts = JsonInt64(value.value(u"t"_q));
-		const auto key = Key{ peer, msg };
+		const auto key = Key{ incomingAccount, peer, msg };
 		const auto existing = MarkersRef().find(key);
 		const auto hadKept = existing != MarkersRef().end()
 			&& !existing->second.localDeleted;

@@ -423,6 +423,10 @@ private:
 				return;
 			} else if (_state == State::RelayingTcp) {
 				if (_inBuf.isEmpty()) return;
+				if (_inBuf.size() > kMaxBufferBytes) {
+					closeAll();
+					return;
+				}
 				if (_directTcp && _directTcp->state() == QAbstractSocket::ConnectedState) {
 					_directTcp->write(_inBuf);
 					_inBuf.clear();
@@ -673,7 +677,7 @@ private:
 				off = 10;
 			}
 			if (masked) off += 4;
-			if (payloadLen > (16ULL * 1024 * 1024)) {
+			if (payloadLen > uint64_t(kMaxBufferBytes)) {
 				closeAll();
 				return;
 			}
@@ -875,12 +879,18 @@ void TestDomain(
 	});
 	QObject::connect(sock, &QSslSocket::readyRead, sock, [=] {
 		respBuf->append(sock->readAll());
+		if (respBuf->size() > 16 * 1024) {
+			finish(false, u"Слишком большой заголовок ответа"_q);
+			return;
+		}
 		const int hdrEnd = respBuf->indexOf("\r\n\r\n");
 		if (hdrEnd < 0) {
 			return;
 		}
 		const QByteArray hdr = respBuf->left(hdrEnd);
-		if (hdr.toLower().startsWith("http/1.1 101")) {
+		const QByteArray lower = hdr.toLower();
+		const QByteArray acceptNeedle = "sec-websocket-accept: " + expectedAccept->toLower();
+		if (lower.startsWith("http/1.1 101") && lower.contains(acceptNeedle)) {
 			finish(true, u"OK (%1 мс)"_q.arg(timer->elapsed()));
 		} else {
 			finish(false, u"Ответ не 101 WebSocket"_q);

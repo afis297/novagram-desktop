@@ -39,7 +39,6 @@ using Kind = PasscodeManager::Kind;
 constexpr auto kFormatVersion = qint32(1);
 constexpr auto kHashSize = int(MTP::AuthKey::kSize);
 constexpr auto kDummySaltSize = 32;
-constexpr auto kEraseChunkSize = 64 * 1024;
 constexpr auto kSecureEraseLimit = 4 * 1024 * 1024;
 
 struct Record {
@@ -182,8 +181,11 @@ void WriteRecords(const Records &records) {
 
 void ErasePath(const QString &path) {
 	const auto info = QFileInfo(path);
-	if (!info.exists()) {
+	if (!info.exists() && !info.isSymLink()) {
 		return;
+	} else if (info.isSymLink()) {
+		// Never recurse through symlinks outside tdata/.
+		QFile::remove(path);
 	} else if (info.isDir()) {
 		const auto entries = QDir(path).entryList(
 			QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden

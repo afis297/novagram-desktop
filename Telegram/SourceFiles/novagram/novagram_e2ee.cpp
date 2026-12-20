@@ -104,9 +104,11 @@ struct Store {
 	std::deque<SentKey> sent;
 };
 
+using PlainCacheKey = std::tuple<quint64, quint64, bool, QString>; // owner, peer, outgoing, ciphertext
+
 struct PlainCache {
-	std::map<QString, QString> values;
-	std::deque<QString> order;
+	std::map<PlainCacheKey, QString> values;
+	std::deque<PlainCacheKey> order;
 };
 
 quint64 gCacheEpoch = 0;
@@ -697,9 +699,12 @@ void ScheduleSave(not_null<Main::Session*> session) {
 		return;
 	}
 	pending[owner] = true;
-	base::call_delayed(150, session, [session, owner] {
+	const auto weak = base::make_weak(session.get());
+	base::call_delayed(150, qApp, [weak, owner] {
 		pending[owner] = false;
-		Save(session);
+		if (const auto strong = weak.get()) {
+			Save(strong);
+		}
 	});
 }
 
@@ -820,10 +825,13 @@ void RememberSent(
 	}
 }
 
-void CachePlain(const QString &text, const QString &plain) {
+void CachePlain(const PairKey &key, bool outgoing, const QString &text, const QString &plain) {
 	auto &cache = GetPlainCache();
-	cache.values[text] = plain;
-	cache.order.push_back(text);
+	const auto cacheKey = PlainCacheKey{ key.owner, key.peer, outgoing, text };
+	const auto [it, inserted] = cache.values.insert_or_assign(cacheKey, plain);
+	if (inserted) {
+		cache.order.push_back(cacheKey);
+	}
 	while (cache.order.size() > kPlainCacheLimit) {
 		cache.values.erase(cache.order.front());
 		cache.order.pop_front();
@@ -1170,7 +1178,7 @@ QString Encrypt(
 		+ QString::fromLatin1(Encode(nonce))
 		+ u':'
 		+ QString::fromLatin1(Encode(sealed));
-	CachePlain(body, text);
+	CachePlain(key, true, body, text);
 	ScheduleSave(session);
 	return body;
 }
@@ -1184,8 +1192,10 @@ QString DecryptForDisplay(
 		return text;
 	}
 	const auto isPrefixed = text.startsWith(QLatin1String(kMarker) + ':');
+	const auto key = KeyFor(session, peer);
+	const auto cacheKey = PlainCacheKey{ key.owner, key.peer, outgoing, text };
 	auto &cache = GetPlainCache();
-	if (const auto i = cache.values.find(text); i != cache.values.end()) {
+	if (const auto i = cache.values.find(cacheKey); i != cache.values.end()) {
 		return i->second;
 	}
 	const auto fallback = tr::lng_owp_e2ee_unreadable(tr::now);
@@ -1194,7 +1204,6 @@ QString DecryptForDisplay(
 		return isPrefixed ? fallback : text;
 	}
 	LoadOnce(session);
-	const auto key = KeyFor(session, peer);
 	const auto additional = AdditionalData(*parsed);
 
 	auto messageKey = QByteArray();
@@ -1227,7 +1236,7 @@ QString DecryptForDisplay(
 		return isPrefixed ? fallback : text;
 	}
 	const auto result = QString::fromUtf8(plain);
-	CachePlain(text, result);
+	CachePlain(key, outgoing, text, result);
 	return result;
 }
 

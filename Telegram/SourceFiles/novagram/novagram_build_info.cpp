@@ -40,13 +40,13 @@ QString ExecutableSha256() {
 		return u"?"_q;
 	}
 	QCryptographicHash hash(QCryptographicHash::Sha256);
-	char buffer[256 * 1024];
+	QByteArray buffer(256 * 1024, Qt::Uninitialized);
 	while (true) {
-		const auto read = file.read(buffer, sizeof(buffer));
+		const auto read = file.read(buffer.data(), buffer.size());
 		if (read <= 0) {
 			break;
 		}
-		hash.addData(QByteArrayView(buffer, read));
+		hash.addData(QByteArrayView(buffer.constData(), read));
 	}
 	const auto result = hash.result();
 	return result.isEmpty()
