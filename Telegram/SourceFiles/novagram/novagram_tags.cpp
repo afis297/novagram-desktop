@@ -26,6 +26,7 @@ This file is part of Novagram Desktop Client.
 #include "history/view/history_view_element.h"
 #include "main/main_session.h"
 #include <QtCore/QSet>
+#include <QtCore/QMutex>
 #include <QtCore/QDateTime>
 #include <QtCore/QTimer>
 #include <QtCore/QFile>
@@ -1257,9 +1258,32 @@ bool VerifySyncAuth(
 	}
 	const auto expected = QString::fromLatin1(
 		SyncAuthTag(secret, method, path, body, ts.toLatin1()).toHex());
-	return Novagram::ConstantTimeEquals(
-		expected.toLatin1(),
-		provided.toLower().toLatin1());
+	const auto providedLower = provided.toLower();
+	if (!Novagram::ConstantTimeEquals(expected.toLatin1(), providedLower.toLatin1())) {
+		return false;
+	}
+	// Reject replayed auth tags within the validity window.
+	static constexpr auto kMaxSeenAuthTags = 1024;
+	static std::map<QString, qint64> seenTags;
+	static QMutex seenMutex;
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	QMutexLocker lock(&seenMutex);
+	for (auto it = seenTags.begin(); it != seenTags.end();) {
+		if (now - it->second > kSyncAuthWindowMs) {
+			it = seenTags.erase(it);
+		} else {
+			++it;
+		}
+	}
+	const auto replayKey = ts + ':' + providedLower;
+	if (seenTags.contains(replayKey)) {
+		return false;
+	}
+	if (seenTags.size() >= kMaxSeenAuthTags) {
+		seenTags.erase(seenTags.begin());
+	}
+	seenTags.emplace(replayKey, now);
+	return true;
 }
 
 void SendHttpJsonBytes(QTcpSocket *socket, const QByteArray &data) {
