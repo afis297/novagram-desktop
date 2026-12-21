@@ -673,7 +673,7 @@ bool ClassicUi() {
 }
 
 bool AnimationsDisabled() {
-	return OptionDisableAnimations.value() || OptionClassicUi.value();
+	return OptionDisableAnimations.value();
 }
 
 QString LocalFolderMark() {

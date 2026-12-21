@@ -1228,6 +1228,7 @@ const auto &SettingsSearchFieldStyle() {
 		result.textMargins = QMargins(34, 8, 12, 8);
 		result.placeholderFg = st::windowSubTextFg;
 		result.placeholderFgActive = st::windowSubTextFg;
+		result.placeholderAlign = style::al_left;
 		result.placeholderMargins = QMargins(34, 0, 12, 0);
 		result.placeholderScale = 0.;
 		result.placeholderShift = -50;
