@@ -682,7 +682,7 @@ public:
 
 protected:
 	int resizeGetHeight(int newWidth) override {
-		return 42;
+		return 40;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
@@ -698,10 +698,6 @@ protected:
 			p.setPen(Qt::NoPen);
 			p.setBrush(c);
 			p.drawRoundedRect(r, 10, 10);
-			auto bar = accent;
-			bar.setAlpha(240);
-			p.setBrush(bar);
-			p.drawRoundedRect(QRectF(0, 10, 3, height() - 20), 1.5, 1.5);
 		} else if (over) {
 			auto bg = st::windowFg->c;
 			bg.setAlpha(isDown() ? 22 : 13);
@@ -808,9 +804,9 @@ protected:
 				Qt::TextWordWrap,
 				_description).height()));
 		_descHeight = descHeight;
-		return 11 + st::semiboldFont->height
-			+ (descHeight > 0 ? (3 + descHeight) : 0)
-			+ 11;
+		return 12 + st::semiboldFont->height
+			+ (descHeight > 0 ? (4 + descHeight) : 0)
+			+ 12;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
@@ -820,7 +816,7 @@ protected:
 		PaintSettingsCard(p, r, over);
 		p.save();
 		QPainterPath clip;
-		clip.addRoundedRect(QRectF(r), 11, 11);
+		clip.addRoundedRect(QRectF(r), 12, 12);
 		p.setClipPath(clip);
 		paintRipple(p, 0, 0);
 		p.restore();
@@ -832,7 +828,7 @@ protected:
 		p.setPen(st::windowFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
-			QRect(16, 11, textWidth, st::semiboldFont->height),
+			QRect(16, 12, textWidth, st::semiboldFont->height),
 			Qt::AlignVCenter | Qt::AlignLeft,
 			st::semiboldFont->elided(_title, textWidth));
 		if (_descHeight > 0) {
@@ -841,7 +837,7 @@ protected:
 			p.drawText(
 				QRect(
 					16,
-					11 + st::semiboldFont->height + 3,
+					12 + st::semiboldFont->height + 4,
 					textWidth,
 					_descHeight),
 				Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
@@ -888,9 +884,9 @@ protected:
 				Qt::TextWordWrap,
 				_description).height()));
 		_descHeight = descHeight;
-		return 11 + st::semiboldFont->height
-			+ (descHeight > 0 ? (3 + descHeight) : 0)
-			+ 11;
+		return 12 + st::semiboldFont->height
+			+ (descHeight > 0 ? (4 + descHeight) : 0)
+			+ 12;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
@@ -900,7 +896,7 @@ protected:
 		PaintSettingsCard(p, r, over);
 		p.save();
 		QPainterPath clip;
-		clip.addRoundedRect(QRectF(r), 11, 11);
+		clip.addRoundedRect(QRectF(r), 12, 12);
 		p.setClipPath(clip);
 		paintRipple(p, 0, 0);
 		p.restore();
@@ -909,7 +905,7 @@ protected:
 		p.setPen(st::windowFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
-			QRect(16, 11, textWidth, st::semiboldFont->height),
+			QRect(16, 12, textWidth, st::semiboldFont->height),
 			Qt::AlignVCenter | Qt::AlignLeft,
 			st::semiboldFont->elided(_title, textWidth));
 		if (_descHeight > 0) {
@@ -918,7 +914,7 @@ protected:
 			p.drawText(
 				QRect(
 					16,
-					11 + st::semiboldFont->height + 3,
+					12 + st::semiboldFont->height + 4,
 					textWidth,
 					_descHeight),
 				Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
@@ -969,9 +965,9 @@ protected:
 				Qt::TextWordWrap,
 				_description).height()));
 		_descHeight = descHeight;
-		return 11 + st::semiboldFont->height
-			+ (descHeight > 0 ? (3 + descHeight) : 0)
-			+ 11;
+		return 12 + st::semiboldFont->height
+			+ (descHeight > 0 ? (4 + descHeight) : 0)
+			+ 12;
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
@@ -981,7 +977,7 @@ protected:
 		PaintSettingsCard(p, r, over);
 		p.save();
 		QPainterPath clip;
-		clip.addRoundedRect(QRectF(r), 11, 11);
+		clip.addRoundedRect(QRectF(r), 12, 12);
 		p.setClipPath(clip);
 		paintRipple(p, 0, 0);
 		p.restore();
@@ -1131,7 +1127,7 @@ private:
 						? u"Например: «аватар», «прокси», «тема», «расшифровка»"_q
 						: u"Try: avatar, proxy, theme, transcription"_q,
 					st::boxDividerLabel),
-				style::margins(12, 16, 12, 16));
+				style::margins(kContentMarginX, 16, kContentMarginX, 16));
 			relayout();
 			_scroll->scrollToY(0);
 			return;
@@ -1187,7 +1183,7 @@ private:
 						? u"Попробуйте другое слово или проверьте раскладку."_q
 						: u"Try another word or check the keyboard layout."_q,
 					st::boxDividerLabel),
-				style::margins(12, 16, 12, 16));
+				style::margins(kContentMarginX, 16, kContentMarginX, 16));
 		} else {
 			_hint->setText(_isRu
 				? u"Найдено настроек: %1"_q.arg(matches.size())
@@ -1338,8 +1334,8 @@ void FillGeneral(
 	AddToggle(container, isRu, OptionShowSecondsInMessages,
 		u"Секунды во времени сообщений"_q,
 		u"Seconds in message time"_q,
-		u"Отображать формат ЧЧ:ММ:СС под сообщениями."_q,
-		u"Display HH:MM:SS timestamps under messages."_q);
+		u"Формат ЧЧ:ММ:СС."_q,
+		u"HH:MM:SS format."_q);
 	AddToggle(container, isRu, OptionDisableNumberRounding,
 		u"Точные числа без сокращений"_q,
 		u"Exact numbers without rounding"_q,
@@ -1352,23 +1348,11 @@ void FillGeneral(
 		u"Masks your phone number in profile and settings."_q);
 	AddToggle(container, isRu, OptionShowIdAndDcInProfile,
 		u"Показывать ID и DC в профиле"_q,
-		u"Show ID and DC in profile"_q,
-		u"Числовой ID и номер DC в профиле."_q,
-		u"Numeric ID and DC number in profiles."_q);
+		u"Show ID and DC in profile"_q);
 
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
 		rpl::single(isRu ? u"Папки и навигация"_q : u"Folders & navigation"_q));
-	AddToggle(container, isRu, OptionOpenLinksWithoutConfirm,
-		u"Открывать ссылки без запроса"_q,
-		u"Open links without confirm"_q,
-		u"Без окна подтверждения для внешних ссылок."_q,
-		u"Skip confirmation popup for external links."_q);
-	AddToggle(container, isRu, OptionStripBotLinkParams,
-		u"Чистить параметры ботовых ссылок"_q,
-		u"Strip bot link parameters"_q,
-		u"Убирает ?start= и реферальные параметры."_q,
-		u"Removes ?start= and referral parameters."_q);
 	AddToggle(container, isRu, OptionHideFolderCounters,
 		u"Скрывать счётчики папок"_q,
 		u"Hide folder counters"_q,
@@ -1386,9 +1370,7 @@ void FillGeneral(
 		u"Horizontal bar below the chat list instead of the sidebar."_q);
 	AddToggle(container, isRu, OptionNextUnreadShortcut,
 		u"Alt+↑/↓ к следующему непрочитанному"_q,
-		u"Alt+Up/Down to next unread chat"_q,
-		u"Переход к следующему непрочитанному вместо соседнего чата."_q,
-		u"Jump to the next or previous unread chat."_q);
+		u"Alt+Up/Down: next unread"_q);
 	AddToggle(container, isRu, OptionUnlimitedLocalFolders,
 		u"Папки и закрепы без лимитов"_q,
 		u"Unlimited folders & pins"_q,
@@ -1398,11 +1380,17 @@ void FillGeneral(
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
 		rpl::single(isRu ? u"Поведение и текст"_q : u"Behavior & text"_q));
+	AddToggle(container, isRu, OptionOpenLinksWithoutConfirm,
+		u"Открывать ссылки без запроса"_q,
+		u"Open links without confirm"_q);
+	AddToggle(container, isRu, OptionStripBotLinkParams,
+		u"Чистить параметры ботовых ссылок"_q,
+		u"Strip bot link parameters"_q,
+		u"Убирает ?start= и реферальные параметры."_q,
+		u"Removes ?start= and referral parameters."_q);
 	AddToggle(container, isRu, OptionSendWithoutFormatting,
 		u"Отправка без форматирования"_q,
-		u"Send without formatting"_q,
-		u"Убирает стили текста при отправке."_q,
-		u"Strips text formatting on send."_q);
+		u"Send without formatting"_q);
 	AddToggle(container, isRu, OptionDisableGlobalSearch,
 		u"Отключить глобальный поиск"_q,
 		u"Disable global search"_q,
@@ -1415,9 +1403,7 @@ void FillGeneral(
 		u"Does not sync drafts to Telegram cloud."_q);
 	AddToggle(container, isRu, OptionAutoArchiveNonContacts,
 		u"Автоархив чатов от неконтактов"_q,
-		u"Auto-archive non-contacts"_q,
-		u"Убирает в архив новые чаты не из контактов."_q,
-		u"Archives new incoming chats from non-contacts."_q);
+		u"Auto-archive non-contacts"_q);
 	AddToggle(container, isRu, OptionPanguOnSend,
 		u"Пробелы CJK при отправке"_q,
 		u"CJK spacing on send"_q,
@@ -1425,9 +1411,7 @@ void FillGeneral(
 		u"Adds spaces between CJK and Latin characters."_q);
 	AddToggle(container, isRu, OptionPanguOnReceive,
 		u"Пробелы CJK во входящих"_q,
-		u"CJK spacing on receive"_q,
-		u"Добавляет пробел между латиницей и иероглифами."_q,
-		u"Adds spaces between CJK and Latin characters."_q);
+		u"CJK spacing on receive"_q);
 	AddBaseToggle(container, isRu, "zalgo-filter",
 		u"Фильтр Zalgo-символов"_q,
 		u"Zalgo text filter"_q,
@@ -2092,9 +2076,7 @@ void FillChatAndMedia(
 		u"Appends file size next to voice message duration."_q);
 	AddToggle(container, isRu, OptionSkipOwnVoiceAutoplay,
 		u"Пропускать свои голосовые"_q,
-		u"Skip own voice on autoplay"_q,
-		u"Пропускает ваши голосовые при автопереходе."_q,
-		u"Skips your voice messages during autoplay."_q);
+		u"Skip own voice on autoplay"_q);
 	{
 		const auto filterLabel = [=](int m) {
 			const QString prefix = isRu ? u"Фильтр голоса: "_q : u"Voice filter: "_q;
@@ -2108,7 +2090,7 @@ void FillChatAndMedia(
 				container,
 				rpl::single(fTitle)
 					| rpl::then(fStream->events()),
-				st::settingsButton));
+				st::settingsButtonNoIcon));
 		RecordSettingRow(
 			fBtn,
 			isRu ? u"Фильтр голоса"_q : u"Voice filter"_q,
@@ -2136,7 +2118,7 @@ void FillChatAndMedia(
 				container,
 				rpl::single(title)
 					| rpl::then(stream->events()),
-				st::settingsButton));
+				st::settingsButtonNoIcon));
 		RecordSettingRow(
 			btn,
 			isRu ? u"Расшифровка голосовых (STT)"_q : u"Voice transcription (STT)"_q,
@@ -2163,32 +2145,32 @@ void FillChatAndMedia(
 		};
 		const auto urlBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(isRu ? u"STT API URL (Whisper)"_q : u"STT API URL (Whisper)"_q),
-			st::settingsButton));
+			rpl::single(isRu ? u"URL API расшифровки (Whisper)"_q : u"STT API URL (Whisper)"_q),
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			urlBtn,
-			u"STT API URL"_q,
+			isRu ? u"URL API расшифровки"_q : u"STT API URL"_q,
 			isRu ? u"Адрес API расшифровки (по умолчанию Groq Whisper)."_q : u"Transcription API endpoint (Groq Whisper by default)."_q,
 			u"stt api url whisper groq расшифровка транскрибация"_q);
 		urlBtn->setClickedCallback([=] {
-			editOption(u"STT API URL"_q, OptionSttApiUrl, u"https://api.groq.com/openai/v1/audio/transcriptions"_q);
+			editOption(isRu ? u"URL API расшифровки"_q : u"STT API URL"_q, OptionSttApiUrl, u"https://api.groq.com/openai/v1/audio/transcriptions"_q);
 		});
 		const auto keyBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
-			rpl::single(isRu ? u"STT API Key"_q : u"STT API Key"_q),
-			st::settingsButton));
+			rpl::single(isRu ? u"Ключ API расшифровки"_q : u"STT API key"_q),
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			keyBtn,
-			u"STT API Key"_q,
+			isRu ? u"Ключ API расшифровки"_q : u"STT API key"_q,
 			isRu ? u"Ключ доступа к API расшифровки голосовых."_q : u"API key for the speech transcription endpoint."_q,
 			u"stt api key ключ groq whisper расшифровка"_q);
 		keyBtn->setClickedCallback([=] {
-			editOption(u"STT API Key"_q, OptionSttApiKey, u"gsk_... / sk-..."_q);
+			editOption(isRu ? u"Ключ API расшифровки"_q : u"STT API key"_q, OptionSttApiKey, u"gsk_... / sk-..."_q);
 		});
 		const auto modelBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu ? u"Модель STT"_q : u"STT model"_q),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			modelBtn,
 			isRu ? u"Модель STT"_q : u"STT model"_q,
@@ -2223,11 +2205,11 @@ void FillChatAndMedia(
 			container,
 			rpl::single(pTitle)
 				| rpl::then(pStream->events()),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			pBtn,
 			isRu ? u"Провайдер перевода"_q : u"Translator provider"_q,
-			pTitle,
+			isRu ? u"Google, DeepL или LLM."_q : u"Google, DeepL or LLM."_q,
 			u"translate translator перевод провайдер google deepl llm"_q);
 		pBtn->setClickedCallback([=] {
 			const auto next = (OptionTranslateProvider.value() + 1) % 3;
@@ -2250,7 +2232,7 @@ void FillChatAndMedia(
 		const auto langBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu ? u"Язык перевода"_q : u"Target language"_q),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			langBtn,
 			isRu ? u"Язык перевода"_q : u"Target language"_q,
@@ -2262,50 +2244,50 @@ void FillChatAndMedia(
 		const auto urlBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu ? u"URL API перевода"_q : u"Translate API URL"_q),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			urlBtn,
 			isRu ? u"URL API перевода"_q : u"Translate API URL"_q,
 			isRu ? u"Адрес API DeepL или LLM."_q : u"API endpoint for DeepL or LLM."_q,
 			u"translate api url перевод deepl llm gpt"_q);
 		urlBtn->setClickedCallback([=] {
-			editTrField(u"Translate API URL"_q, OptionTranslateApiUrl, u"https://api.openai.com/v1/chat/completions"_q);
+			editTrField(isRu ? u"URL API перевода"_q : u"Translate API URL"_q, OptionTranslateApiUrl, u"https://api.openai.com/v1/chat/completions"_q);
 		});
 		const auto keyBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu ? u"Ключ API перевода"_q : u"Translate API key"_q),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			keyBtn,
 			isRu ? u"Ключ API перевода"_q : u"Translate API key"_q,
 			isRu ? u"Ключ API переводчика."_q : u"API key for the translation provider."_q,
 			u"translate api key ключ перевод deepl llm"_q);
 		keyBtn->setClickedCallback([=] {
-			editTrField(u"Translate API Key"_q, OptionTranslateApiKey, u"sk-... / DeepL key"_q);
+			editTrField(isRu ? u"Ключ API перевода"_q : u"Translate API key"_q, OptionTranslateApiKey, u"sk-... / DeepL key"_q);
 		});
 		const auto modelBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu ? u"Модель перевода (LLM)"_q : u"Translate model (LLM)"_q),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			modelBtn,
 			isRu ? u"Модель перевода (LLM)"_q : u"Translate model (LLM)"_q,
 			isRu ? u"Модель LLM для перевода."_q : u"LLM model used for translation."_q,
 			u"translate model модель перевод llm"_q);
 		modelBtn->setClickedCallback([=] {
-			editTrField(u"Translate Model"_q, OptionTranslateModel, u"gpt-4o-mini"_q);
+			editTrField(isRu ? u"Модель перевода"_q : u"Translate model"_q, OptionTranslateModel, u"gpt-4o-mini"_q);
 		});
 		const auto promptBtn = container->add(object_ptr<Ui::SettingsButton>(
 			container,
 			rpl::single(isRu ? u"Промпт перевода ({lang})"_q : u"Translation prompt ({lang})"_q),
-			st::settingsButton));
+			st::settingsButtonNoIcon));
 		RecordSettingRow(
 			promptBtn,
 			isRu ? u"Промпт перевода"_q : u"Translation prompt"_q,
 			isRu ? u"Системный промпт для LLM."_q : u"System prompt for LLM translation."_q,
 			u"translate prompt промпт перевод ии llm"_q);
 		promptBtn->setClickedCallback([=] {
-			editTrField(u"ИИ-промпт перевода"_q, OptionTranslatePrompt, u"Translate into {lang}."_q);
+			editTrField(isRu ? u"Промпт перевода"_q : u"Translation prompt"_q, OptionTranslatePrompt, u"Translate into {lang}."_q);
 		});
 	}
 }
@@ -3221,7 +3203,7 @@ void FillAppearanceAndScroll(
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
-		rpl::single(isRu ? u"Эффекты и анимации"_q : u"Effects & animations"_q));
+		rpl::single(isRu ? u"Иконка приложения"_q : u"App icon"_q));
 	const auto iconGrid = container->add(
 		object_ptr<IconPickerGrid>(
 			container,
@@ -3233,13 +3215,18 @@ void FillAppearanceAndScroll(
 	RecordSettingRow(
 		iconGrid,
 		isRu ? u"Иконка приложения"_q : u"App icon"_q,
-		isRu ? u"9 вариантов SVG-иконки NovaGram."_q : u"9 SVG variants of the NovaGram icon."_q,
+		isRu ? u"Варианты иконки приложения."_q : u"App icon variants."_q,
 		u"icon иконка logo логотип svg gold amber amoled neon dracula catppuccin matrix"_q);
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Эффекты и анимации"_q : u"Effects & animations"_q));
 	AddToggle(container, isRu, OptionClassicUi,
 		u"Классический интерфейс"_q,
 		u"Classic UI"_q,
-		u"Без размытия обоев и анимаций. Цвета NovaGold/NovaAmber остаются."_q,
-		u"No wallpaper blur or animations. NovaGold/NovaAmber colors stay."_q);
+		u"Без размытия обоев и анимаций."_q,
+		u"No wallpaper blur or animations."_q);
 	AddToggle(container, isRu, OptionDisableAnimations,
 		u"Отключить анимации"_q,
 		u"Disable animations"_q,
@@ -3313,10 +3300,10 @@ void FillOutsideTelegram(
 		not_null<Ui::VerticalLayout*> container,
 		bool isRu) {
 	Ui::AddSubsectionTitle(container,
-		rpl::single(isRu ? u"Сохранение и призрак"_q : u"Keep & Ghost Mode"_q));
+		rpl::single(isRu ? u"Сохранение сообщений"_q : u"Keep messages"_q));
 	AddDescription(container, isRu
-		? u"Эти функции могут противоречить API Terms и политике Telegram. Возможны ограничения API, предупреждение в профиле или ограничение аккаунта. Включайте их осознанно."_q
-		: u"These features may violate Telegram API Terms and policy. API restrictions, a profile warning or account limits are possible. Enable them consciously."_q);
+		? u"Эти функции могут противоречить API Terms и политике Telegram. Возможны ограничения API, предупреждение в профиле или ограничение аккаунта."_q
+		: u"These features may violate Telegram API Terms and policy. API restrictions, a profile warning or account limits are possible."_q);
 
 	AddToggle(container, isRu, OptionSaveDeletedMessages,
 		u"Сохранять удалённые сообщения"_q,
@@ -3343,29 +3330,34 @@ void FillOutsideTelegram(
 			Novagram::Keep::ShowConfigBox(controller);
 		});
 
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Режим призрака"_q : u"Ghost mode"_q));
 	AddToggle(container, isRu, OptionGhostReadMessages,
-		u"Призрак: не читать сообщения"_q,
-		u"Ghost: don't read messages"_q,
+		u"Не читать сообщения"_q,
+		u"Don't read messages"_q,
 		u"Не отправляет подтверждение прочтения при открытии чата."_q,
 		u"Does not send read receipts when opening chats."_q);
 	AddToggle(container, isRu, OptionGhostReadStories,
-		u"Призрак: не читать истории"_q,
-		u"Ghost: don't read stories"_q,
+		u"Не читать истории"_q,
+		u"Don't read stories"_q,
 		u"Просмотр историй без отметки в списке зрителей."_q,
 		u"View stories without appearing in the viewers list."_q);
 	AddToggle(container, isRu, OptionGhostTyping,
-		u"Призрак: скрывать «печатает»"_q,
-		u"Ghost: hide typing status"_q,
+		u"Скрывать «печатает»"_q,
+		u"Hide typing status"_q,
 		u"Не отправляет статус набора текста и записи голосовых."_q,
 		u"Suppresses typing and voice recording indicators."_q);
 	AddToggle(container, isRu, OptionGhostOnline,
-		u"Призрак: скрывать «в сети»"_q,
-		u"Ghost: hide online status"_q,
+		u"Скрывать «в сети»"_q,
+		u"Hide online status"_q,
 		u"Не обновляет ваш онлайн-статус при работе в клиенте."_q,
 		u"Prevents sending online presence updates."_q);
 	AddToggle(container, isRu, OptionGhostReadOnReply,
-		u"Призрак: читать при ответе"_q,
-		u"Ghost: mark read on reply"_q,
+		u"Читать при ответе"_q,
+		u"Mark read on reply"_q,
 		u"Отмечает чат прочитанным только после отправки ответа."_q,
 		u"Marks chat as read only when you send a reply."_q);
 	AddToggle(container, isRu, OptionGhostUsers,
@@ -3671,20 +3663,29 @@ void FillNetwork(
 			? OptionCfProxyDomain.value().trimmed()
 			: u"kws2.web.telegram.org"_q;
 		TgWs::TestDomain(domain, [=](bool ok, int, QString msg) {
-			Ui::Toast::Show((ok ? u"CF-прокси: "_q : u"CF-прокси ошибка: "_q) + msg);
+			const auto prefix = isRu
+				? (ok ? u"CF-прокси: "_q : u"CF-прокси ошибка: "_q)
+				: (ok ? u"CF-Proxy: "_q : u"CF-Proxy error: "_q);
+			Ui::Toast::Show(prefix + msg);
 		});
 	});
 
 	Ui::AddSkip(container);
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
-	Ui::AddSubsectionTitle(container, rpl::single(u"Cloudflare Worker"_q));
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Загрузка и скорость"_q : u"Downloads & speed"_q));
 
 	AddToggle(container, isRu, OptionBoostNetworkSpeed,
 		u"Ускорение загрузки файлов"_q,
 		u"Boost file download speed"_q,
 		u"Увеличивает параллельное окно MTProto-загрузки для больших файлов."_q,
 		u"Increases parallel MTProto download window for large files."_q);
+
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container, rpl::single(u"Cloudflare Worker"_q));
 
 	AddToggle(container, isRu, OptionCfWorkerEnabled,
 		u"Включить Cloudflare Worker"_q,
@@ -3735,7 +3736,10 @@ void FillNetwork(
 			return;
 		}
 		TgWs::TestDomain(parts.first(), [=](bool ok, int, QString msg) {
-			Ui::Toast::Show((ok ? u"Worker: "_q : u"Worker ошибка: "_q) + msg);
+			const auto prefix = isRu
+				? (ok ? u"Worker: "_q : u"Worker ошибка: "_q)
+				: (ok ? u"Worker: "_q : u"Worker error: "_q);
+			Ui::Toast::Show(prefix + msg);
 		});
 	});
 }
@@ -3748,7 +3752,7 @@ void FillSyncAndBackup(
 		rpl::single(isRu ? u"Обмен с телефоном"_q : u"Phone exchange"_q));
 	AddActionRow(
 		container,
-		isRu ? u"Синхронизация с телефоном"_q : u"Sync with Phone"_q,
+		isRu ? u"Синхронизация с телефоном"_q : u"Sync with phone"_q,
 		isRu
 			? u"QR-код, статус подключения, ручное обновление, логи и история обмена."_q
 			: u"QR code, connection status, manual refresh, logs and exchange history."_q,
@@ -3826,7 +3830,7 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 		},
 		{
 			SettingsPage::ChatMedia,
-			isRu ? u"Чат и медиа"_q : u"Chat & Media"_q,
+			isRu ? u"Чат и медиа"_q : u"Chat & media"_q,
 			isRu
 				? u"Вид сообщений, голос, перевод и меню"_q
 				: u"Message look, voice, translation and menus"_q,
@@ -3835,7 +3839,7 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 		},
 		{
 			SettingsPage::Privacy,
-			isRu ? u"Приватность и фильтры"_q : u"Privacy & Filters"_q,
+			isRu ? u"Приватность и фильтры"_q : u"Privacy & filters"_q,
 			isRu
 				? u"Скриншоты, EXIF, подтверждения и фильтры"_q
 				: u"Screenshots, EXIF, confirmations and filters"_q,
@@ -3853,7 +3857,7 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 		},
 		{
 			SettingsPage::Appearance,
-			isRu ? u"Вид и прокрутка"_q : u"Appearance & Scroll"_q,
+			isRu ? u"Вид и прокрутка"_q : u"Appearance & scroll"_q,
 			isRu
 				? u"Иконки, эффекты, анимации и скролл"_q
 				: u"Icons, effects, animations and scrolling"_q,
@@ -3862,7 +3866,7 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 		},
 		{
 			SettingsPage::Network,
-			isRu ? u"Сеть и прокси"_q : u"Network & Proxy"_q,
+			isRu ? u"Сеть и прокси"_q : u"Network & proxy"_q,
 			isRu
 				? u"tg-ws-proxy, Cloudflare и экстренный прокси"_q
 				: u"tg-ws-proxy, Cloudflare and fallback proxy"_q,
@@ -3871,9 +3875,9 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 		},
 		{
 			SettingsPage::Sync,
-			isRu ? u"Синхронизация и бэкап"_q : u"Sync & Backup"_q,
+			isRu ? u"Синхронизация и бэкап"_q : u"Sync & backup"_q,
 			isRu
-				? u"Телефон, буфер обмена и проверка сборки"_q
+				? u"Телефон, буфер и сборка"_q
 				: u"Phone, clipboard and build check"_q,
 			u"синхронизация телефон qr экспорт импорт буфер backup резервная копия sync phone export import clipboard backup"_q,
 			6,
@@ -3882,8 +3886,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::ToS,
 			isRu ? u"Вне правил Telegram"_q : u"Outside Telegram rules"_q,
 			isRu
-				? u"Призрак, удалённые, реклама и локальный Premium"_q
-				: u"Ghost mode, kept messages, ads and Local Premium"_q,
+				? u"Призрак, удалённые и реклама"_q
+				: u"Ghost mode, kept messages and ads"_q,
 			u"вне правил telegram tos политика policy api terms риск опасные призрак ghost удалённые изменённые keep deleted edited adblock реклама protected защищённые копирование локальный premium outside rules risky"_q,
 			7,
 		},
@@ -4036,12 +4040,8 @@ protected:
 			p.drawImage(logoRect.topLeft(), scaled);
 			p.restore();
 		} else {
-			QLinearGradient gradient(logoRect.topLeft(), logoRect.bottomRight());
-			auto accent = st::windowBgActive->c;
-			gradient.setColorAt(0., accent);
-			gradient.setColorAt(1., accent.lighter(128));
 			p.setPen(Qt::NoPen);
-			p.setBrush(gradient);
+			p.setBrush(st::windowBgActive);
 			p.drawRoundedRect(logoRect, 12, 12);
 			p.setPen(st::activeButtonFg);
 			p.setFont(st::semiboldFont);
