@@ -1983,6 +1983,8 @@ PRIVATE
     novagram/novagram_tags.h
     novagram/novagram_build_info.cpp
     novagram/novagram_build_info.h
+    novagram/novagram_updater.cpp
+    novagram/novagram_updater.h
     novagram/novagram_keep.cpp
     novagram/novagram_keep.h
     novagram/novagram_keep_util.h

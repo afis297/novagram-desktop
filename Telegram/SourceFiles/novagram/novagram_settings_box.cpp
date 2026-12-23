@@ -3,6 +3,7 @@ This file is part of Novagram Desktop Client.
 */
 #include "novagram/novagram_settings_box.h"
 #include "novagram/novagram_build_info.h"
+#include "novagram/novagram_updater.h"
 #include "novagram/novagram_options.h"
 #include "novagram/novagram_theme.h"
 #include "novagram/novagram_adblock.h"
@@ -3796,6 +3797,123 @@ void FillSyncAndBackup(
 				? u"Настройки импортированы"_q
 				: u"Settings imported"_q);
 		});
+
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container,
+		rpl::single(isRu ? u"Обновления"_q : u"Updates"_q));
+	const auto updateWrap = container->add(
+		object_ptr<Ui::VerticalLayout>(container));
+	auto latestInfo = std::make_shared<Novagram::Updater::UpdateInfo>();
+	auto updating = std::make_shared<bool>(false);
+	const auto rebuildUpdateBtn = [=,
+			weakWrap = QPointer<Ui::VerticalLayout>(updateWrap)] {
+		if (!weakWrap) {
+			return;
+		}
+		while (weakWrap->count() > 0) {
+			delete weakWrap->widgetAt(0);
+		}
+		if (!latestInfo->available) {
+			weakWrap->resizeToWidth(weakWrap->width());
+			return;
+		}
+		const auto mode = Novagram::Updater::DetectInstallMode();
+		const auto title = (mode == Novagram::Updater::InstallMode::Aur)
+			? (isRu
+				? u"Обновить до %1 (paru)"_q.arg(latestInfo->tag)
+				: u"Update to %1 (paru)"_q.arg(latestInfo->tag))
+			: (isRu
+				? u"Обновить до %1"_q.arg(latestInfo->tag)
+				: u"Update to %1"_q.arg(latestInfo->tag));
+		const auto desc = (mode == Novagram::Updater::InstallMode::Aur)
+			? (isRu
+				? u"Откроет терминал с командой paru -Syu novagram-desktop-bin."_q
+				: u"Opens a terminal running paru -Syu novagram-desktop-bin."_q)
+			: (mode == Novagram::Updater::InstallMode::AppImage)
+			? (isRu
+				? u"Скачает AppImage с GitHub Releases, проверит SHA-256 и перезапустит."_q
+				: u"Downloads AppImage from GitHub Releases, verifies SHA-256 and restarts."_q)
+			: (isRu
+				? u"Откроет страницу релиза на GitHub."_q
+				: u"Opens the GitHub release page."_q);
+		AddActionRow(weakWrap, title, desc, [=] {
+			if (*updating) {
+				return;
+			}
+			*updating = true;
+			Ui::Toast::Show(isRu
+				? u"Запуск обновления…"_q
+				: u"Starting update…"_q);
+			Novagram::Updater::ApplyUpdate(
+				*latestInfo,
+				[](int) {},
+				[=](bool ok, QString msg) {
+					*updating = false;
+					Ui::Toast::Show(msg.isEmpty()
+						? (ok ? u"OK"_q : u"Ошибка"_q)
+						: msg);
+				});
+		});
+		weakWrap->resizeToWidth(weakWrap->width());
+	};
+	const auto runCheck = [=,
+			weakWrap = QPointer<Ui::VerticalLayout>(updateWrap)](bool manual) {
+		Novagram::Updater::CheckForUpdates(
+			Novagram::Updater::IsBetaChannel(),
+			[=](Novagram::Updater::CheckResult res) {
+				if (!res.ok) {
+					if (manual) {
+						Ui::Toast::Show((isRu
+							? u"Ошибка проверки обновлений: "_q
+							: u"Update check failed: "_q) + res.error);
+					}
+					return;
+				}
+				*latestInfo = res.info;
+				if (weakWrap) {
+					rebuildUpdateBtn();
+				}
+				if (manual) {
+					Ui::Toast::Show(res.info.available
+						? ((isRu
+							? u"Доступно обновление: "_q
+							: u"Update available: "_q) + res.info.tag)
+						: (isRu
+							? u"Установлена последняя версия"_q
+							: u"Already up to date"_q));
+				}
+			});
+	};
+	AddActionRow(
+		container,
+		isRu ? u"Канал обновлений"_q : u"Update channel"_q,
+		(Novagram::Updater::IsBetaChannel()
+			? (isRu ? u"Тестовый (beta)"_q : u"Beta (test)"_q)
+			: (isRu ? u"Стабильный"_q : u"Stable"_q))
+			+ u" • "_q
+			+ Novagram::Updater::InstallModeLabel(
+				Novagram::Updater::DetectInstallMode(),
+				isRu),
+		[=] {
+			const auto next = !Novagram::Updater::IsBetaChannel();
+			Novagram::Updater::SetBetaChannel(next);
+			Ui::Toast::Show(next
+				? (isRu
+					? u"Включён тестовый канал обновлений (beta)"_q
+					: u"Switched to beta update channel"_q)
+				: (isRu
+					? u"Включён стабильный канал обновлений"_q
+					: u"Switched to stable update channel"_q));
+			runCheck(true);
+		});
+	AddActionRow(
+		container,
+		isRu ? u"Проверить обновления"_q : u"Check for updates"_q,
+		isRu
+			? u"Текущая версия: "_q + Novagram::BuildInfo::Version()
+			: u"Current version: "_q + Novagram::BuildInfo::Version(),
+		[=] { runCheck(true); });
+	runCheck(false);
 
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
