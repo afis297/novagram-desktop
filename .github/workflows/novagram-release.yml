@@ -54,7 +54,9 @@ jobs:
           echo "CCACHE_DIR=$RUNNER_TEMP/.tdesktop-cache" >> "$GITHUB_ENV"
           cd Telegram/build/docker/centos_env
           "$HOME/.local/bin/poetry" install
-          "$HOME/.local/bin/poetry" run gen_dockerfile > Dockerfile
+          DOCKERFILE="$(DEBUG= LTO= "$HOME/.local/bin/poetry" run gen_dockerfile)"
+          test -n "$DOCKERFILE"
+          echo "$DOCKERFILE" > Dockerfile
           rm -rf __pycache__
 
       - name: Free disk space
