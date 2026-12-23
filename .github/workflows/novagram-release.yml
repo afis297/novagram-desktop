@@ -2,13 +2,8 @@ name: NovaGram Desktop CI & Release
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       channel:
@@ -19,6 +14,11 @@ on:
         options:
           - test
           - release
+      include_other_platforms:
+        description: 'Also build Windows and macOS (for beta testers)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
