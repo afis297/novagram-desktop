@@ -416,7 +416,9 @@ SyncServer::SyncServer() {
 	auto out = QSaveFile(secretPath);
 	if (out.open(QIODevice::WriteOnly)) {
 		out.write(_secret.toUtf8());
-		out.commit();
+		if (out.commit()) {
+			QFile::setPermissions(secretPath, QFile::ReadOwner | QFile::WriteOwner);
+		}
 	}
 }
 
@@ -744,7 +746,7 @@ void ApplySettingsJson(const QJsonObject &s) {
 	applyToggle(u"hidePhoneNumber"_q, OptionHidePhoneNumber);
 	applyToggle(u"shareWithoutSound"_q, OptionShareWithoutSound);
 	if (s.contains(u"bubbleRadius"_q)) {
-		OptionBubbleRadius.set(s.value(u"bubbleRadius"_q).toInt(-1));
+		OptionBubbleRadius.set(std::clamp(s.value(u"bubbleRadius"_q).toInt(-1), -1, 32));
 	}
 	if (s.contains(u"avatarCorners"_q)) {
 		OptionAvatarRadius.set(std::clamp(s.value(u"avatarCorners"_q).toInt(100), 0, 100));
@@ -1396,7 +1398,7 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	}
 
 	const auto path = url.path();
-	const auto body = (contentLength > 0)
+	const auto body = (contentLength >= 0)
 		? raw.mid(headerEnd + 4, contentLength)
 		: raw.mid(headerEnd + 4);
 	if (_secret.isEmpty()
@@ -1431,11 +1433,14 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 			peerIp = peerIp.mid(7);
 		}
 		if (!peerIp.isEmpty()) {
-			_lastPeer = peerIp;
-			auto out = QSaveFile(DataFilePath(u"novagram_sync_peer"_q));
-			if (out.open(QIODevice::WriteOnly)) {
-				out.write(_lastPeer.toUtf8());
-				out.commit();
+			const auto keepsPort = _lastPeer.startsWith(peerIp + u':');
+			if (!keepsPort) {
+				_lastPeer = peerIp;
+				auto out = QSaveFile(DataFilePath(u"novagram_sync_peer"_q));
+				if (out.open(QIODevice::WriteOnly)) {
+					out.write(_lastPeer.toUtf8());
+					out.commit();
+				}
 			}
 		}
 		_syncedEvents.fire(int(changed));
@@ -1549,7 +1554,17 @@ void SyncServer::syncWithPeer(
 	}
 	auto hostOnly = target;
 	int port = 24545;
-	if (const auto colon = target.lastIndexOf(':'); colon > 0 && !target.startsWith('[')) {
+	if (target.startsWith('[')) {
+		const auto parsed = QUrl(u"http://"_q + target);
+		if (!parsed.isValid() || parsed.host().isEmpty()) {
+			if (done) done(false, u"Некорректный адрес"_q);
+			return;
+		}
+		hostOnly = parsed.host();
+		if (parsed.port() > 0) {
+			port = parsed.port();
+		}
+	} else if (const auto colon = target.lastIndexOf(':'); colon > 0) {
 		bool ok = false;
 		const int p = target.mid(colon + 1).toInt(&ok);
 		if (!ok || p <= 0 || p > 65535) {
@@ -1564,7 +1579,9 @@ void SyncServer::syncWithPeer(
 		if (done) done(false, u"Разрешены только локальные/VPN адреса"_q);
 		return;
 	}
-	target = u"%1:%2"_q.arg(hostOnly).arg(port);
+	target = hostOnly.contains(':')
+		? u"[%1]:%2"_q.arg(hostOnly).arg(port)
+		: u"%1:%2"_q.arg(hostOnly).arg(port);
 	if (sec.isEmpty() && target == _lastPeer) {
 		sec = _lastPeerSecret;
 	}

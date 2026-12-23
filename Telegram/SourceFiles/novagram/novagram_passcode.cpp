@@ -118,8 +118,11 @@ struct Ephemeral {
 }
 
 [[nodiscard]] bool RecordIsValid(const Record &record) {
+	if (record.hash.isEmpty()) {
+		return record.salt.isEmpty() || record.salt.size() == LocalEncryptSaltSize;
+	}
 	return record.salt.size() == LocalEncryptSaltSize
-		&& (record.hash.isEmpty() || record.hash.size() == kHashSize);
+		&& record.hash.size() == kHashSize;
 }
 
 [[nodiscard]] std::optional<Records> ReadRecords() {

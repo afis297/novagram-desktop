@@ -18,6 +18,7 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QRegularExpression>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QTimer>
+#include <QtCore/QPointer>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
 #include <QtNetwork/QNetworkAccessManager>
@@ -33,6 +34,7 @@ namespace {
 constexpr auto kThreeDaysSeconds = 3 * 86400;
 constexpr auto kMaxConcurrentChecks = 32;
 constexpr auto kCheckTimeoutMs = 2000;
+QPointer<QObject> gScanScope;
 
 QString SourcesFilePath() {
 	return DataFilePath(u"novagram_scanner_sources.json"_q);
@@ -273,6 +275,10 @@ void Engine::stopScan() {
 	_candidates.clear();
 	_currentCandidateIndex = 0;
 	_activeSockets = 0;
+	if (gScanScope) {
+		delete gScanScope.data();
+		gScanScope = nullptr;
+	}
 }
 
 ScanStats Engine::stats() const {
@@ -328,7 +334,10 @@ void Engine::fetchNextSource() {
 	if (!_scanning) return;
 
 	const auto generation = _scanGeneration;
-	auto nam = new QNetworkAccessManager();
+	if (!gScanScope) {
+		gScanScope = new QObject();
+	}
+	auto nam = new QNetworkAccessManager(gScanScope.data());
 	auto pendingCount = std::make_shared<int>(_sources.size());
 
 	if (_sources.isEmpty()) {
@@ -457,8 +466,11 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 
 	const auto generation = _scanGeneration;
 	_activeSockets++;
-	auto socket = new QTcpSocket();
-	auto timer = new QTimer();
+	if (!gScanScope) {
+		gScanScope = new QObject();
+	}
+	auto socket = new QTcpSocket(gScanScope.data());
+	auto timer = new QTimer(gScanScope.data());
 	timer->setSingleShot(true);
 
 	auto elapsed = std::make_shared<QElapsedTimer>();

@@ -43,7 +43,10 @@ QString ExecutableSha256() {
 	QByteArray buffer(256 * 1024, Qt::Uninitialized);
 	while (true) {
 		const auto read = file.read(buffer.data(), buffer.size());
-		if (read <= 0) {
+		if (read < 0) {
+			return u"?"_q;
+		}
+		if (read == 0) {
 			break;
 		}
 		hash.addData(QByteArrayView(buffer.constData(), read));

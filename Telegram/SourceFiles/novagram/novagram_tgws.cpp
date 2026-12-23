@@ -888,9 +888,18 @@ void TestDomain(
 			return;
 		}
 		const QByteArray hdr = respBuf->left(hdrEnd);
-		const QByteArray lower = hdr.toLower();
-		const QByteArray acceptNeedle = "sec-websocket-accept: " + expectedAccept->toLower();
-		if (lower.startsWith("http/1.1 101") && lower.contains(acceptNeedle)) {
+		const auto lines = hdr.split('\n');
+		bool status101 = !lines.isEmpty() && lines.first().trimmed().toLower().startsWith("http/1.1 101");
+		bool acceptOk = false;
+		for (int i = 1; i < lines.size(); ++i) {
+			const auto line = lines[i].trimmed();
+			const int colon = line.indexOf(':');
+			if (colon > 0 && line.left(colon).trimmed().toLower() == "sec-websocket-accept") {
+				acceptOk = (line.mid(colon + 1).trimmed() == *expectedAccept);
+				break;
+			}
+		}
+		if (status101 && acceptOk) {
 			finish(true, u"OK (%1 мс)"_q.arg(timer->elapsed()));
 		} else {
 			finish(false, u"Ответ не 101 WebSocket"_q);

@@ -161,6 +161,12 @@ int MergeJsonLocked(const QByteArray &json) {
 			for (const auto &entryValue : group.value(u"entries"_q).toArray()) {
 				const auto entry = entryValue.toObject();
 				auto snapshot = Archive::FromJson(entry);
+				if (!Archive::IsDeletedArchivePath(snapshot.mediaPath)) {
+					snapshot.mediaPath.clear();
+				}
+				if (!Archive::IsDeletedArchivePath(snapshot.thumbPath)) {
+					snapshot.thumbPath.clear();
+				}
 				if (!snapshot.peerId) snapshot.peerId = peer;
 				if (!snapshot.messageId) snapshot.messageId = msg;
 				if (snapshot.accountId == 0) snapshot.accountId = account;
@@ -180,6 +186,12 @@ int MergeJsonLocked(const QByteArray &json) {
 			}
 		} else {
 			auto snapshot = Archive::FromJson(group);
+			if (!Archive::IsDeletedArchivePath(snapshot.mediaPath)) {
+				snapshot.mediaPath.clear();
+			}
+			if (!Archive::IsDeletedArchivePath(snapshot.thumbPath)) {
+				snapshot.thumbPath.clear();
+			}
 			if (snapshot.accountId == 0) snapshot.accountId = account;
 			added += AddSnapshotLocked(snapshot);
 		}

@@ -838,12 +838,14 @@ int ClearForPeer(quint64 peerId, qint64 topicId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	const auto wirePeer = WireFromInternal(peerId);
+	const auto accountId = Archive::CurrentAccountId();
 	const auto cleared = Archive::ClearDeleted(
-		Archive::CurrentAccountId(),
+		accountId,
 		wirePeer,
 		topicId);
 	for (auto it = MarkersRef().begin(); it != MarkersRef().end();) {
-		if (it->second.peerId == wirePeer
+		if (it->second.accountId == accountId
+			&& it->second.peerId == wirePeer
 			&& !it->second.localDeleted
 			&& (topicId < 0 || it->second.topicId == topicId)) {
 			it = MarkersRef().erase(it);
@@ -984,10 +986,11 @@ void Apply(Main::Session *session) {
 	}
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
+	const auto accountId = Archive::AccountFor(session);
 	auto &data = session->data();
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
 	for (const auto &[key, marker] : MarkersRef()) {
-		if (!marker.localDeleted) {
+		if (marker.accountId != accountId || !marker.localDeleted) {
 			continue;
 		}
 		const auto id = FullIdFromWire(marker.peerId, marker.messageId);
@@ -1018,7 +1021,7 @@ void Apply(Main::Session *session) {
 	}
 	auto peers = std::set<PeerId>();
 	for (const auto &[key, marker] : MarkersRef()) {
-		if (!marker.localDeleted) {
+		if (marker.accountId == accountId && !marker.localDeleted) {
 			peers.emplace(PeerId(PeerIdHelper(InternalPeerFromWire(marker.peerId))));
 		}
 	}
