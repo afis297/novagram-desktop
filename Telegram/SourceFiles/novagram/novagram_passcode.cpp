@@ -177,6 +177,7 @@ void WriteRecords(const Records &records) {
 	}
 	auto file = QSaveFile(LockPath());
 	if (file.open(QIODevice::WriteOnly)) {
+		file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 		file.write(data);
 		file.commit();
 	}
@@ -272,14 +273,11 @@ void WipeEncryptionKeys() {
 } // namespace
 
 PasscodeManager::Kind PasscodeManager::Verify(const QString &code) {
-	const auto records = ReadRecords();
-	if (!records || (records->panic.empty() && records->mega.empty())) {
-		return Kind::None;
-	}
-	// Both codes are always derived when at least one is set, so that a wrong
-	// code, a passcode and each duress code take the same time to reject.
-	const auto panic = Matches(ForKind(*records, Kind::Panic), code);
-	const auto mega = Matches(ForKind(*records, Kind::MegaPanic), code);
+	const auto effective = ReadRecords().value_or(Records());
+	// Both codes are always derived, even when none are set, so timing does
+	// not leak whether duress codes are configured.
+	const auto panic = Matches(ForKind(effective, Kind::Panic), code);
+	const auto mega = Matches(ForKind(effective, Kind::MegaPanic), code);
 	return panic
 		? Kind::Panic
 		: mega

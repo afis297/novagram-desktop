@@ -711,13 +711,16 @@ void SaveDeletedMarker(
 	auto select = Statement(db,
 		"SELECT local_deleted, marker_ts FROM deleted_messages "
 		"WHERE account_id = ? AND peer_id = ? AND message_id = ?");
+	if (!select.ok()) {
+		return;
+	}
 	select.bindInt(1, accountId);
 	select.bindInt(2, peerId);
 	select.bindInt(3, messageId);
 	bool exists = false;
 	qint64 oldTs = 0;
 	qint64 oldLocal = 0;
-	if (select.ok() && select.step()) {
+	if (select.step()) {
 		exists = true;
 		oldLocal = sqlite3_column_int64(select.get(), 0);
 		oldTs = sqlite3_column_int64(select.get(), 1);
@@ -750,6 +753,9 @@ void SaveDeletedMarker(
 			"UPDATE deleted_messages SET topic_id = ?, marker_ts = ?, "
 			"local_deleted = 1, snapshot = '' "
 			"WHERE account_id = ? AND peer_id = ? AND message_id = ?");
+		if (!update.ok()) {
+			return;
+		}
 		update.bindInt(1, topicId);
 		update.bindInt(2, ts);
 		update.bindInt(3, accountId);
@@ -762,6 +768,9 @@ void SaveDeletedMarker(
 		auto update = Statement(db,
 			"UPDATE deleted_messages SET topic_id = ?, marker_ts = ?, snapshot = ? "
 			"WHERE account_id = ? AND peer_id = ? AND message_id = ?");
+		if (!update.ok()) {
+			return;
+		}
 		update.bindInt(1, topicId);
 		update.bindInt(2, ts);
 		update.bindText(3, SnapshotJsonText(*snapshot));
@@ -773,6 +782,9 @@ void SaveDeletedMarker(
 		auto update = Statement(db,
 			"UPDATE deleted_messages SET topic_id = ?, marker_ts = ? "
 			"WHERE account_id = ? AND peer_id = ? AND message_id = ?");
+		if (!update.ok()) {
+			return;
+		}
 		update.bindInt(1, topicId);
 		update.bindInt(2, ts);
 		update.bindInt(3, accountId);
@@ -791,28 +803,38 @@ bool DeleteDeletedRow(qint64 accountId, qint64 peerId, qint64 messageId) {
 	auto stmt = Statement(db,
 		"DELETE FROM deleted_messages "
 		"WHERE account_id = ? AND peer_id = ? AND message_id = ?");
+	if (!stmt.ok()) {
+		return false;
+	}
 	stmt.bindInt(1, accountId);
 	stmt.bindInt(2, peerId);
 	stmt.bindInt(3, messageId);
-	const auto result = stmt.ok() && stmt.done() && sqlite3_changes(db) > 0;
+	const auto result = stmt.done() && sqlite3_changes(db) > 0;
 	if (result) {
 		RemoveDeletedMediaFiles(accountId, peerId, messageId);
 	}
 	return result;
 }
 
-QVector<DeletedRecord> AllDeletedRecords() {
+QVector<DeletedRecord> AllDeletedRecords(qint64 accountId) {
 	QMutexLocker lock(&DbMutex());
 	auto result = QVector<DeletedRecord>();
 	auto *db = EnsureOpenLocked();
 	if (!db) {
 		return result;
 	}
-	auto stmt = Statement(db,
-		"SELECT account_id, peer_id, message_id, topic_id, marker_ts, local_deleted, snapshot "
-		"FROM deleted_messages");
+	auto stmt = accountId
+		? Statement(db,
+			"SELECT account_id, peer_id, message_id, topic_id, marker_ts, local_deleted, snapshot "
+			"FROM deleted_messages WHERE account_id = ?")
+		: Statement(db,
+			"SELECT account_id, peer_id, message_id, topic_id, marker_ts, local_deleted, snapshot "
+			"FROM deleted_messages");
 	if (!stmt.ok()) {
 		return result;
+	}
+	if (accountId) {
+		stmt.bindInt(1, accountId);
 	}
 	while (stmt.step()) {
 		result.push_back(ReadDeleted(stmt.get()));
@@ -883,9 +905,12 @@ bool HasDeletedForPeer(qint64 accountId, qint64 peerId) {
 	auto stmt = Statement(db,
 		"SELECT 1 FROM deleted_messages "
 		"WHERE account_id = ? AND peer_id = ? AND local_deleted = 0 LIMIT 1");
+	if (!stmt.ok()) {
+		return false;
+	}
 	stmt.bindInt(1, accountId);
 	stmt.bindInt(2, peerId);
-	return stmt.ok() && stmt.step();
+	return stmt.step();
 }
 
 bool UpdateDeletedMediaPath(
@@ -1044,8 +1069,11 @@ bool DeleteEditedRevision(qint64 id) {
 		return false;
 	}
 	auto stmt = Statement(db, "DELETE FROM edited_messages WHERE id = ?");
+	if (!stmt.ok()) {
+		return false;
+	}
 	stmt.bindInt(1, id);
-	return stmt.ok() && stmt.done() && sqlite3_changes(db) > 0;
+	return stmt.done() && sqlite3_changes(db) > 0;
 }
 
 QVector<EditedRecord> QueryEdits(
@@ -1102,8 +1130,8 @@ QVector<EditedRecord> QueryEdits(
 	return result;
 }
 
-QVector<EditedRecord> AllEditedRecords() {
-	return QueryEdits(0, 0, 0, QString(), 0, 0);
+QVector<EditedRecord> AllEditedRecords(qint64 accountId) {
+	return QueryEdits(accountId, 0, 0, QString(), 0, 0);
 }
 
 bool HasEdits(qint64 accountId, qint64 peerId, qint64 messageId) {
@@ -1115,10 +1143,13 @@ bool HasEdits(qint64 accountId, qint64 peerId, qint64 messageId) {
 	auto stmt = Statement(db,
 		"SELECT 1 FROM edited_messages "
 		"WHERE account_id = ? AND peer_id = ? AND message_id = ? LIMIT 1");
+	if (!stmt.ok()) {
+		return false;
+	}
 	stmt.bindInt(1, accountId);
 	stmt.bindInt(2, peerId);
 	stmt.bindInt(3, messageId);
-	return stmt.ok() && stmt.step();
+	return stmt.step();
 }
 
 } // namespace Novagram::Archive

@@ -424,7 +424,7 @@ void ServerDetailsBox::prepare() {
 							close();
 							return;
 						}
-						for (const auto &account : affected) {
+						for (const auto &account : Novagram::AccountsUsingServer(_server.id)) {
 							account->logOut();
 						}
 						if (Novagram::RemoveCustomServer(_server.id)) {

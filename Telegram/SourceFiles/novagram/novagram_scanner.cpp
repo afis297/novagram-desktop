@@ -21,6 +21,7 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QPointer>
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
+#include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
@@ -33,8 +34,42 @@ namespace {
 
 constexpr auto kThreeDaysSeconds = 3 * 86400;
 constexpr auto kMaxConcurrentChecks = 32;
+constexpr auto kMaxCandidates = 5000;
 constexpr auto kCheckTimeoutMs = 2000;
 QPointer<QObject> gScanScope;
+
+[[nodiscard]] bool IsDisallowedScannerHost(const QString &host) {
+	if (host.compare(u"localhost"_q, Qt::CaseInsensitive) == 0
+		|| host.endsWith(u".localhost"_q, Qt::CaseInsensitive)) {
+		return true;
+	}
+	QHostAddress addr;
+	if (!addr.setAddress(host)) {
+		return false; // domain name
+	}
+	if (addr.isNull()
+		|| addr.isLoopback()
+		|| addr.isLinkLocal()
+		|| addr.isMulticast()
+		|| addr.isBroadcast()) {
+		return true;
+	}
+	bool ok = false;
+	const auto v4 = addr.toIPv4Address(&ok);
+	if (ok) {
+		const auto a = (v4 >> 24) & 0xFF;
+		const auto b = (v4 >> 16) & 0xFF;
+		return (a == 0)
+			|| (a == 10)
+			|| (a == 100 && b >= 64 && b <= 127)
+			|| (a == 127)
+			|| (a == 169 && b == 254)
+			|| (a == 172 && b >= 16 && b <= 31)
+			|| (a == 192 && b == 168);
+	}
+	const auto v6 = addr.toIPv6Address();
+	return (v6[0] & 0xFE) == 0xFC; // fc00::/7 ULA
+}
 
 QString SourcesFilePath() {
 	return DataFilePath(u"novagram_scanner_sources.json"_q);
@@ -415,8 +450,11 @@ void Engine::processSourceContent(const QString &content) {
 		seenKeys.insert(NormalizeHost(c.host) + u':' + QString::number(c.port));
 	}
 	const auto addCandidate = [&](const QString &server, uint port, const QString &secret) {
+		if (_candidates.size() >= kMaxCandidates) {
+			return;
+		}
 		const auto norm = NormalizeHost(server);
-		if (norm.isEmpty() || port == 0 || port > 65535) {
+		if (norm.isEmpty() || port == 0 || port > 65535 || IsDisallowedScannerHost(norm)) {
 			return;
 		}
 		const auto key = norm + u':' + QString::number(port);
@@ -436,7 +474,7 @@ void Engine::processSourceContent(const QString &content) {
 	};
 
 	auto matchIt = kRegexTg.globalMatch(content);
-	while (matchIt.hasNext()) {
+	while (matchIt.hasNext() && _candidates.size() < kMaxCandidates) {
 		const auto match = matchIt.next();
 		const auto queryStr = match.captured(1);
 		const auto query = QUrlQuery(queryStr);
@@ -452,7 +490,7 @@ void Engine::processSourceContent(const QString &content) {
 	static const auto kRegexDirect = QRegularExpression(
 		u"([a-zA-Z0-9.-]+):(\\d{2,5}):([a-zA-Z0-9_-]{22,})"_q);
 	auto dirIt = kRegexDirect.globalMatch(content);
-	while (dirIt.hasNext()) {
+	while (dirIt.hasNext() && _candidates.size() < kMaxCandidates) {
 		const auto match = dirIt.next();
 		const auto server = NormalizeHost(match.captured(1));
 		const auto port = match.captured(2).toUInt();

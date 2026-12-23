@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDataStream>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QMessageAuthenticationCode>
@@ -681,13 +682,20 @@ void Save(not_null<Main::Session*> session) {
 	if (!Seal(key, nonce, header, payload, &sealed)) {
 		return;
 	}
-	if (!QDir().mkpath(StoreDirectory())) {
+	const auto dir = StoreDirectory();
+	if (!QDir().mkpath(dir)) {
 		return;
 	}
+	QFile::setPermissions(
+		dir,
+		QFileDevice::ReadOwner
+			| QFileDevice::WriteOwner
+			| QFileDevice::ExeOwner);
 	auto file = QSaveFile(StorePath(owner));
 	if (!file.open(QIODevice::WriteOnly)) {
 		return;
 	}
+	file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 	file.write(header + sealed);
 	file.commit();
 }
@@ -1215,7 +1223,7 @@ QString DecryptForDisplay(
 			messageKey = sent->key;
 		}
 	}
-	if (messageKey.isEmpty()) {
+	if (!outgoing && messageKey.isEmpty()) {
 		if (const auto record = FindRecord(key); record && record->ready) {
 			messageKey = MessageKey(
 				parsed->ephemeral,
@@ -1292,13 +1300,20 @@ void ForgetAll() {
 	}
 	GetStores().clear();
 	ClearPlainCache();
+	const auto removeSafe = [](const QString &path) {
+		if (QFileInfo(path).isSymLink()) {
+			QFile::remove(path);
+			return;
+		}
+		EraseFileSecure(path);
+	};
 	const auto dir = QDir(StoreDirectory());
 	if (dir.exists()) {
 		for (const auto &file : dir.entryList({ u"store*.e2ee"_q, u"*.cache"_q }, QDir::Files)) {
-			EraseFileSecure(dir.filePath(file));
+			removeSafe(dir.filePath(file));
 		}
 	}
-	EraseFileSecure(StorePath(0));
+	removeSafe(StorePath(0));
 }
 
 } // namespace Novagram::E2ee

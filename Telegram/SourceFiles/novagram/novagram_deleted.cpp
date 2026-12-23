@@ -862,7 +862,7 @@ QJsonObject ExportJson() {
 	auto root = QJsonObject();
 	auto kept = QJsonArray();
 	auto local = QJsonArray();
-	const auto records = Archive::AllDeletedRecords();
+	const auto records = Archive::AllDeletedRecords(Archive::CurrentAccountId());
 	for (const auto &record : records) {
 		auto value = Archive::ToJson(record.snapshot);
 		value.insert(u"p"_q, QString::number(record.peerId));

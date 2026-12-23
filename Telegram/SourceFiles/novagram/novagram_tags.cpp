@@ -50,6 +50,10 @@ This file is part of Novagram Desktop Client.
 #include <openssl/evp.h>
 #include <openssl/sha.h>
 
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
+
 #include <memory>
 
 namespace Novagram::Tags {
@@ -162,6 +166,20 @@ void SaveTags(const QMap<QString, QStringList> &map) {
 	EnsureTagsLoaded();
 	gTagsCache = map;
 	SaveTagsFile();
+}
+
+void WriteSecretFile(const QString &path, const QByteArray &data) {
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	auto out = QSaveFile(path);
+	if (out.open(QIODevice::WriteOnly)) {
+#ifdef Q_OS_UNIX
+		::fchmod(out.handle(), 0600);
+#endif
+		out.write(data);
+		if (out.commit()) {
+			QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+		}
+	}
 }
 
 } // namespace
@@ -412,14 +430,7 @@ SyncServer::SyncServer() {
 	auto raw = QByteArray(16, Qt::Uninitialized);
 	base::RandomFill(raw.data(), raw.size());
 	_secret = QString::fromLatin1(raw.toHex());
-	QDir().mkpath(QFileInfo(secretPath).absolutePath());
-	auto out = QSaveFile(secretPath);
-	if (out.open(QIODevice::WriteOnly)) {
-		out.write(_secret.toUtf8());
-		if (out.commit()) {
-			QFile::setPermissions(secretPath, QFile::ReadOwner | QFile::WriteOwner);
-		}
-	}
+	WriteSecretFile(secretPath, _secret.toUtf8());
 }
 
 SyncServer::~SyncServer() {
@@ -1063,8 +1074,8 @@ QJsonObject BuildSyncPayload() {
 	return syncRoot;
 }
 
-[[nodiscard]] QByteArray DeriveSyncKey(const QString &secret) {
-	const auto input = QByteArray("novagram_sync_v1|") + secret.toUtf8();
+[[nodiscard]] QByteArray DeriveSyncSubkey(const QString &secret, const char *purpose) {
+	const auto input = QByteArray("novagram_sync_v1|") + purpose + '|' + secret.toUtf8();
 	QByteArray key(32, Qt::Uninitialized);
 	SHA256(
 		reinterpret_cast<const unsigned char*>(input.constData()),
@@ -1073,19 +1084,44 @@ QJsonObject BuildSyncPayload() {
 	return key;
 }
 
-[[nodiscard]] QByteArray SealSyncJson(const QJsonObject &obj, const QString &secret) {
+[[nodiscard]] QByteArray DeriveSyncEncKey(const QString &secret) {
+	return DeriveSyncSubkey(secret, "enc");
+}
+
+[[nodiscard]] QByteArray DeriveSyncAuthKey(const QString &secret) {
+	return DeriveSyncSubkey(secret, "auth");
+}
+
+[[nodiscard]] QByteArray MakeSyncNonce() {
+	QByteArray raw(16, Qt::Uninitialized);
+	base::RandomFill(raw.data(), raw.size());
+	return raw.toHex();
+}
+
+[[nodiscard]] QByteArray BuildSyncAad(
+		const QByteArray &direction,
+		const QByteArray &method,
+		const QByteArray &path,
+		const QByteArray &requestNonce) {
+	return direction + '|' + method.toUpper() + '|' + path + '|' + requestNonce;
+}
+
+[[nodiscard]] QByteArray SealSyncJson(
+		const QJsonObject &obj,
+		const QString &secret,
+		const QByteArray &aad) {
 	const auto plain = QJsonDocument(obj).toJson(QJsonDocument::Compact);
 	if (secret.isEmpty()) {
 		return {};
 	}
-	const auto key = DeriveSyncKey(secret);
+	const auto key = DeriveSyncEncKey(secret);
 	QByteArray nonce(12, Qt::Uninitialized);
 	base::RandomFill(nonce.data(), nonce.size());
 	QByteArray out(12 + plain.size() + 16, Qt::Uninitialized);
 	std::memcpy(out.data(), nonce.constData(), 12);
 
 	auto *ctx = EVP_CIPHER_CTX_new();
-	int len1 = 0, len2 = 0;
+	int aadLen = 0, len1 = 0, len2 = 0;
 	bool ok = ctx
 		&& EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1
 		&& EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, nullptr) == 1
@@ -1095,6 +1131,12 @@ QJsonObject BuildSyncPayload() {
 			nullptr,
 			reinterpret_cast<const unsigned char*>(key.constData()),
 			reinterpret_cast<const unsigned char*>(nonce.constData())) == 1
+		&& (aad.isEmpty() || EVP_EncryptUpdate(
+			ctx,
+			nullptr,
+			&aadLen,
+			reinterpret_cast<const unsigned char*>(aad.constData()),
+			aad.size()) == 1)
 		&& EVP_EncryptUpdate(
 			ctx,
 			reinterpret_cast<unsigned char*>(out.data()) + 12,
@@ -1122,7 +1164,8 @@ QJsonObject BuildSyncPayload() {
 
 [[nodiscard]] std::optional<QJsonObject> OpenSyncJson(
 		const QByteArray &raw,
-		const QString &secret) {
+		const QString &secret,
+		const QByteArray &aad) {
 	if (secret.isEmpty()) {
 		return std::nullopt;
 	}
@@ -1138,13 +1181,13 @@ QJsonObject BuildSyncPayload() {
 	if (blob.size() < 12 + 16) {
 		return std::nullopt;
 	}
-	const auto key = DeriveSyncKey(secret);
+	const auto key = DeriveSyncEncKey(secret);
 	const int cipherLen = blob.size() - 12 - 16;
 	QByteArray plain(cipherLen, Qt::Uninitialized);
 	QByteArray tag = blob.right(16);
 
 	auto *ctx = EVP_CIPHER_CTX_new();
-	int len1 = 0, len2 = 0;
+	int aadLen = 0, len1 = 0, len2 = 0;
 	bool ok = ctx
 		&& EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1
 		&& EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 12, nullptr) == 1
@@ -1154,6 +1197,12 @@ QJsonObject BuildSyncPayload() {
 			nullptr,
 			reinterpret_cast<const unsigned char*>(key.constData()),
 			reinterpret_cast<const unsigned char*>(blob.constData())) == 1
+		&& (aad.isEmpty() || EVP_DecryptUpdate(
+			ctx,
+			nullptr,
+			&aadLen,
+			reinterpret_cast<const unsigned char*>(aad.constData()),
+			aad.size()) == 1)
 		&& EVP_DecryptUpdate(
 			ctx,
 			reinterpret_cast<unsigned char*>(plain.data()),
@@ -1223,7 +1272,7 @@ QByteArray SyncAuthTag(
 	data += body;
 	return QMessageAuthenticationCode::hash(
 		data,
-		DeriveSyncKey(secret),
+		DeriveSyncAuthKey(secret),
 		QCryptographicHash::Sha256);
 }
 
@@ -1277,21 +1326,40 @@ bool VerifySyncAuth(
 			++it;
 		}
 	}
-	const auto replayKey = ts + ':' + providedLower;
+	const auto canonicalTs = QString::number(tsMs);
+	const auto replayKey = QString::fromLatin1(method.toUpper())
+		+ ':'
+		+ QString::fromUtf8(path)
+		+ ':'
+		+ canonicalTs
+		+ ':'
+		+ providedLower;
 	if (seenTags.contains(replayKey)) {
 		return false;
 	}
 	if (seenTags.size() >= kMaxSeenAuthTags) {
-		seenTags.erase(seenTags.begin());
+		auto oldest = seenTags.begin();
+		for (auto it = std::next(oldest); it != seenTags.end(); ++it) {
+			if (it->second < oldest->second) {
+				oldest = it;
+			}
+		}
+		seenTags.erase(oldest);
 	}
 	seenTags.emplace(replayKey, now);
 	return true;
 }
 
-void SendHttpJsonBytes(QTcpSocket *socket, const QByteArray &data) {
+void SendHttpJsonBytes(
+		QTcpSocket *socket,
+		const QByteArray &data,
+		const QByteArray &authHeader = {}) {
 	QByteArray response;
 	response.append("HTTP/1.1 200 OK\r\n");
 	response.append("Content-Type: application/json; charset=utf-8\r\n");
+	if (!authHeader.isEmpty()) {
+		response.append("X-Novagram-Auth: " + authHeader + "\r\n");
+	}
 	response.append("Content-Length: " + QByteArray::number(data.size()) + "\r\n");
 	response.append("Connection: close\r\n\r\n");
 	response.append(data);
@@ -1302,14 +1370,23 @@ void SendHttpJsonBytes(QTcpSocket *socket, const QByteArray &data) {
 void SendEncryptedJsonResponse(
 		QTcpSocket *socket,
 		const QJsonObject &root,
-		const QString &secret) {
-	const auto data = SealSyncJson(root, secret);
+		const QString &secret,
+		const QByteArray &method,
+		const QByteArray &path,
+		const QByteArray &requestNonce) {
+	const auto data = SealSyncJson(
+		root,
+		secret,
+		BuildSyncAad("res", method, path, requestNonce));
 	if (data.isEmpty()) {
 		socket->write("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 		socket->disconnectFromHost();
 		return;
 	}
-	SendHttpJsonBytes(socket, data);
+	SendHttpJsonBytes(
+		socket,
+		data,
+		BuildSyncAuth(secret, method, path, data).toUtf8());
 }
 
 } // namespace
@@ -1387,25 +1464,31 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	const auto method = parts[0].toUpper();
 	const auto url = QUrl(parts[1]);
 	QString incomingAuth;
+	QString incomingNonce;
 	int contentLength = 0;
 	for (const auto &rawLine : headers.split('\n')) {
 		const auto line = QString::fromUtf8(rawLine).trimmed();
 		if (line.startsWith(u"X-Novagram-Auth:"_q, Qt::CaseInsensitive)) {
 			incomingAuth = line.mid(16).trimmed();
+		} else if (line.startsWith(u"X-Novagram-Nonce:"_q, Qt::CaseInsensitive)) {
+			incomingNonce = line.mid(17).trimmed();
 		} else if (line.startsWith(u"Content-Length:"_q, Qt::CaseInsensitive)) {
 			contentLength = line.mid(15).trimmed().toInt();
 		}
 	}
 
 	const auto path = url.path();
+	const auto methodBytes = method.toUtf8();
+	const auto pathBytes = path.toUtf8();
+	const auto nonceBytes = incomingNonce.toUtf8();
 	const auto body = (contentLength >= 0)
 		? raw.mid(headerEnd + 4, contentLength)
 		: raw.mid(headerEnd + 4);
 	if (_secret.isEmpty()
 		|| !VerifySyncAuth(
 			_secret,
-			method.toUtf8(),
-			path.toUtf8(),
+			methodBytes,
+			pathBytes,
 			body,
 			incomingAuth)) {
 		addLog(u"Отклонён запрос %1 от %2 (неверная подпись)"_q
@@ -1415,11 +1498,17 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		socket->disconnectFromHost();
 		return;
 	}
+	if (nonceBytes.isEmpty()) {
+		socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+		socket->disconnectFromHost();
+		return;
+	}
+	const auto reqAad = BuildSyncAad("req", methodBytes, pathBytes, nonceBytes);
 
 	if (path == u"/api/sync"_q) {
 		int changed = 0;
 		if (method == u"POST"_q) {
-			const auto decrypted = OpenSyncJson(body, _secret);
+			const auto decrypted = OpenSyncJson(body, _secret, reqAad);
 			if (!decrypted) {
 				socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 				socket->disconnectFromHost();
@@ -1447,7 +1536,7 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		addLog(u"Входящая синхронизация (/api/sync) от %1: обновлено %2"_q
 			.arg(peerIp)
 			.arg(changed));
-		SendEncryptedJsonResponse(socket, BuildSyncPayload(), _secret);
+		SendEncryptedJsonResponse(socket, BuildSyncPayload(), _secret, methodBytes, pathBytes, nonceBytes);
 		return;
 	}
 
@@ -1455,7 +1544,7 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	// Android client. Same pairing secret as the tag sync, different payload.
 	if (path == u"/api/keep"_q) {
 		if (method == u"POST"_q) {
-			const auto decrypted = OpenSyncJson(body, _secret);
+			const auto decrypted = OpenSyncJson(body, _secret, reqAad);
 			if (!decrypted) {
 				socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 				socket->disconnectFromHost();
@@ -1482,12 +1571,12 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		keepRoot.insert(u"deleted"_q, keepDeletedJson.value(u"deleted"_q));
 		keepRoot.insert(u"localDeleted"_q, keepDeletedJson.value(u"localDeleted"_q));
 		keepRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
-		SendEncryptedJsonResponse(socket, keepRoot, _secret);
+		SendEncryptedJsonResponse(socket, keepRoot, _secret, methodBytes, pathBytes, nonceBytes);
 		return;
 	}
 
 	if (method == u"POST"_q) {
-		const auto decrypted = OpenSyncJson(body, _secret);
+		const auto decrypted = OpenSyncJson(body, _secret, reqAad);
 		if (!decrypted) {
 			socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 			socket->disconnectFromHost();
@@ -1526,7 +1615,7 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		tagsObj.insert(it.key(), arr);
 	}
 	root.insert(u"tags"_q, tagsObj);
-	SendEncryptedJsonResponse(socket, root, _secret);
+	SendEncryptedJsonResponse(socket, root, _secret, methodBytes, pathBytes, nonceBytes);
 }
 
 void SyncServer::syncWithPeer(
@@ -1593,17 +1682,24 @@ void SyncServer::syncWithPeer(
 		_nam = new QNetworkAccessManager(this);
 	}
 	const auto url = QUrl(u"http://%1/api/sync"_q.arg(target));
-	const auto payload = SealSyncJson(BuildSyncPayload(), sec);
+	const auto reqNonce = MakeSyncNonce();
+	const auto methodBytes = QByteArray("POST");
+	const auto pathBytes = QByteArray("/api/sync");
+	const auto payload = SealSyncJson(
+		BuildSyncPayload(),
+		sec,
+		BuildSyncAad("req", methodBytes, pathBytes, reqNonce));
 	if (payload.isEmpty()) {
 		if (done) done(false, u"Ошибка шифрования синхронизации"_q);
 		return;
 	}
 	QNetworkRequest req(url);
 	req.setHeader(QNetworkRequest::ContentTypeHeader, u"application/json; charset=utf-8"_q);
+	req.setRawHeader("X-Novagram-Nonce", reqNonce);
 	req.setRawHeader("X-Novagram-Auth", BuildSyncAuth(
 		sec,
-		QByteArray("POST"),
-		QByteArray("/api/sync"),
+		methodBytes,
+		pathBytes,
 		payload).toUtf8());
 	req.setTransferTimeout(6000);
 	addLog(u"Запуск синхронизации с %1..."_q.arg(target));
@@ -1622,7 +1718,16 @@ void SyncServer::syncWithPeer(
 			if (done) done(false, u"Слишком большой ответ"_q);
 			return;
 		}
-		const auto decrypted = OpenSyncJson(raw, sec);
+		const auto respAuth = QString::fromLatin1(reply->rawHeader("X-Novagram-Auth"));
+		if (!VerifySyncAuth(sec, methodBytes, pathBytes, raw, respAuth)) {
+			addLog(u"Неподписанный ответ от %1"_q.arg(target));
+			if (done) done(false, u"Некорректный или неподписанный ответ"_q);
+			return;
+		}
+		const auto decrypted = OpenSyncJson(
+			raw,
+			sec,
+			BuildSyncAad("res", methodBytes, pathBytes, reqNonce));
 		if (!decrypted) {
 			addLog(u"Некорректный/незашифрованный ответ от %1"_q.arg(target));
 			if (done) done(false, u"Некорректный или неподписанный ответ"_q);
@@ -1632,12 +1737,7 @@ void SyncServer::syncWithPeer(
 		_lastPeer = target;
 		_lastPeerSecret = sec;
 		const auto secretPath = DataFilePath(u"novagram_sync_peer_secret"_q);
-		if (auto out = QSaveFile(secretPath); out.open(QIODevice::WriteOnly)) {
-			out.write(_lastPeerSecret.toUtf8());
-			if (out.commit()) {
-				QFile::setPermissions(secretPath, QFile::ReadOwner | QFile::WriteOwner);
-			}
-		}
+		WriteSecretFile(secretPath, _lastPeerSecret.toUtf8());
 		Deleted::Apply(Core::App().maybePrimarySession());
 		_syncedEvents.fire(int(changed));
 		addLog(u"Синхронизация с %1 завершена: обновлено %2"_q.arg(target).arg(changed));

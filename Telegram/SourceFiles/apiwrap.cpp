@@ -1539,6 +1539,16 @@ void ApiWrap::markContentsRead(
 		QVector<MTPint>>();
 	markedIds.reserve(items.size());
 	for (const auto &item : items) {
+		const auto ghostScope = item->history()->peer->isUser()
+			? Novagram::Keep::Scope::User
+			: item->history()->peer->isBroadcast()
+			? Novagram::Keep::Scope::Channel
+			: Novagram::Keep::Scope::Group;
+		if (Novagram::OptionGhostReadMessages.value()
+			&& Novagram::Ghost::ShouldGhost(item->history()->peer->id.value, ghostScope)
+			&& !Novagram::IsGhostReadBypassed()) {
+			continue;
+		}
 		if (!item->markContentsRead(true) || !item->isRegular()) {
 			continue;
 		}

@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
 #include <QtGui/QImage>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
@@ -923,8 +924,10 @@ Fn<void()> WaitForServerConnection(
 	const auto started = crl::now();
 	const auto cancelled = std::make_shared<bool>(false);
 	const auto rawAccount = account.get();
-	timer->setCallback([=]() {
-		if (*cancelled || !Core::App().domain().started()) {
+	const auto weakTimer = std::weak_ptr<base::Timer>(timer);
+	timer->setCallback([weakTimer, cancelled, rawAccount, server, started, done = std::move(done)]() {
+		const auto timer = weakTimer.lock();
+		if (!timer || *cancelled || !Core::App().domain().started()) {
 			return;
 		}
 		auto accountAlive = false;
@@ -1018,8 +1021,19 @@ void CheckServerOnline(
 	}
 
 	constexpr auto kMaxHttpBodySize = 4 * 1024 * 1024; // 4 MB cap
+	constexpr auto kMaxHttpReadMs = 10000;
+	QElapsedTimer deadline;
+	deadline.start();
 	QByteArray raw;
-	while (socket.waitForReadyRead(kCheckTimeoutMs)) {
+	while (true) {
+		const auto remaining = kMaxHttpReadMs - int(deadline.elapsed());
+		if (remaining <= 0) {
+			socket.abort();
+			return std::nullopt;
+		}
+		if (!socket.waitForReadyRead(std::min(kCheckTimeoutMs, remaining))) {
+			break;
+		}
 		raw += socket.readAll();
 		if (raw.size() > kMaxHttpBodySize) {
 			socket.abort();

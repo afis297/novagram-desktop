@@ -113,7 +113,7 @@ void SaveDeletedMarker(
 	bool localDeleted,
 	const Snapshot *snapshot = nullptr);
 bool DeleteDeletedRow(qint64 accountId, qint64 peerId, qint64 messageId);
-[[nodiscard]] QVector<DeletedRecord> AllDeletedRecords();
+[[nodiscard]] QVector<DeletedRecord> AllDeletedRecords(qint64 accountId = 0);
 [[nodiscard]] QVector<DeletedRecord> QueryDeleted(
 	qint64 accountId,
 	qint64 peerId,
@@ -138,7 +138,7 @@ bool DeleteEditedRevision(qint64 id);
 	const QString &search,
 	int offset,
 	int limit);
-[[nodiscard]] QVector<EditedRecord> AllEditedRecords();
+[[nodiscard]] QVector<EditedRecord> AllEditedRecords(qint64 accountId);
 [[nodiscard]] bool HasEdits(qint64 accountId, qint64 peerId, qint64 messageId);
 
 // UI viewers.

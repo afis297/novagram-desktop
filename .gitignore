@@ -67,13 +67,18 @@ cmake-build-debug/
 *.qsb
 
 # Local configuration files
-api_credentials.local.ps1
-api_credentials.local.sh
+api_credentials.local.*
 settings.local.json
 *.local.json
-.env
-.env.local
-.env.*.local
+.env*
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+*.keystore_password*
+*.log
+*.apk
 
 # Cursor IDE local settings (but keep .cursor/rules/)
 .cursor/*

@@ -248,7 +248,7 @@ bool Has(quint64 peerId, int64 msgId) {
 QByteArray ExportJson() {
 	QMutexLocker lock(&EditMutex());
 	EnsureMigrated();
-	const auto records = Archive::AllEditedRecords();
+	const auto records = Archive::AllEditedRecords(Account());
 	struct Group {
 		QJsonArray entries;
 	};

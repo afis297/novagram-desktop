@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_replies_list.h"
 
+#include "novagram/novagram_keep.h"
+#include "novagram/novagram_options.h"
 #include "apiwrap.h"
 #include "core/application.h"
 #include "data/data_changes.h"
@@ -970,6 +972,17 @@ void RepliesList::sendReadTillRequest() {
 	}
 	const auto api = &_history->session().api();
 	api->request(base::take(_readRequestId)).cancel();
+
+	const auto ghostScope = _history->peer->isUser()
+		? Novagram::Keep::Scope::User
+		: _history->peer->isBroadcast()
+		? Novagram::Keep::Scope::Channel
+		: Novagram::Keep::Scope::Group;
+	if (Novagram::OptionGhostReadMessages.value()
+		&& Novagram::Ghost::ShouldGhost(_history->peer->id.value, ghostScope)
+		&& !Novagram::IsGhostReadBypassed()) {
+		return;
+	}
 
 	_readRequestId = api->request(MTPmessages_ReadDiscussion(
 		_history->peer->input(),

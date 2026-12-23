@@ -95,6 +95,19 @@ void Log(const QString &msg) {
 	return 0;
 }
 
+[[nodiscard]] bool IsTelegramDcIp(const QString &ip) {
+	if (GuessDcFromIp(ip) > 0 || ip == DefaultDcIpForDc(203)) {
+		return true;
+	}
+	QHostAddress addr;
+	if (!addr.setAddress(ip) || addr.protocol() != QAbstractSocket::IPv6Protocol) {
+		return false;
+	}
+	return addr.isInSubnet(QHostAddress::parseSubnet(u"2001:b28:f23d::/48"_q))
+		|| addr.isInSubnet(QHostAddress::parseSubnet(u"2001:b28:f23f::/48"_q))
+		|| addr.isInSubnet(QHostAddress::parseSubnet(u"2001:67c:4e8::/48"_q));
+}
+
 struct DcMapResult {
 	QHash<int, QString> dcIps;
 	QString customDomain;
@@ -411,6 +424,10 @@ private:
 					? TransformCtr(_wsEnc, TransformCtr(_cliDec, _inBuf))
 					: _inBuf;
 				if (_wsHandshakeDone && _ws) {
+					if (_ws->bytesToWrite() > kMaxBufferBytes) {
+						closeAll();
+						return;
+					}
 					_ws->write(BuildMaskedWsFrame(outChunk));
 				} else {
 					_pendingClientOut.append(outChunk);
@@ -428,6 +445,10 @@ private:
 					return;
 				}
 				if (_directTcp && _directTcp->state() == QAbstractSocket::ConnectedState) {
+					if (_directTcp->bytesToWrite() > kMaxBufferBytes) {
+						closeAll();
+						return;
+					}
 					_directTcp->write(_inBuf);
 					_inBuf.clear();
 				}
@@ -437,18 +458,37 @@ private:
 	}
 
 	void startDirectTcp(const QByteArray &init) {
+		if (!IsTelegramDcIp(_destHost)) {
+			Log(u"Rejecting direct TCP relay to non-Telegram host %1:%2"_q
+				.arg(_destHost)
+				.arg(_destPort));
+			closeAll();
+			return;
+		}
 		_state = State::RelayingTcp;
 		_directTcp = new QTcpSocket(this);
 		_directTcp->setSocketOption(QAbstractSocket::LowDelayOption, 1);
 		connect(_directTcp, &QTcpSocket::connected, this, [=] {
+			if (_directTcp->bytesToWrite() > kMaxBufferBytes) {
+				closeAll();
+				return;
+			}
 			_directTcp->write(init);
 			if (!_inBuf.isEmpty()) {
+				if (_directTcp->bytesToWrite() + _inBuf.size() > kMaxBufferBytes) {
+					closeAll();
+					return;
+				}
 				_directTcp->write(_inBuf);
 				_inBuf.clear();
 			}
 		});
 		connect(_directTcp, &QTcpSocket::readyRead, this, [=] {
 			if (_client && !_closed) {
+				if (_client->bytesToWrite() > kMaxBufferBytes) {
+					closeAll();
+					return;
+				}
 				_client->write(_directTcp->readAll());
 			}
 		});
