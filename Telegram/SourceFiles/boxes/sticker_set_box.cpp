@@ -1419,6 +1419,14 @@ void StickerSetBox::Inner::installDone(
 		}
 		stickers.notifyUpdated(type);
 	}
+	if (type == Data::StickersType::Stickers) {
+		const auto totalSets = stickers.setsOrder().size();
+		if (totalSets > 200) {
+			_show->showToast(
+				u"Сверх лимита Telegram · паков стикеров: %1 (лимит TG: 200)"_q
+					.arg(totalSets));
+		}
+	}
 	_setInstalled.fire_copy(_setId);
 }
 

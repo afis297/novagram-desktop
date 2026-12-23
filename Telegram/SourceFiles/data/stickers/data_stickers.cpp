@@ -438,12 +438,20 @@ void Stickers::addSavedGif(
 	_savedGifs.push_front(document);
 	const auto session = &document->session();
 	const auto limits = Data::PremiumLimits(session);
-	if (_savedGifs.size() > limits.gifsCurrent()) {
+	const auto gifLimit = limits.gifsCurrent();
+	if (_savedGifs.size() > gifLimit) {
+		const auto totalGifs = _savedGifs.size();
 		_savedGifs.pop_back();
-		MaybeShowPremiumToast(
-			show,
-			SavedGifsToast(limits),
-			LimitsPremiumRef("saved_gifs"));
+		if (show) {
+			show->showToast(u"Сверх лимита Telegram · GIF: %1 (лимит TG: %2)"_q
+				.arg(totalGifs)
+				.arg(gifLimit));
+		} else {
+			MaybeShowPremiumToast(
+				show,
+				SavedGifsToast(limits),
+				LimitsPremiumRef("saved_gifs"));
+		}
 	}
 	session->local().writeSavedGifs();
 
