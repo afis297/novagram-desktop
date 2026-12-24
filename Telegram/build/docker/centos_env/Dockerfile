@@ -1141,6 +1141,7 @@ RUN <<EOF
 patch -p1 -d /usr/lib64/gobject-introspection -i $PWD/patches/gobject-introspection.patch
 rm -rf patches
 EOF
+RUN --mount=type=cache,target=/var/cache/dnf dnf -y install sqlite-devel
 
 ENV CARGO_HOME=/usr/src/tdesktop/.cargo
 ENV CCACHE_DISABLE=true
