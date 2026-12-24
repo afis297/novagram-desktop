@@ -66,6 +66,20 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 	return parts;
 }
 
+[[nodiscard]] int ParseSuffixNumber(const QString &normTag, const QString &prefix) {
+	const auto dash = normTag.indexOf('-');
+	if (dash < 0) {
+		return 0;
+	}
+	const auto suffix = normTag.mid(dash + 1).toLower();
+	if (!suffix.startsWith(prefix)) {
+		return 0;
+	}
+	bool ok = false;
+	const auto num = suffix.mid(prefix.size()).toInt(&ok);
+	return ok ? num : 0;
+}
+
 [[nodiscard]] bool IsNewerTag(
 		const QString &remoteTag,
 		bool remotePrerelease,
@@ -81,16 +95,23 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 			return rv > lv;
 		}
 	}
+	const auto normRemote = NormalizeTag(remoteTag);
+	const auto normLocal = NormalizeTag(localVersion);
+	const auto remoteNg = ParseSuffixNumber(normRemote, u"ng"_q);
+	const auto localNg = ParseSuffixNumber(normLocal, u"ng"_q);
+	if (remoteNg > 0 && remoteNg > localNg) {
+		return true;
+	}
 	if (remotePrerelease) {
-		const auto norm = NormalizeTag(remoteTag);
 		if (!localCommit.isEmpty()
 			&& localCommit.size() >= 7
-			&& norm.contains(localCommit.left(7), Qt::CaseInsensitive)) {
+			&& normRemote.contains(localCommit.left(7), Qt::CaseInsensitive)) {
 			return false;
 		}
-		return norm != NormalizeTag(localVersion);
+		return normRemote.compare(normLocal, Qt::CaseInsensitive) != 0;
 	}
-	return false;
+	return normRemote.compare(normLocal, Qt::CaseInsensitive) != 0
+		&& !normRemote.isEmpty();
 }
 
 [[nodiscard]] QString ParseExpectedSha256(
