@@ -121,6 +121,7 @@ jobs:
           else
             API_ARGS="-D TDESKTOP_API_TEST=ON"
           fi
+          mkdir -p "$CCACHE_DIR"
           docker run --rm \
             -u "$(id -u)" \
             -v "$PWD:/usr/src/tdesktop" \
