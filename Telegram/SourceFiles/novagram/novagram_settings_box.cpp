@@ -1377,6 +1377,11 @@ void FillGeneral(
 		u"Unlimited folders & pins"_q,
 		u"Локальные папки и закрепы сверх ограничений."_q,
 		u"Extra local folders and pinned chats."_q);
+	AddToggle(container, isRu, OptionUnlimitedSavedGifs,
+		u"GIF без лимитов (локально)"_q,
+		u"Unlimited saved GIFs (local)"_q,
+		u"Не удалять старые GIF сверх лимита Telegram."_q,
+		u"Keep old GIFs locally above the Telegram limit."_q);
 
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
