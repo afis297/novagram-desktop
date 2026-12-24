@@ -40,6 +40,7 @@ extern base::options::toggle OptionToSWarningAcknowledged;
 extern base::options::option<QString> OptionLocalEmojiStatus;
 extern base::options::toggle OptionDeletedGhostIcon;
 extern base::options::toggle OptionUnlimitedLocalFolders;
+extern base::options::toggle OptionUnlimitedSavedGifs;
 extern base::options::toggle OptionFiltersEnabled;
 extern base::options::toggle OptionFiltersInChats;
 extern base::options::toggle OptionFiltersCaseInsensitive;

@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "mtproto/mtproto_config.h"
+#include "novagram/novagram_options.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
@@ -441,12 +442,15 @@ void Stickers::addSavedGif(
 	const auto gifLimit = limits.gifsCurrent();
 	if (_savedGifs.size() > gifLimit) {
 		const auto totalGifs = _savedGifs.size();
-		_savedGifs.pop_back();
+		const auto unlimited = Novagram::OptionUnlimitedSavedGifs.value();
+		if (!unlimited) {
+			_savedGifs.pop_back();
+		}
 		if (show) {
 			show->showToast(u"Сверх лимита Telegram · GIF: %1 (лимит TG: %2)"_q
 				.arg(totalGifs)
 				.arg(gifLimit));
-		} else {
+		} else if (!unlimited) {
 			MaybeShowPremiumToast(
 				show,
 				SavedGifsToast(limits),

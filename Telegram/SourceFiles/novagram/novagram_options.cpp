@@ -179,6 +179,12 @@ base::options::toggle OptionUnlimitedLocalFolders({
 	.defaultValue = true,
 });
 
+base::options::toggle OptionUnlimitedSavedGifs({
+	.id = "unlimited-saved-gifs",
+	.name = "Unlimited saved GIFs (local, above Telegram limit)",
+	.defaultValue = true,
+});
+
 base::options::toggle OptionFiltersEnabled({
 	.id = "filters-enabled",
 	.name = "Message filters",
