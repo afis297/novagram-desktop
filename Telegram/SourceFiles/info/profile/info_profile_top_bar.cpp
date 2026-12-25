@@ -1182,7 +1182,9 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		_actions->add(message);
 	}
 	const auto notInChats = !sublist && !topic && channel && !channel->amIn();
-	const auto news = notInChats && Api::UsesNewsSubscription(channel);
+	const auto news = notInChats
+		&& Api::UsesNewsSubscription(channel)
+		&& !Novagram::OptionChannelsToChatsFirst.value();
 	const auto canJoin = notInChats && !(news && channel->inNews());
 	if (canJoin) {
 		const auto text = news

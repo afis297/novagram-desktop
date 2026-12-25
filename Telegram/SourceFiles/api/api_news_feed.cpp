@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "novagram/novagram_options.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
@@ -235,6 +236,9 @@ constexpr auto kVisitBackgroundTimeout = 5 * 60 * crl::time(1000);
 } // namespace
 
 bool NewsAvailable(not_null<Main::Session*> session) {
+	if (Novagram::OptionHideNews.value()) {
+		return false;
+	}
 	const auto value = session->appConfig().get<QString>(
 		u"news_feed"_q,
 		u"enabled"_q);
@@ -247,7 +251,8 @@ rpl::producer<bool> NewsAvailableValue(not_null<Main::Session*> session) {
 	const auto weak = base::make_weak(session);
 	return rpl::merge(
 		session->appConfig().value(),
-		Data::AmPremiumValue(session) | rpl::to_empty
+		Data::AmPremiumValue(session) | rpl::to_empty,
+		Novagram::OptionHideNews.changes()
 	) | rpl::take_while([=] {
 		return weak != nullptr;
 	}) | rpl::map([=] {

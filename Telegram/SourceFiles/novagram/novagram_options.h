@@ -105,6 +105,8 @@ extern base::options::option<QString> OptionCfProxyDomain;
 extern base::options::toggle OptionCfWorkerEnabled;
 extern base::options::option<QString> OptionCfWorkerDomains;
 extern base::options::toggle OptionHideAllChatsTab;
+extern base::options::toggle OptionHideNews;
+extern base::options::toggle OptionChannelsToChatsFirst;
 extern base::options::toggle OptionBottomFolderTabs;
 extern base::options::toggle OptionClassicUi;
 extern base::options::toggle OptionDisableAnimations;

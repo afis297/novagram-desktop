@@ -1364,6 +1364,16 @@ void FillGeneral(
 		u"Hide «All Chats» tab"_q,
 		u"Работает, если есть другие папки."_q,
 		u"Works when custom folders exist."_q);
+	AddToggle(container, isRu, OptionChannelsToChatsFirst,
+		u"Сначала добавлять каналы в чаты"_q,
+		u"Add channels to Chats first"_q,
+		u"При вступлении по ссылке канал попадает в чаты, а не в новости."_q,
+		u"Joining a channel by link adds it to Chats instead of News."_q);
+	AddToggle(container, isRu, OptionHideNews,
+		u"Скрыть «Новости»"_q,
+		u"Hide «News»"_q,
+		u"Убирает пункт «Новости» из меню и панели каналов."_q,
+		u"Removes the News entry from the menu and channel bar."_q);
 	AddToggle(container, isRu, OptionBottomFolderTabs,
 		u"Вкладки папок внизу"_q,
 		u"Folder tabs at the bottom"_q,

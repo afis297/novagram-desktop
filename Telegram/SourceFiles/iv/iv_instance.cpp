@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/session_show.h"
 #include "main/main_session.h"
 #include "media/view/media_view_open_common.h"
+#include "novagram/novagram_options.h"
 #include "storage/storage_account.h"
 #include "ui/toast/toast.h"
 #include "ui/basic_click_handlers.h"
@@ -221,9 +222,11 @@ void JoinRichMessageChannel(
 		const auto channel = session->data().channel(channelId);
 		if (channel->isLoaded()) {
 			using Mode = ApiWrap::JoinChannelMode;
+			const auto toNews = channel->isBroadcast()
+				&& !Novagram::OptionChannelsToChatsFirst.value();
 			session->api().joinChannel(
 				channel,
-				channel->isBroadcast() ? Mode::News : Mode::Chats);
+				toNews ? Mode::News : Mode::Chats);
 		} else if (const auto username = ResolveNativeIvChannelUsername(
 				channel->username(),
 				parsed.username); !username.isEmpty()) {
@@ -1857,9 +1860,11 @@ void Instance::processJoinChannel(const QString &context) {
 		}
 		if (channel->isLoaded()) {
 			using Mode = ApiWrap::JoinChannelMode;
+			const auto toNews = channel->isBroadcast()
+				&& !Novagram::OptionChannelsToChatsFirst.value();
 			_shownSession->api().joinChannel(
 				channel,
-				channel->isBroadcast() ? Mode::News : Mode::Chats);
+				toNews ? Mode::News : Mode::Chats);
 		} else if (const auto username = ResolveNativeIvChannelUsername(
 				channel->username(),
 				parsed.username); !username.isEmpty()) {

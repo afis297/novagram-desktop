@@ -515,6 +515,18 @@ base::options::toggle OptionHideAllChatsTab({
 	.name = "Hide All Chats folder tab",
 });
 
+base::options::toggle OptionHideNews({
+	.id = "hide-news",
+	.name = "Hide News",
+});
+
+base::options::toggle OptionChannelsToChatsFirst({
+	.id = "channels-to-chats-first",
+	.name = "Add channels to Chats first",
+	.description = "Join broadcast channels to Chats instead of News.",
+	.defaultValue = true,
+});
+
 base::options::toggle OptionBottomFolderTabs({
 	.id = "bottom-folder-tabs",
 	.name = "Folder tabs at the bottom",

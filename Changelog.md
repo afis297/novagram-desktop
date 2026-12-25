@@ -2,6 +2,12 @@
 
 Кратко: что и зачем изменили. Новое сверху. Одна строка на изменение, без воды.
 
+## 2026-12-25 — числовые версии и настройки новостей
+
+- `novagram/novagram_updater.cpp`: сравнение версий `<upstream>.<N>[t]` по числовым частям, хвостовая `t` (тест) младше стабильной сборки того же номера; убрана логика `-ngN`.
+- `novagram/novagram_options.h/.cpp`, `novagram/novagram_settings_box.cpp`, `api/api_news_feed.cpp`: тумблеры «Сначала добавлять каналы в чаты» (по умолчанию вкл.) и «Скрыть «Новости»»; скрытие убирает пункт Newsfeed через `NewsAvailableValue`.
+- `window/window_session_controller.cpp`, `info/profile/*`, `iv/iv_instance.cpp`: вступление в вещательный канал по ссылке/профилю/IV идёт в чаты, пока включён `OptionChannelsToChatsFirst`; явные кнопки «Добавить в новости» не затронуты.
+
 ## 2026-12-19 — настройки NovaGram и раздел «Вне правил Telegram»
 
 - `novagram/novagram_settings_box.cpp`, `novagram/novagram_options.h/.cpp`: окно настроек переделано в сайдбар с поиском и отдельными страницами; ToS-рискованные функции (ghost, сохранение удалённых/правок, правила чатов, копирование protected, AdBlock, локальный Premium) вынесены на страницу «Вне правил Telegram» с заметкой о рисках и одноразовым предупреждением при первом входе (флаг `OptionToSWarningAcknowledged`, отмена возвращает на прежнюю страницу).

@@ -3251,7 +3251,9 @@ void ActionsFiller::addJoinChannelAction(
 		not_null<ChannelData*> channel) {
 	auto newsMode = Api::NewsAvailableValue(&channel->session())
 		| rpl::map([=](bool available) {
-			return available && channel->isBroadcast();
+			return available
+				&& channel->isBroadcast()
+				&& !Novagram::OptionChannelsToChatsFirst.value();
 		})
 		| rpl::start_spawning(_wrap->lifetime());
 	auto joinVisible = rpl::combine(
@@ -3269,9 +3271,11 @@ void ActionsFiller::addJoinChannelAction(
 		rpl::duplicate(joinVisible),
 		[=] {
 			using Mode = ApiWrap::JoinChannelMode;
+			const auto toNews = channel->isBroadcast()
+				&& !Novagram::OptionChannelsToChatsFirst.value();
 			channel->session().api().joinChannel(
 				channel,
-				channel->isBroadcast() ? Mode::News : Mode::Chats);
+				toNews ? Mode::News : Mode::Chats);
 		},
 		&st::infoIconAddMember);
 	_wrap->add(object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(

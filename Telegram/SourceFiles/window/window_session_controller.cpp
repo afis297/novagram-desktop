@@ -470,9 +470,11 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 						? peer->asChannel()
 						: nullptr) {
 					using Mode = ApiWrap::JoinChannelMode;
+					const auto toNews = channel->isBroadcast()
+						&& !Novagram::OptionChannelsToChatsFirst.value();
 					channel->session().api().joinChannel(
 						channel,
-						channel->isBroadcast() ? Mode::News : Mode::Chats);
+						toNews ? Mode::News : Mode::Chats);
 				} else {
 					showPeerByLinkResolved(peer, info);
 				}
