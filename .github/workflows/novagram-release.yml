@@ -115,7 +115,7 @@ jobs:
           docker tag "$ENV_REF" "$IMAGE_TAG"
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.run_id }}
@@ -141,12 +141,20 @@ jobs:
             -v "$PWD:/usr/src/tdesktop" \
             -v "$CCACHE_DIR:/var/cache/ccache" \
             -e CONFIG=Release \
+            -e CCACHE_MAXSIZE=6G \
             -e CCACHE_SLOPPINESS=pch_defines,time_macros \
             "$IMAGE_TAG" \
             env -u CCACHE_DISABLE /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
             -D CMAKE_BUILD_TYPE=Release \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             $API_ARGS
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.run_id }}
 
       - name: Package AppImage & SHA256SUMS
         run: |

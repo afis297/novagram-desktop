@@ -986,7 +986,7 @@ void Apply(Main::Session *session) {
 	}
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
-	const auto accountId = Archive::AccountFor(session);
+	const auto accountId = AccountFor(session);
 	auto &data = session->data();
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
 	for (const auto &[key, marker] : MarkersRef()) {
