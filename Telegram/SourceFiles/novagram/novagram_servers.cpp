@@ -547,7 +547,7 @@ void ApplyFetchedIdentity(
 }
 
 QString DefaultLogoPath() {
-	return u":/gui/art/logo_256.png"_q;
+	return u":/gui/art/logo_owpengram.png"_q;
 }
 
 QString TelegramLogoPath() {

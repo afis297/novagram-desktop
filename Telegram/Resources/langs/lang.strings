@@ -9568,8 +9568,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_novagram_server_host_hint" = "Адрес:порт (например, 1.2.3.4:2398)";
 "lng_novagram_server_telegram_name" = "Telegram";
 "lng_novagram_server_telegram_description" = "Официальная сеть Telegram.";
-"lng_novagram_server_official_name" = "NovaGram";
-"lng_novagram_server_official_description" = "Тестовый сервер NovaGram.";
+"lng_novagram_server_official_name" = "OwpenGram (тест)";
+"lng_novagram_server_official_description" = "Тестовый сервер OwpenGram.";
 "lng_novagram_server_add_title" = "Добавить сервер";
 "lng_novagram_server_edit_title" = "Редактировать сервер";
 "lng_novagram_server_logo" = "Иконка сервера (необязательно)";

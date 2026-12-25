@@ -8,6 +8,7 @@
 - `novagram/novagram_options.h/.cpp`, `novagram/novagram_settings_box.cpp`, `api/api_news_feed.cpp`: тумблеры «Сначала добавлять каналы в чаты» (по умолчанию вкл.) и «Скрыть «Новости»»; скрытие убирает пункт Newsfeed через `NewsAvailableValue`.
 - `window/window_session_controller.cpp`, `info/profile/*`, `iv/iv_instance.cpp`: вступление в вещательный канал по ссылке/профилю/IV идёт в чаты, пока включён `OptionChannelsToChatsFirst`; явные кнопки «Добавить в новости» не затронуты.
 - `Resources/qrc/telegram/telegram.qrc`, `Resources/Novagram/icons/logo_qr_novagram.png`: в центре QR-кода входа теперь актуальный логотип NovaGram вместо старого «>».
+- `lang.strings`, `novagram/novagram_servers.cpp`, `qrc/telegram/telegram.qrc`: унаследованный тестовый сервер `152.89.254.50:2398` подписан «OwpenGram (тест)» с логотипом OwpenGram, чтобы не выдавать его за сервер NovaGram.
 
 ## 2026-12-19 — настройки NovaGram и раздел «Вне правил Telegram»
 
