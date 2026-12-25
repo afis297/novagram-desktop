@@ -9,7 +9,7 @@
     <file alias="art/logo_256_debug.png">../../Novagram/icons/logo_debug_1024.png</file>
     <file alias="art/telegram_logo_256.png">../../Novagram/art/telegram_logo_256.png</file>
     <file alias="art/logo_256_no_margin.png">../../Novagram/art/logo_256_no_margin.png</file>
-    <file alias="art/logo_qr_big.png">../../Novagram/icons/logo_1024_qr_white.png</file>
+    <file alias="art/logo_qr_big.png">../../Novagram/icons/logo_qr_novagram.png</file>
     <file alias="art/themeimage.jpg">../../art/themeimage.jpg</file>
     <file alias="art/round_placeholder.jpg">../../art/round_placeholder.jpg</file>
     <file alias="art/cocoon.webp">../../art/cocoon.webp</file>
