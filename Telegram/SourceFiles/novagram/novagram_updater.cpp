@@ -52,9 +52,22 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 	return s;
 }
 
+[[nodiscard]] QString StripTestSuffix(const QString &version) {
+	auto s = version.trimmed();
+	if (s.endsWith(u"t"_q, Qt::CaseInsensitive)) {
+		s.chop(1);
+	}
+	return s;
+}
+
+[[nodiscard]] bool IsTestVersion(const QString &version) {
+	return version.trimmed().endsWith(u"t"_q, Qt::CaseInsensitive);
+}
+
 [[nodiscard]] QList<int> ParseVersionParts(const QString &version) {
 	QList<int> parts;
-	const auto core = NormalizeTag(version).split('-').first().split('+').first();
+	const auto core = StripTestSuffix(NormalizeTag(version))
+		.split('-').first().split('+').first();
 	for (const auto &seg : core.split('.')) {
 		bool ok = false;
 		const auto num = seg.toInt(&ok);
@@ -64,20 +77,6 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 		parts.append(num);
 	}
 	return parts;
-}
-
-[[nodiscard]] int ParseSuffixNumber(const QString &normTag, const QString &prefix) {
-	const auto dash = normTag.indexOf('-');
-	if (dash < 0) {
-		return 0;
-	}
-	const auto suffix = normTag.mid(dash + 1).toLower();
-	if (!suffix.startsWith(prefix)) {
-		return 0;
-	}
-	bool ok = false;
-	const auto num = suffix.mid(prefix.size()).toInt(&ok);
-	return ok ? num : 0;
 }
 
 [[nodiscard]] bool IsNewerTag(
@@ -95,13 +94,13 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 			return rv > lv;
 		}
 	}
-	const auto normRemote = NormalizeTag(remoteTag);
-	const auto normLocal = NormalizeTag(localVersion);
-	const auto remoteNg = ParseSuffixNumber(normRemote, u"ng"_q);
-	const auto localNg = ParseSuffixNumber(normLocal, u"ng"_q);
-	if (remoteNg > 0 && remoteNg > localNg) {
-		return true;
+	const auto remoteTest = IsTestVersion(remoteTag);
+	const auto localTest = IsTestVersion(localVersion);
+	if (remoteTest != localTest) {
+		return !remoteTest;
 	}
+	const auto normRemote = StripTestSuffix(NormalizeTag(remoteTag));
+	const auto normLocal = StripTestSuffix(NormalizeTag(localVersion));
 	if (remotePrerelease) {
 		if (!localCommit.isEmpty()
 			&& localCommit.size() >= 7
