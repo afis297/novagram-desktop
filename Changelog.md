@@ -9,6 +9,7 @@
 - `window/window_session_controller.cpp`, `info/profile/*`, `iv/iv_instance.cpp`: вступление в вещательный канал по ссылке/профилю/IV идёт в чаты, пока включён `OptionChannelsToChatsFirst`; явные кнопки «Добавить в новости» не затронуты.
 - `Resources/qrc/telegram/telegram.qrc`, `Resources/Novagram/icons/logo_qr_novagram.png`: в центре QR-кода входа теперь актуальный логотип NovaGram вместо старого «>».
 - `lang.strings`, `novagram/novagram_servers.cpp`, `qrc/telegram/telegram.qrc`: унаследованный тестовый сервер `152.89.254.50:2398` подписан «OwpenGram (тест)» с логотипом OwpenGram, чтобы не выдавать его за сервер NovaGram.
+- `novagram/novagram_settings_box.cpp`: исправлен SIGSEGV при смене темы в настройках — `RealChatPreview` больше не пересоздаёт `HistoryView::Element` внутри `BackgroundUpdate`, а перекрашивает `ChatStyle` на месте.
 
 ## 2026-12-19 — настройки NovaGram и раздел «Вне правил Telegram»
 

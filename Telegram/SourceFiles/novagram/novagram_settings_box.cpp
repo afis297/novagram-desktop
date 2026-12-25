@@ -1536,7 +1536,7 @@ public:
 		Window::Theme::Background()->updates(
 		) | rpl::on_next([=] {
 			_style->apply(_theme.get());
-			refresh();
+			update();
 		}, lifetime());
 
 		_session->data().viewRepaintRequest(
