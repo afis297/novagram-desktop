@@ -10,7 +10,7 @@
 - `Resources/qrc/telegram/telegram.qrc`, `Resources/Novagram/icons/logo_qr_novagram.png`: в центре QR-кода входа теперь актуальный логотип NovaGram вместо старого «>».
 - `lang.strings`, `novagram/novagram_servers.cpp`, `qrc/telegram/telegram.qrc`: унаследованный тестовый сервер `152.89.254.50:2398` подписан «OwpenGram (тест)» с логотипом OwpenGram, чтобы не выдавать его за сервер NovaGram.
 - `novagram/novagram_settings_box.cpp`: исправлен SIGSEGV при смене темы в настройках — `RealChatPreview` больше не пересоздаёт `HistoryView::Element` внутри `BackgroundUpdate`, а перекрашивает `ChatStyle` на месте.
-- `novagram/novagram_theme.cpp`: подписи вертикальных вкладок папок (`sideBarTextFg`/`sideBarTextFgActive`) в темах NovaGram теперь белые.
+- `novagram/novagram_theme.cpp`: подписи вертикальных вкладок папок (`sideBarTextFg`/`sideBarTextFgActive`) в темах NovaGram теперь цвета `s.fg` (для NovaGold — тёплый `#fff8dc`); `Telegram/lib_ui` `side_bar_button.cpp`: цвет цифр бейджа подбирается по контрасту с фоном (тёмный/светлый), чтобы не читались чёрным на тёмно-золотом.
 - `novagram/novagram_tags.cpp`: sync-сервер при занятом порту 24545 подбирает следующий свободный порт (до 16 попыток) и отдаёт его в QR/строке подключения — раньше вторая копия NovaGram показывала QR с чужим портом и телефон получал 403.
 - `data/data_emoji_statuses.cpp`: выбор эмодзи-статуса при включённом локальном Premium сохраняется в `OptionLocalEmojiStatus` и через LAN-синк уезжает на телефон, без запроса к серверу Telegram (`403 PREMIUM_ACCOUNT_REQUIRED`).
 
