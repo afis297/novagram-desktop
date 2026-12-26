@@ -12,6 +12,7 @@
 - `novagram/novagram_settings_box.cpp`: исправлен SIGSEGV при смене темы в настройках — `RealChatPreview` больше не пересоздаёт `HistoryView::Element` внутри `BackgroundUpdate`, а перекрашивает `ChatStyle` на месте.
 - `novagram/novagram_theme.cpp`: подписи вертикальных вкладок папок (`sideBarTextFg`/`sideBarTextFgActive`) в темах NovaGram теперь белые.
 - `novagram/novagram_tags.cpp`: sync-сервер при занятом порту 24545 подбирает следующий свободный порт (до 16 попыток) и отдаёт его в QR/строке подключения — раньше вторая копия NovaGram показывала QR с чужим портом и телефон получал 403.
+- `data/data_emoji_statuses.cpp`: выбор эмодзи-статуса при включённом локальном Premium сохраняется в `OptionLocalEmojiStatus` и через LAN-синк уезжает на телефон, без запроса к серверу Telegram (`403 PREMIUM_ACCOUNT_REQUIRED`).
 
 ## 2026-12-19 — настройки NovaGram и раздел «Вне правил Telegram»
 

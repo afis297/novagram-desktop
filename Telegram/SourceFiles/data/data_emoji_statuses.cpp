@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
+#include "core/application.h"
 #include "data/stickers/data_stickers.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
@@ -19,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "data/data_wall_paper.h"
 #include "main/main_session.h"
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_tags.h"
 #include "ui/controls/tabbed_search.h"
 
 namespace Data {
@@ -509,6 +512,13 @@ void EmojiStatuses::set(
 		api.request(base::take(requestId)).cancel();
 	}
 	peer->setEmojiStatus(id, until);
+	if (peer->isSelf() && Novagram::OptionLocalPremium.value()) {
+		Novagram::OptionLocalEmojiStatus.set(
+			id ? QString::number(id.documentId) : QString());
+		Novagram::Tags::TouchSettingsTimestamp();
+		Core::App().saveSettingsDelayed();
+		return;
+	}
 	const auto send = [&](auto &&request) {
 		requestId = api.request(
 			std::move(request)
