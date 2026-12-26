@@ -446,10 +446,20 @@ bool SyncServer::start(quint16 port) {
 		connect(_server, &QTcpServer::newConnection, this, &SyncServer::onNewConnection);
 	}
 	_port = port;
-	const auto ok = _server->listen(QHostAddress::AnyIPv4, _port);
+	auto ok = _server->listen(QHostAddress::AnyIPv4, _port);
+	if (!ok && _server->serverError() == QAbstractSocket::AddressInUseError) {
+		constexpr auto kPortAttempts = 16;
+		for (auto i = 1; i < kPortAttempts && !ok; ++i) {
+			if (port + i > 65535) {
+				break;
+			}
+			_port = quint16(port + i);
+			ok = _server->listen(QHostAddress::AnyIPv4, _port);
+		}
+	}
 	addLog(ok
 		? u"Сервер запущен на %1:%2"_q.arg(localAddress()).arg(_port)
-		: u"Ошибка запуска сервера на порту %1: %2"_q.arg(_port).arg(_server->errorString()));
+		: u"Ошибка запуска сервера на порту %1: %2"_q.arg(port).arg(_server->errorString()));
 	if (ok && !_syncTimer) {
 		_lastAutoSyncMs = QDateTime::currentMSecsSinceEpoch();
 		_syncTimer = new QTimer(this);

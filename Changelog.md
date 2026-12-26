@@ -11,6 +11,7 @@
 - `lang.strings`, `novagram/novagram_servers.cpp`, `qrc/telegram/telegram.qrc`: унаследованный тестовый сервер `152.89.254.50:2398` подписан «OwpenGram (тест)» с логотипом OwpenGram, чтобы не выдавать его за сервер NovaGram.
 - `novagram/novagram_settings_box.cpp`: исправлен SIGSEGV при смене темы в настройках — `RealChatPreview` больше не пересоздаёт `HistoryView::Element` внутри `BackgroundUpdate`, а перекрашивает `ChatStyle` на месте.
 - `novagram/novagram_theme.cpp`: подписи вертикальных вкладок папок (`sideBarTextFg`/`sideBarTextFgActive`) в темах NovaGram теперь белые.
+- `novagram/novagram_tags.cpp`: sync-сервер при занятом порту 24545 подбирает следующий свободный порт (до 16 попыток) и отдаёт его в QR/строке подключения — раньше вторая копия NovaGram показывала QR с чужим портом и телефон получал 403.
 
 ## 2026-12-19 — настройки NovaGram и раздел «Вне правил Telegram»
 
