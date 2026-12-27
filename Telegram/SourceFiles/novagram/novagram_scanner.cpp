@@ -121,7 +121,44 @@ void PruneOldScannerProxies() {
 	}
 }
 
-} // namespace
+[[nodiscard]] QString NormalizeHost(QString host) {
+	host = host.trimmed().toLower();
+	while (host.endsWith('.')) {
+		host.chop(1);
+	}
+	return host;
+}
+
+void FlushPendingAlive() {
+	if (gPendingAlive.empty()) {
+		return;
+	}
+	auto batch = std::exchange(gPendingAlive, {});
+	auto list = Core::App().settings().proxy().list();
+	auto indexByKey = std::map<QString, size_t>();
+	for (size_t i = 0; i < list.size(); ++i) {
+		indexByKey.emplace(
+			NormalizeHost(list[i].host) + u':' + QString::number(list[i].port),
+			i);
+	}
+	bool changed = false;
+	for (auto &aliveProxy : batch) {
+		const auto key = NormalizeHost(aliveProxy.host) + u':' + QString::number(aliveProxy.port);
+		if (const auto it = indexByKey.find(key); it != indexByKey.end()) {
+			auto &existing = list[it->second];
+			existing.lastPingMs = aliveProxy.lastPingMs;
+			existing.lastCheck = aliveProxy.lastCheck;
+			changed = true;
+		} else {
+			indexByKey.emplace(key, list.size());
+			list.push_back(std::move(aliveProxy));
+			changed = true;
+		}
+	}
+	if (changed) {
+		Core::App().settings().proxy().setList(std::move(list));
+	}
+}
 
 int DeduplicateProxies() {
 	auto list = Core::App().settings().proxy().list();
@@ -295,45 +332,6 @@ bool Engine::removeSource(const QString &url) {
 
 bool Engine::isScanning() const {
 	return _scanning;
-}
-
-[[nodiscard]] QString NormalizeHost(QString host) {
-	host = host.trimmed().toLower();
-	while (host.endsWith('.')) {
-		host.chop(1);
-	}
-	return host;
-}
-
-void FlushPendingAlive() {
-	if (gPendingAlive.empty()) {
-		return;
-	}
-	auto batch = std::exchange(gPendingAlive, {});
-	auto list = Core::App().settings().proxy().list();
-	auto indexByKey = std::map<QString, size_t>();
-	for (size_t i = 0; i < list.size(); ++i) {
-		indexByKey.emplace(
-			NormalizeHost(list[i].host) + u':' + QString::number(list[i].port),
-			i);
-	}
-	bool changed = false;
-	for (auto &aliveProxy : batch) {
-		const auto key = NormalizeHost(aliveProxy.host) + u':' + QString::number(aliveProxy.port);
-		if (const auto it = indexByKey.find(key); it != indexByKey.end()) {
-			auto &existing = list[it->second];
-			existing.lastPingMs = aliveProxy.lastPingMs;
-			existing.lastCheck = aliveProxy.lastCheck;
-			changed = true;
-		} else {
-			indexByKey.emplace(key, list.size());
-			list.push_back(std::move(aliveProxy));
-			changed = true;
-		}
-	}
-	if (changed) {
-		Core::App().settings().proxy().setList(std::move(list));
-	}
 }
 
 void Engine::stopScan() {
