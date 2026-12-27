@@ -8,8 +8,99 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QJsonValue>
 #include <QtCore/QSet>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <optional>
 
 namespace Novagram::KeepDetail {
+
+[[nodiscard]] inline qint64 JsonInt64(const QJsonValue &value) {
+	if (value.isString()) {
+		return value.toString().toLongLong();
+	} else if (value.isDouble()) {
+		const auto number = value.toDouble();
+		constexpr auto kInt64Limit = 9223372036854775808.0;
+		if (!std::isfinite(number)) {
+			return 0;
+		} else if (number >= kInt64Limit) {
+			return std::numeric_limits<qint64>::max();
+		} else if (number <= -kInt64Limit) {
+			return std::numeric_limits<qint64>::min();
+		}
+		return qint64(number);
+	} else if (value.isBool()) {
+		return value.toBool() ? 1 : 0;
+	}
+	return 0;
+}
+
+[[nodiscard]] inline bool IsDigitsOnly(const QString &value) {
+	return !value.isEmpty() && std::all_of(value.begin(), value.end(), [](QChar ch) {
+		return ch >= u'0' && ch <= u'9';
+	});
+}
+
+// Per-account local emoji status encoded in OptionLocalEmojiStatus as
+// "<userId>:<docId>;..." where docId == 0 records an explicit clear.
+// Legacy bare "<docId>" (no ':') is still accepted on read.
+[[nodiscard]] inline std::optional<quint64> ParseLocalEmojiStatus(
+		const QString &raw,
+		quint64 userId) {
+	const auto trimmed = raw.trimmed();
+	if (trimmed.isEmpty()) {
+		return std::nullopt;
+	}
+	if (!trimmed.contains(':')) {
+		if (IsDigitsOnly(trimmed)) {
+			bool ok = false;
+			const auto id = trimmed.toULongLong(&ok);
+			if (ok && id > 0) {
+				return id;
+			}
+		}
+		return std::nullopt;
+	}
+	const auto prefix = QString::number(userId) + u':';
+	for (const auto &entry : trimmed.split(';', Qt::SkipEmptyParts)) {
+		if (!entry.startsWith(prefix)) {
+			continue;
+		}
+		const auto val = entry.mid(prefix.size()).trimmed();
+		if (val.isEmpty() || val == u"0"_q) {
+			return 0ULL;
+		}
+		if (IsDigitsOnly(val)) {
+			bool ok = false;
+			const auto id = val.toULongLong(&ok);
+			if (ok) {
+				return id;
+			}
+		}
+		return std::nullopt;
+	}
+	return std::nullopt;
+}
+
+[[nodiscard]] inline QString UpdateLocalEmojiStatus(
+		const QString &raw,
+		quint64 userId,
+		quint64 docId) {
+	const auto prefix = QString::number(userId) + u':';
+	QStringList out;
+	if (raw.contains(':')) {
+		for (const auto &entry : raw.split(';', Qt::SkipEmptyParts)) {
+			const auto trimmed = entry.trimmed();
+			if (!trimmed.isEmpty() && !trimmed.startsWith(prefix)) {
+				out.append(trimmed);
+			}
+		}
+	}
+	out.append(prefix + QString::number(docId));
+	return out.join(';');
+}
 
 [[nodiscard]] inline QString ToWirePeerId(quint64 id) {
 	const auto shift = id >> 48;

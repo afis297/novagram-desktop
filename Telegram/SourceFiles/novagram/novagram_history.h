@@ -65,6 +65,16 @@ struct DeletedRecord {
 	Snapshot snapshot;
 };
 
+struct DeletedMarkerRow {
+	qint64 accountId = 0;
+	qint64 peerId = 0;
+	qint64 messageId = 0;
+	qint64 topicId = 0;
+	qint64 markerTs = 0;
+	bool localDeleted = false;
+	bool hasContent = false;
+};
+
 struct EditedRecord {
 	qint64 id = 0;
 	qint64 accountId = 0;
@@ -101,9 +111,12 @@ void RemoveDeletedMediaFiles(
 	qint64 accountId,
 	qint64 peerId,
 	qint64 messageId);
+void PruneDeletedMediaDir(qint64 maxBytes = 500LL * 1024 * 1024);
 
 // SQLite storage (tdata/novagram_history.db).
 void Initialize();
+void BeginBatch();
+void EndBatch();
 void SaveDeletedMarker(
 	qint64 accountId,
 	qint64 peerId,
@@ -112,7 +125,7 @@ void SaveDeletedMarker(
 	qint64 markerTs,
 	bool localDeleted,
 	const Snapshot *snapshot = nullptr);
-bool DeleteDeletedRow(qint64 accountId, qint64 peerId, qint64 messageId);
+[[nodiscard]] QVector<DeletedMarkerRow> AllDeletedMarkers(qint64 accountId = 0);
 [[nodiscard]] QVector<DeletedRecord> AllDeletedRecords(qint64 accountId = 0);
 [[nodiscard]] QVector<DeletedRecord> QueryDeleted(
 	qint64 accountId,

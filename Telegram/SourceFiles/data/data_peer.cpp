@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "novagram/novagram_privacy.h"
 #include "novagram/novagram_options.h"
+#include "novagram/novagram_keep_util.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_sensitive_content.h"
@@ -1623,10 +1624,13 @@ void PeerData::setEmojiStatus(EmojiStatusId emojiStatusId, TimeId until) {
 }
 
 EmojiStatusId PeerData::emojiStatusId() const {
-	if (isSelf() && Novagram::OptionLocalPremium.value()) {
-		const auto local = Novagram::OptionLocalEmojiStatus.value().toULongLong();
-		if (local != 0) {
-			return EmojiStatusId{ DocumentId(local) };
+	if (isSelf()
+		&& Novagram::OptionLocalPremium.value()
+		&& !_emojiStatusId.collectible) {
+		if (const auto local = Novagram::KeepDetail::ParseLocalEmojiStatus(
+				Novagram::OptionLocalEmojiStatus.value(),
+				session().userId().bare)) {
+			return *local ? EmojiStatusId{ DocumentId(*local) } : EmojiStatusId{};
 		}
 	}
 	return _emojiStatusId;

@@ -7,18 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: 'Build channel (test = artifact/nightly, release = GitHub Release)'
+        description: 'Build channel (test = artifact/nightly; releases run only on v* tags)'
         required: true
         type: choice
         default: test
         options:
           - test
-          - release
-      include_other_platforms:
-        description: 'Also build Windows and macOS (for beta testers)'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -29,7 +23,7 @@ concurrency:
 
 jobs:
   build-linux:
-    name: Linux x86_64 (${{ (startsWith(github.ref, 'refs/tags/v') || inputs.channel == 'release') && 'release' || 'test' }})
+    name: Linux x86_64 (${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'test' }})
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
@@ -37,7 +31,7 @@ jobs:
       actions: write
       packages: write
     env:
-      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.channel == 'release' }}
+      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
       IMAGE_TAG: tdesktop:centos_env
 
     steps:
@@ -49,8 +43,8 @@ jobs:
       - name: Setup poetry & ccache
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xz-utils fuse libfuse2
-          curl -sSL https://install.python-poetry.org | python3 -
+          sudo apt-get install -y --no-install-recommends xz-utils fuse libfuse2 python3-pip
+          python3 -m pip install --user --break-system-packages poetry==2.1.1
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "CCACHE_DIR=$RUNNER_TEMP/.tdesktop-cache" >> "$GITHUB_ENV"
           cd Telegram/build/docker/centos_env
@@ -115,10 +109,11 @@ jobs:
           docker tag "$ENV_REF" "$IMAGE_TAG"
 
       - name: Restore ccache
+        id: restore-ccache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.run_id }}
+          key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.sha }}
           restore-keys: ${{ runner.OS }}-novagram-desktop-ccache-
 
       - name: Build NovaGram Desktop
@@ -150,11 +145,11 @@ jobs:
             $API_ARGS
 
       - name: Save ccache
-        if: always()
+        if: success() && steps.restore-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.run_id }}
+          key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.sha }}
 
       - name: Package AppImage & SHA256SUMS
         run: |
@@ -183,12 +178,12 @@ jobs:
           Categories=Network;InstantMessaging;
           EOF
           ICON="$(find Telegram/Resources/art -maxdepth 2 -name 'icon256.png' | head -n 1)"
-          if [ -n "$ICON" ]; then
-            cp "$ICON" AppDir/novagram.png
-          else
-            printf '\x89PNG\r\n\x1a\n' > AppDir/novagram.png
-          fi
-          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          test -n "$ICON" || { echo "Missing icon256.png under Telegram/Resources/art"; exit 1; }
+          cp "$ICON" AppDir/novagram.png
+          APPIMAGETOOL_VER="1.9.1"
+          APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VER}/appimagetool-x86_64.AppImage"
+          echo "${APPIMAGETOOL_SHA256}  appimagetool" | sha256sum -c -
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "dist/$OUT_NAME"
           (cd dist && sha256sum "$OUT_NAME" > SHA256SUMS)
@@ -212,10 +207,11 @@ jobs:
       - name: Detect prerelease tag
         if: env.IS_RELEASE == 'true' && startsWith(github.ref, 'refs/tags/v')
         run: |
-          case "${GITHUB_REF_NAME,,}" in
-            *-alpha*|*-beta*|*-rc*|*-nightly*|*t) echo "IS_PRERELEASE=true" >> "$GITHUB_ENV" ;;
-            *) echo "IS_PRERELEASE=false" >> "$GITHUB_ENV" ;;
-          esac
+          if [[ "${GITHUB_REF_NAME,,}" =~ ^v[0-9]+(\.[0-9]+)*t$|-(alpha|beta|rc|nightly) ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Publish GitHub Release
         if: env.IS_RELEASE == 'true' && startsWith(github.ref, 'refs/tags/v')

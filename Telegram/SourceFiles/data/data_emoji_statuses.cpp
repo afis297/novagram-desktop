@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "data/data_wall_paper.h"
 #include "main/main_session.h"
+#include "novagram/novagram_keep_util.h"
 #include "novagram/novagram_options.h"
 #include "novagram/novagram_tags.h"
 #include "ui/controls/tabbed_search.h"
@@ -512,9 +513,15 @@ void EmojiStatuses::set(
 		api.request(base::take(requestId)).cancel();
 	}
 	peer->setEmojiStatus(id, until);
-	if (peer->isSelf() && Novagram::OptionLocalPremium.value()) {
+	// Never downgrade a collectible status to a plain local document id.
+	if (peer->isSelf()
+		&& Novagram::OptionLocalPremium.value()
+		&& !id.collectible) {
 		Novagram::OptionLocalEmojiStatus.set(
-			id ? QString::number(id.documentId) : QString());
+			Novagram::KeepDetail::UpdateLocalEmojiStatus(
+				Novagram::OptionLocalEmojiStatus.value(),
+				peer->session().userId().bare,
+				id ? quint64(id.documentId) : 0ULL));
 		Novagram::Tags::TouchSettingsTimestamp();
 		Core::App().saveSettingsDelayed();
 		return;

@@ -60,23 +60,94 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 	return s;
 }
 
+[[nodiscard]] bool IsNightlyTag(const QString &tag) {
+	return tag.contains(u"-nightly-"_q, Qt::CaseInsensitive)
+		|| tag.endsWith(u"-nightly"_q, Qt::CaseInsensitive);
+}
+
 [[nodiscard]] bool IsTestVersion(const QString &version) {
 	return version.trimmed().endsWith(u"t"_q, Qt::CaseInsensitive);
 }
 
-[[nodiscard]] QList<int> ParseVersionParts(const QString &version) {
+struct ParsedVersion {
 	QList<int> parts;
-	const auto core = StripTestSuffix(NormalizeTag(version))
-		.split('-').first().split('+').first();
+	int ng = 0; // legacy -ng<N> suffix, >0 when present
+	bool prerelease = false;
+	bool nightly = false;
+	QString normalized;
+};
+
+[[nodiscard]] ParsedVersion ParseVersion(const QString &tag, bool ghPrerelease) {
+	ParsedVersion out;
+	const auto norm = NormalizeTag(tag);
+	const auto stripped = StripTestSuffix(norm);
+	out.normalized = stripped;
+	out.nightly = IsNightlyTag(norm);
+	out.prerelease = ghPrerelease || IsTestVersion(norm) || out.nightly;
+	const auto dash = stripped.indexOf('-');
+	const auto core = (dash >= 0 ? stripped.left(dash) : stripped)
+		.split('+').first();
 	for (const auto &seg : core.split('.')) {
 		bool ok = false;
 		const auto num = seg.toInt(&ok);
 		if (!ok) {
 			break;
 		}
-		parts.append(num);
+		out.parts.append(num);
 	}
-	return parts;
+	if (dash >= 0) {
+		static const auto kNgRe = QRegularExpression(
+			u"^-ng(\\d+)(?:[^\\d]|$)"_q,
+			QRegularExpression::CaseInsensitiveOption);
+		const auto m = kNgRe.match(stripped.mid(dash));
+		if (m.hasMatch()) {
+			out.ng = m.captured(1).toInt();
+		}
+	}
+	return out;
+}
+
+// Release rank on the same 3-part upstream base:
+// legacy -ng<N> (0) < bare upstream (1) < <upstream>.<N> (2).
+[[nodiscard]] int VersionGroup(const ParsedVersion &v) {
+	if (v.ng > 0) {
+		return 0;
+	}
+	return (v.parts.size() > 3) ? 2 : 1;
+}
+
+[[nodiscard]] int CompareParsedVersions(
+		const ParsedVersion &a,
+		const ParsedVersion &b) {
+	for (auto i = 0; i < 3; ++i) {
+		const auto av = (i < a.parts.size()) ? a.parts[i] : 0;
+		const auto bv = (i < b.parts.size()) ? b.parts[i] : 0;
+		if (av != bv) {
+			return (av > bv) ? 1 : -1;
+		}
+	}
+	const auto ga = VersionGroup(a);
+	const auto gb = VersionGroup(b);
+	if (ga != gb) {
+		return (ga > gb) ? 1 : -1;
+	}
+	if (ga == 0 && a.ng != b.ng) {
+		return (a.ng > b.ng) ? 1 : -1;
+	}
+	if (ga == 2) {
+		const auto count = std::max(a.parts.size(), b.parts.size());
+		for (auto i = 3; i < count; ++i) {
+			const auto av = (i < a.parts.size()) ? a.parts[i] : 0;
+			const auto bv = (i < b.parts.size()) ? b.parts[i] : 0;
+			if (av != bv) {
+				return (av > bv) ? 1 : -1;
+			}
+		}
+	}
+	if (a.prerelease != b.prerelease) {
+		return a.prerelease ? -1 : 1;
+	}
+	return 0;
 }
 
 [[nodiscard]] bool IsNewerTag(
@@ -84,33 +155,22 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 		bool remotePrerelease,
 		const QString &localVersion,
 		const QString &localCommit) {
-	const auto r = ParseVersionParts(remoteTag);
-	const auto l = ParseVersionParts(localVersion);
-	const auto count = std::max(r.size(), l.size());
-	for (auto i = 0; i < count; ++i) {
-		const auto rv = (i < r.size()) ? r[i] : 0;
-		const auto lv = (i < l.size()) ? l[i] : 0;
-		if (rv != lv) {
-			return rv > lv;
-		}
+	const auto r = ParseVersion(remoteTag, remotePrerelease);
+	const auto l = ParseVersion(localVersion, false);
+	const auto cmp = CompareParsedVersions(r, l);
+	if (cmp != 0) {
+		return cmp > 0;
 	}
-	const auto remoteTest = IsTestVersion(remoteTag);
-	const auto localTest = IsTestVersion(localVersion);
-	if (remoteTest != localTest) {
-		return !remoteTest;
-	}
-	const auto normRemote = StripTestSuffix(NormalizeTag(remoteTag));
-	const auto normLocal = StripTestSuffix(NormalizeTag(localVersion));
-	if (remotePrerelease) {
+	if (r.prerelease) {
 		if (!localCommit.isEmpty()
 			&& localCommit.size() >= 7
-			&& normRemote.contains(localCommit.left(7), Qt::CaseInsensitive)) {
+			&& r.normalized.contains(localCommit.left(7), Qt::CaseInsensitive)) {
 			return false;
 		}
-		return normRemote.compare(normLocal, Qt::CaseInsensitive) != 0;
+		return r.nightly
+			&& r.normalized.compare(l.normalized, Qt::CaseInsensitive) != 0;
 	}
-	return normRemote.compare(normLocal, Qt::CaseInsensitive) != 0
-		&& !normRemote.isEmpty();
+	return false;
 }
 
 [[nodiscard]] QString ParseExpectedSha256(
@@ -149,34 +209,25 @@ constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
 	return req;
 }
 
-[[nodiscard]] QString Sha256File(const QString &path) {
-	QFile f(path);
-	if (!f.open(QIODevice::ReadOnly)) {
-		return {};
+[[nodiscard]] QString FindAurHelper() {
+	if (!QStandardPaths::findExecutable(u"paru"_q).isEmpty()) {
+		return u"paru"_q;
 	}
-	QCryptographicHash hash(QCryptographicHash::Sha256);
-	QByteArray buf(256 * 1024, Qt::Uninitialized);
-	while (true) {
-		const auto n = f.read(buf.data(), buf.size());
-		if (n < 0) {
-			return {};
-		}
-		if (n == 0) {
-			break;
-		}
-		hash.addData(QByteArrayView(buf.constData(), n));
+	if (!QStandardPaths::findExecutable(u"yay"_q).isEmpty()) {
+		return u"yay"_q;
 	}
-	return QString::fromLatin1(hash.result().toHex()).toLower();
+	return {};
 }
 
 void LaunchAurUpgrade(Fn<void(bool ok, QString message)> done) {
-	const auto hasParu = !QStandardPaths::findExecutable(u"paru"_q).isEmpty();
-	const auto hasYay = !QStandardPaths::findExecutable(u"yay"_q).isEmpty();
-	const auto cmd = hasParu
-		? u"paru -Syu novagram-desktop-bin"_q
-		: hasYay
-		? u"yay -Syu novagram-desktop-bin"_q
-		: u"paru -Syu novagram-desktop-bin"_q;
+	const auto helper = FindAurHelper();
+	if (helper.isEmpty()) {
+		if (done) {
+			done(false, u"Не найден paru или yay для обновления из AUR"_q);
+		}
+		return;
+	}
+	const auto cmd = helper + u" -Syu novagram-desktop-bin"_q;
 	const auto shellCmd = cmd
 		+ u"; echo; read -r -p 'Press Enter to close...' _"_q;
 
@@ -243,10 +294,10 @@ void DownloadAndReplaceAppImage(
 			return;
 		}
 
-		const auto tmpPath = appImagePath + u".novagram-update.tmp"_q;
-		auto *outFile = new QFile(tmpPath);
+		auto outFile = std::make_shared<QSaveFile>(appImagePath);
+		outFile->setDirectWriteFallback(false);
 		if (!outFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			delete outFile;
+			outFile->cancelWriting();
 			nam->deleteLater();
 			if (done) done(false, u"Нет прав на запись рядом с AppImage"_q);
 			return;
@@ -254,6 +305,7 @@ void DownloadAndReplaceAppImage(
 		auto *imgReply = nam->get(MakeRequest(imageUrl));
 		auto written = std::make_shared<qint64>(0);
 		auto aborted = std::make_shared<bool>(false);
+		auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
 		QObject::connect(imgReply, &QNetworkReply::readyRead, nam, [=] {
 			if (*aborted) return;
 			const auto chunk = imgReply->readAll();
@@ -266,7 +318,9 @@ void DownloadAndReplaceAppImage(
 			if (outFile->write(chunk) != chunk.size()) {
 				*aborted = true;
 				imgReply->abort();
+				return;
 			}
+			hash->addData(chunk);
 		});
 		QObject::connect(
 			imgReply,
@@ -279,26 +333,22 @@ void DownloadAndReplaceAppImage(
 			});
 		QObject::connect(imgReply, &QNetworkReply::finished, nam, [=] {
 			imgReply->deleteLater();
-			outFile->close();
-			delete outFile;
-			const auto cleanup = [&] { QFile::remove(tmpPath); };
 			if (*aborted
 				|| imgReply->error() != QNetworkReply::NoError
 				|| !IsHttpsUrl(imgReply->url())) {
-				cleanup();
+				outFile->cancelWriting();
 				nam->deleteLater();
 				if (done) done(false, u"Ошибка загрузки AppImage"_q);
 				return;
 			}
-			const auto actualHash = Sha256File(tmpPath);
+			const auto actualHash = QString::fromLatin1(hash->result().toHex()).toLower();
 			if (actualHash.isEmpty() || actualHash != expectedHash) {
-				cleanup();
+				outFile->cancelWriting();
 				nam->deleteLater();
 				if (done) done(false, u"Ошибка проверки SHA-256 AppImage"_q);
 				return;
 			}
-			QFile::setPermissions(
-				tmpPath,
+			outFile->setPermissions(
 				QFileDevice::ReadOwner
 					| QFileDevice::WriteOwner
 					| QFileDevice::ExeOwner
@@ -306,17 +356,12 @@ void DownloadAndReplaceAppImage(
 					| QFileDevice::ExeGroup
 					| QFileDevice::ReadOther
 					| QFileDevice::ExeOther);
-			const auto backupPath = appImagePath + u".novagram-old.tmp"_q;
-			QFile::remove(backupPath);
-			QFile::rename(appImagePath, backupPath);
-			if (!QFile::rename(tmpPath, appImagePath)) {
-				QFile::rename(backupPath, appImagePath);
-				cleanup();
+			if (!outFile->commit()) {
+				outFile->cancelWriting();
 				nam->deleteLater();
 				if (done) done(false, u"Не удалось заменить AppImage"_q);
 				return;
 			}
-			QFile::remove(backupPath);
 			nam->deleteLater();
 			if (done) done(true, u"Обновлено, перезапуск…"_q);
 			QProcess::startDetached(
@@ -369,8 +414,12 @@ QString InstallModeLabel(InstallMode mode, bool isRu) {
 	switch (mode) {
 	case InstallMode::AppImage:
 		return u"AppImage"_q;
-	case InstallMode::Aur:
-		return u"AUR (paru)"_q;
+	case InstallMode::Aur: {
+		const auto helper = FindAurHelper();
+		return helper.isEmpty()
+			? u"AUR"_q
+			: u"AUR (%1)"_q.arg(helper);
+	}
 	case InstallMode::Manual:
 		return isRu ? u"Ручная установка"_q : u"Manual install"_q;
 	}
@@ -391,7 +440,7 @@ void CheckForUpdates(bool beta, Fn<void(CheckResult)> done) {
 		}
 		const auto raw = reply->read(kMaxApiBytes + 1);
 		if (raw.size() > kMaxApiBytes) {
-			res.error = u"Response too large"_q;
+			res.error = u"Ответ сервера слишком большой"_q;
 			if (done) done(res);
 			return;
 		}
@@ -403,17 +452,26 @@ void CheckForUpdates(bool beta, Fn<void(CheckResult)> done) {
 			return;
 		}
 		res.ok = true;
+		bool hasBest = false;
+		ParsedVersion bestVersion;
 		for (const auto &v : doc.array()) {
 			const auto obj = v.toObject();
 			if (obj.value(u"draft"_q).toBool()) {
 				continue;
 			}
-			const auto prerelease = obj.value(u"prerelease"_q).toBool();
+			const auto tag = obj.value(u"tag_name"_q).toString();
+			const auto prerelease = obj.value(u"prerelease"_q).toBool()
+				|| IsTestVersion(tag)
+				|| IsNightlyTag(tag);
 			if (!beta && prerelease) {
 				continue;
 			}
+			const auto parsed = ParseVersion(tag, prerelease);
+			if (hasBest && CompareParsedVersions(parsed, bestVersion) <= 0) {
+				continue;
+			}
 			UpdateInfo info;
-			info.tag = obj.value(u"tag_name"_q).toString();
+			info.tag = tag;
 			info.title = obj.value(u"name"_q).toString();
 			info.prerelease = prerelease;
 			const auto html = QUrl(obj.value(u"html_url"_q).toString());
@@ -442,7 +500,8 @@ void CheckForUpdates(bool beta, Fn<void(CheckResult)> done) {
 				BuildInfo::Version(),
 				BuildInfo::Commit());
 			res.info = info;
-			break;
+			bestVersion = parsed;
+			hasBest = true;
 		}
 		if (done) done(res);
 	});

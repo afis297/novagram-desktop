@@ -32,7 +32,6 @@ This file is part of Novagram Desktop Client.
 #include <sqlite3.h>
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
 
 namespace Novagram::Archive {
@@ -44,6 +43,8 @@ QMutex &DbMutex() {
 }
 
 sqlite3 *gDb = nullptr;
+int gBatchDepth = 0;
+bool gInTransaction = false;
 
 QString DbPath() {
 	return DataFilePath(u"novagram_history.db"_q);
@@ -150,29 +151,9 @@ private:
 	bool _ok = false;
 };
 
-[[nodiscard]] qint64 JsonId(const QJsonValue &value) {
-	if (value.isString()) {
-		return value.toString().toLongLong();
-	} else if (value.isDouble()) {
-		const auto number = value.toDouble();
-		constexpr auto kInt64Limit = 9223372036854775808.0;
-		if (!std::isfinite(number)) {
-			return 0;
-		} else if (number >= kInt64Limit) {
-			return std::numeric_limits<qint64>::max();
-		} else if (number <= -kInt64Limit) {
-			return std::numeric_limits<qint64>::min();
-		}
-		return qint64(number);
-	} else if (value.isBool()) {
-		return value.toBool() ? 1 : 0;
-	}
-	return 0;
-}
-
 [[nodiscard]] qint32 JsonInt32(const QJsonValue &value) {
 	return qint32(std::clamp<qint64>(
-		JsonId(value),
+		KeepDetail::JsonInt64(value),
 		std::numeric_limits<qint32>::min(),
 		std::numeric_limits<qint32>::max()));
 }
@@ -497,18 +478,18 @@ QJsonObject ToJson(const Snapshot &snapshot) {
 
 Snapshot FromJson(const QJsonObject &json) {
 	auto result = Snapshot();
-	result.accountId = JsonId(json.value(u"u"_q));
-	result.peerId = JsonId(json.value(u"p"_q));
-	result.messageId = JsonId(json.value(u"m"_q));
-	result.topicId = JsonId(json.value(u"tp"_q));
-	result.groupedId = JsonId(json.value(u"g"_q));
-	result.fromId = JsonId(json.value(u"f"_q));
+	result.accountId = KeepDetail::JsonInt64(json.value(u"u"_q));
+	result.peerId = KeepDetail::JsonInt64(json.value(u"p"_q));
+	result.messageId = KeepDetail::JsonInt64(json.value(u"m"_q));
+	result.topicId = KeepDetail::JsonInt64(json.value(u"tp"_q));
+	result.groupedId = KeepDetail::JsonInt64(json.value(u"g"_q));
+	result.fromId = KeepDetail::JsonInt64(json.value(u"f"_q));
 	result.date = JsonInt32(json.value(u"dt"_q));
 	result.editDate = JsonInt32(json.value(u"ed"_q));
 	result.views = JsonInt32(json.value(u"vw"_q));
 	result.forwards = JsonInt32(json.value(u"fw"_q));
-	result.out = JsonId(json.value(u"o"_q)) != 0;
-	result.post = JsonId(json.value(u"pst"_q)) != 0;
+	result.out = KeepDetail::JsonInt64(json.value(u"o"_q)) != 0;
+	result.post = KeepDetail::JsonInt64(json.value(u"pst"_q)) != 0;
 	result.postAuthor = json.value(u"pa"_q).toString();
 	result.text = json.value(u"x"_q).toString();
 	if (json.value(u"ent"_q).isArray()) {
@@ -528,14 +509,14 @@ Snapshot FromJson(const QJsonObject &json) {
 	result.mediaDuration = std::max(0, JsonInt32(json.value(u"dur"_q)));
 	result.mediaWidth = std::max(0, JsonInt32(json.value(u"w"_q)));
 	result.mediaHeight = std::max(0, JsonInt32(json.value(u"h"_q)));
-	result.fwdFromId = JsonId(json.value(u"fwdp"_q));
+	result.fwdFromId = KeepDetail::JsonInt64(json.value(u"fwdp"_q));
 	result.fwdName = json.value(u"fwdn"_q).toString();
 	result.fwdDate = JsonInt32(json.value(u"fwdd"_q));
 	result.fwdPostAuthor = json.value(u"fwda"_q).toString();
-	result.replyPeerId = JsonId(json.value(u"rpp"_q));
-	result.replyMessageId = JsonId(json.value(u"rpm"_q));
-	result.replyTopId = JsonId(json.value(u"rpt"_q));
-	result.replyForumTopic = JsonId(json.value(u"rpf"_q)) != 0;
+	result.replyPeerId = KeepDetail::JsonInt64(json.value(u"rpp"_q));
+	result.replyMessageId = KeepDetail::JsonInt64(json.value(u"rpm"_q));
+	result.replyTopId = KeepDetail::JsonInt64(json.value(u"rpt"_q));
+	result.replyForumTopic = KeepDetail::JsonInt64(json.value(u"rpf"_q)) != 0;
 	result.createdAt = JsonInt32(json.value(u"cr"_q));
 	if (!result.createdAt) {
 		result.createdAt = base::unixtime::now();
@@ -690,9 +671,73 @@ void RemoveDeletedMediaFiles(
 		MediaPrefix(accountId, peerId, messageId) });
 }
 
+void PruneDeletedMediaDir(qint64 maxBytes) {
+	if (maxBytes <= 0) {
+		return;
+	}
+	static auto pruneMutex = QMutex();
+	if (!pruneMutex.tryLock()) {
+		return;
+	}
+	const auto unlock = gsl::finally([] { pruneMutex.unlock(); });
+	auto entries = QDir(DeletedMediaDir()).entryInfoList(
+		QDir::Files | QDir::NoDotAndDotDot,
+		QDir::Time | QDir::Reversed);
+	qint64 total = 0;
+	for (const auto &entry : entries) {
+		total += entry.size();
+	}
+	if (total <= maxBytes) {
+		return;
+	}
+	const auto target = (maxBytes * 9) / 10;
+	const auto now = QDateTime::currentDateTimeUtc();
+	for (const auto &entry : entries) {
+		if (total <= target) {
+			break;
+		}
+		if (entry.fileName().endsWith(u".part"_q)
+			&& entry.lastModified().toUTC().secsTo(now) < 600) {
+			continue;
+		}
+		const auto size = entry.size();
+		if (QFile::remove(entry.absoluteFilePath())) {
+			total -= size;
+		}
+	}
+}
+
 void Initialize() {
 	QMutexLocker lock(&DbMutex());
 	EnsureOpenLocked();
+}
+
+void BeginBatch() {
+	QMutexLocker lock(&DbMutex());
+	auto *db = EnsureOpenLocked();
+	if (!db) {
+		return;
+	}
+	if (gBatchDepth == 0) {
+		char *error = nullptr;
+		if (sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, &error) == SQLITE_OK) {
+			gInTransaction = true;
+		} else if (error) {
+			sqlite3_free(error);
+		}
+	}
+	++gBatchDepth;
+}
+
+void EndBatch() {
+	QMutexLocker lock(&DbMutex());
+	if (gBatchDepth <= 0) {
+		return;
+	}
+	if (--gBatchDepth == 0 && gInTransaction && gDb) {
+		gInTransaction = false;
+		Exec(gDb, "COMMIT");
+	}
 }
 
 void SaveDeletedMarker(
@@ -794,24 +839,50 @@ void SaveDeletedMarker(
 	}
 }
 
-bool DeleteDeletedRow(qint64 accountId, qint64 peerId, qint64 messageId) {
+QVector<DeletedMarkerRow> AllDeletedMarkers(qint64 accountId) {
 	QMutexLocker lock(&DbMutex());
+	auto result = QVector<DeletedMarkerRow>();
 	auto *db = EnsureOpenLocked();
 	if (!db) {
-		return false;
+		return result;
 	}
-	auto stmt = Statement(db,
-		"DELETE FROM deleted_messages "
-		"WHERE account_id = ? AND peer_id = ? AND message_id = ?");
+	constexpr auto kSelectCols =
+		"SELECT account_id, peer_id, message_id, topic_id, marker_ts, local_deleted, "
+		"CASE WHEN local_deleted = 0 AND json_valid(snapshot) AND ("
+		"COALESCE(json_extract(snapshot, '$.x'), '') != '' "
+		"OR (json_type(snapshot, '$.ent') = 'array' AND json_array_length(json_extract(snapshot, '$.ent')) > 0) "
+		"OR COALESCE(json_extract(snapshot, '$.mp'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.mt'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.mk'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.mname'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.mime'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.dur'), 0) > 0 "
+		"OR COALESCE(json_extract(snapshot, '$.w'), 0) > 0 "
+		"OR COALESCE(json_extract(snapshot, '$.h'), 0) > 0 "
+		"OR COALESCE(json_extract(snapshot, '$.fwdn'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.fwda'), '') != '' "
+		"OR COALESCE(json_extract(snapshot, '$.rpm'), 0) != 0"
+		") THEN 1 ELSE 0 END "
+		"FROM deleted_messages";
+	auto stmt = accountId
+		? Statement(db, QByteArray(kSelectCols) + " WHERE account_id = ?")
+		: Statement(db, QByteArray(kSelectCols));
 	if (!stmt.ok()) {
-		return false;
+		return result;
 	}
-	stmt.bindInt(1, accountId);
-	stmt.bindInt(2, peerId);
-	stmt.bindInt(3, messageId);
-	const auto result = stmt.done() && sqlite3_changes(db) > 0;
-	if (result) {
-		RemoveDeletedMediaFiles(accountId, peerId, messageId);
+	if (accountId) {
+		stmt.bindInt(1, accountId);
+	}
+	while (stmt.step()) {
+		result.push_back(DeletedMarkerRow{
+			.accountId = sqlite3_column_int64(stmt.get(), 0),
+			.peerId = sqlite3_column_int64(stmt.get(), 1),
+			.messageId = sqlite3_column_int64(stmt.get(), 2),
+			.topicId = sqlite3_column_int64(stmt.get(), 3),
+			.markerTs = sqlite3_column_int64(stmt.get(), 4),
+			.localDeleted = (sqlite3_column_int64(stmt.get(), 5) != 0),
+			.hasContent = (sqlite3_column_int64(stmt.get(), 6) != 0),
+		});
 	}
 	return result;
 }
@@ -870,8 +941,16 @@ QVector<DeletedRecord> QueryDeleted(
 		binds.push_back({ index++, topicId });
 	}
 	if (!search.trimmed().isEmpty()) {
-		sql += u" AND snapshot LIKE ? ESCAPE '\\'"_q;
-		binds.push_back({ index++, u"%"_q + EscapeLike(search.trimmed()) + u"%"_q });
+		const auto pattern = u"%"_q + EscapeLike(search.trimmed()) + u"%"_q;
+		sql += u" AND ((json_valid(snapshot) AND ("
+			"COALESCE(json_extract(snapshot, '$.x'), '') LIKE ? ESCAPE '\\' "
+			"OR COALESCE(json_extract(snapshot, '$.mname'), '') LIKE ? ESCAPE '\\' "
+			"OR COALESCE(json_extract(snapshot, '$.fwdn'), '') LIKE ? ESCAPE '\\' "
+			"OR COALESCE(json_extract(snapshot, '$.pa'), '') LIKE ? ESCAPE '\\')) "
+			"OR (NOT json_valid(snapshot) AND snapshot LIKE ? ESCAPE '\\'))"_q;
+		for (auto i = 0; i < 5; ++i) {
+			binds.push_back({ index++, pattern });
+		}
 	}
 	sql += u" ORDER BY message_id DESC"_q;
 	if (limit > 0) {
@@ -1104,8 +1183,16 @@ QVector<EditedRecord> QueryEdits(
 		binds.push_back({ index++, messageId });
 	}
 	if (!search.trimmed().isEmpty()) {
-		sql += u" AND snapshot LIKE ? ESCAPE '\\'"_q;
-		binds.push_back({ index++, u"%"_q + EscapeLike(search.trimmed()) + u"%"_q });
+		const auto pattern = u"%"_q + EscapeLike(search.trimmed()) + u"%"_q;
+		sql += u" AND ((json_valid(snapshot) AND ("
+			"COALESCE(json_extract(snapshot, '$.x'), '') LIKE ? ESCAPE '\\' "
+			"OR COALESCE(json_extract(snapshot, '$.mname'), '') LIKE ? ESCAPE '\\' "
+			"OR COALESCE(json_extract(snapshot, '$.fwdn'), '') LIKE ? ESCAPE '\\' "
+			"OR COALESCE(json_extract(snapshot, '$.pa'), '') LIKE ? ESCAPE '\\')) "
+			"OR (NOT json_valid(snapshot) AND snapshot LIKE ? ESCAPE '\\'))"_q;
+		for (auto i = 0; i < 5; ++i) {
+			binds.push_back({ index++, pattern });
+		}
 	}
 	sql += u" ORDER BY id DESC"_q;
 	if (limit > 0) {

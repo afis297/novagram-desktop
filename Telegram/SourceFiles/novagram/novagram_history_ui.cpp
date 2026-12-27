@@ -123,7 +123,7 @@ enum class BoxMode {
 	if (kind == u"voice"_q) {
 		return (isRu ? u"Голосовое сообщение"_q : u"Voice message"_q) + suffix;
 	} else if (kind == u"round"_q) {
-		return (isRu ? u"Видеосообщение (кружочек)"_q : u"Video message"_q) + suffix;
+		return (isRu ? u"Видеосообщение"_q : u"Video message"_q) + suffix;
 	} else if (kind == u"photo"_q) {
 		return isRu ? u"Фото"_q : u"Photo"_q;
 	} else if (kind == u"image"_q) {
@@ -489,24 +489,24 @@ void HistoryBox::addMedia(const Snapshot &snapshot, const QString &kind) {
 		snapshot.messageId);
 	if (file.isEmpty()) {
 		auto missing = _isRu
-			? u"Медиа не сохранено (файл отсутствует)"_q
-			: u"Media was not saved (file is missing)"_q;
+			? u"Файл медиа не найден"_q
+			: u"Media file not found"_q;
 		if (kind == u"voice"_q) {
 			missing = _isRu
-				? u"Голосовое не сохранено (файл отсутствует)"_q
-				: u"Voice message was not saved (file is missing)"_q;
+				? u"Файл голосового не найден"_q
+				: u"Voice message file not found"_q;
 		} else if (kind == u"round"_q) {
 			missing = _isRu
-				? u"Видеосообщение не сохранено (файл отсутствует)"_q
-				: u"Video message was not saved (file is missing)"_q;
+				? u"Файл видеосообщения не найден"_q
+				: u"Video message file not found"_q;
 		} else if (kind == u"photo"_q) {
 			missing = _isRu
-				? u"Фото не сохранено (файл отсутствует)"_q
-				: u"Photo was not saved (file is missing)"_q;
+				? u"Файл фото не найден"_q
+				: u"Photo file not found"_q;
 		} else if (kind == u"image"_q) {
 			missing = _isRu
-				? u"Изображение не сохранено (файл отсутствует)"_q
-				: u"Image was not saved (file is missing)"_q;
+				? u"Файл изображения не найден"_q
+				: u"Image file not found"_q;
 		}
 		const auto label = _rows->add(
 			object_ptr<Ui::FlatLabel>(

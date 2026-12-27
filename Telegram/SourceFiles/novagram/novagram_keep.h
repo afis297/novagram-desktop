@@ -76,10 +76,10 @@ void Save();
 void BeginBatch();
 void EndBatch();
 
-void MarkKept(FullMsgId id);
-void MarkLocalDeleted(FullMsgId id);
-[[nodiscard]] bool IsKept(FullMsgId id);
-[[nodiscard]] bool IsLocallyDeleted(FullMsgId id);
+void MarkKept(FullMsgId id, qint64 accountId = 0);
+void MarkLocalDeleted(FullMsgId id, qint64 accountId = 0);
+[[nodiscard]] bool IsKept(FullMsgId id, qint64 accountId = 0);
+[[nodiscard]] bool IsLocallyDeleted(FullMsgId id, qint64 accountId = 0);
 
 // Text content of a kept message. It lets the desktop restore a deleted
 // message after a restart even though the server no longer returns it.
@@ -89,22 +89,23 @@ void StoreContent(
 	qint32 date,
 	quint64 from,
 	bool out,
-	bool post);
+	bool post,
+	qint64 accountId = 0);
 
 // Stores a full snapshot (text with entities, media metadata, forward/reply,
 // topic/group, views, etc.) for a kept deleted message.
 void StoreItem(HistoryItem *item);
 void StoreSnapshot(FullMsgId id, const Archive::Snapshot &snapshot);
-[[nodiscard]] bool HasForPeer(quint64 peerId);
+[[nodiscard]] bool HasForPeer(quint64 peerId, qint64 accountId = 0);
 void ShowDeletedBox(
 	not_null<Window::SessionController*> controller,
 	quint64 peerId,
 	qint64 topicId = 0);
-int ClearForPeer(quint64 peerId, qint64 topicId = -1);
+int ClearForPeer(quint64 peerId, qint64 topicId = -1, qint64 accountId = 0);
 
 // Compact JSON: {"deleted":[{"p":"<peer>","m":<msg>,"t":<ts>}],"localDeleted":[...]}
-[[nodiscard]] QJsonObject ExportJson();
-int MergeJson(const QJsonObject &json);
+[[nodiscard]] QJsonObject ExportJson(qint64 accountId = 0);
+int MergeJson(const QJsonObject &json, qint64 accountId = 0);
 
 // Applies stored markers to a loaded session: kept messages are marked as
 // deleted, tombstones are removed from the chat and from the local storage.
@@ -140,11 +141,16 @@ int MergeJson(const QByteArray &json);
 namespace Novagram::EditHistory {
 
 void Load();
-void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate);
+void Record(
+	quint64 peerId,
+	int64 msgId,
+	const QString &oldText,
+	TimeId editDate,
+	qint64 accountId = 0);
 void RecordItem(HistoryItem *item);
-[[nodiscard]] bool Has(quint64 peerId, int64 msgId);
-[[nodiscard]] QByteArray ExportJson();
-int MergeJson(const QByteArray &json);
+[[nodiscard]] bool Has(quint64 peerId, int64 msgId, qint64 accountId = 0);
+[[nodiscard]] QByteArray ExportJson(qint64 accountId = 0);
+int MergeJson(const QByteArray &json, qint64 accountId = 0);
 void ShowBox(
 	not_null<Window::SessionController*> controller,
 	quint64 peerId,

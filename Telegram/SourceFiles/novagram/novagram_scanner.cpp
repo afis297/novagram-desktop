@@ -36,7 +36,10 @@ constexpr auto kThreeDaysSeconds = 3 * 86400;
 constexpr auto kMaxConcurrentChecks = 32;
 constexpr auto kMaxCandidates = 5000;
 constexpr auto kCheckTimeoutMs = 2000;
+constexpr size_t kAliveFlushBatchSize = 20;
 QPointer<QObject> gScanScope;
+std::vector<MTP::ProxyData> gPendingAlive;
+std::set<QString> gKnownProxyKeys;
 
 [[nodiscard]] bool IsDisallowedScannerHost(const QString &host) {
 	if (host.compare(u"localhost"_q, Qt::CaseInsensitive) == 0
@@ -116,16 +119,6 @@ void PruneOldScannerProxies() {
 	if (list.size() != wasCount) {
 		Core::App().settings().proxy().setList(std::move(list));
 	}
-}
-
-namespace {
-
-[[nodiscard]] QString NormalizeHost(QString host) {
-	host = host.trimmed().toLower();
-	while (host.endsWith('.')) {
-		host.chop(1);
-	}
-	return host;
 }
 
 } // namespace
@@ -304,12 +297,53 @@ bool Engine::isScanning() const {
 	return _scanning;
 }
 
+[[nodiscard]] QString NormalizeHost(QString host) {
+	host = host.trimmed().toLower();
+	while (host.endsWith('.')) {
+		host.chop(1);
+	}
+	return host;
+}
+
+void FlushPendingAlive() {
+	if (gPendingAlive.empty()) {
+		return;
+	}
+	auto batch = std::exchange(gPendingAlive, {});
+	auto list = Core::App().settings().proxy().list();
+	auto indexByKey = std::map<QString, size_t>();
+	for (size_t i = 0; i < list.size(); ++i) {
+		indexByKey.emplace(
+			NormalizeHost(list[i].host) + u':' + QString::number(list[i].port),
+			i);
+	}
+	bool changed = false;
+	for (auto &aliveProxy : batch) {
+		const auto key = NormalizeHost(aliveProxy.host) + u':' + QString::number(aliveProxy.port);
+		if (const auto it = indexByKey.find(key); it != indexByKey.end()) {
+			auto &existing = list[it->second];
+			existing.lastPingMs = aliveProxy.lastPingMs;
+			existing.lastCheck = aliveProxy.lastCheck;
+			changed = true;
+		} else {
+			indexByKey.emplace(key, list.size());
+			list.push_back(std::move(aliveProxy));
+			changed = true;
+		}
+	}
+	if (changed) {
+		Core::App().settings().proxy().setList(std::move(list));
+	}
+}
+
 void Engine::stopScan() {
 	_scanning = false;
 	++_scanGeneration;
 	_candidates.clear();
 	_currentCandidateIndex = 0;
 	_activeSockets = 0;
+	FlushPendingAlive();
+	gKnownProxyKeys.clear();
 	if (gScanScope) {
 		delete gScanScope.data();
 		gScanScope = nullptr;
@@ -356,6 +390,12 @@ void Engine::startScan(
 	_activeSockets = 0;
 	_aliveFound = 0;
 	_totalTested = 0;
+	gPendingAlive.clear();
+	gKnownProxyKeys.clear();
+	for (const auto &existing : Core::App().settings().proxy().list()) {
+		gKnownProxyKeys.insert(
+			NormalizeHost(existing.host) + u':' + QString::number(existing.port));
+	}
 
 	if (_onLog) {
 		_onLog(u"Запуск сканирования MTProto-прокси..."_q);
@@ -539,6 +579,8 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 			testCandidate(_candidates[next]);
 		} else if (_activeSockets == 0) {
 			_scanning = false;
+			FlushPendingAlive();
+			gKnownProxyKeys.clear();
 			if (_onLog) {
 				_onLog(u"Сканирование завершено. Доступно: %1 из %2."_q
 					.arg(_aliveFound)
@@ -568,19 +610,8 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 		aliveProxy.lastCheck = base::unixtime::now();
 		aliveProxy.source = 1;
 
-		auto list = Core::App().settings().proxy().list();
-		bool found = false;
-		const auto normAlive = NormalizeHost(aliveProxy.host);
-		for (auto &existing : list) {
-			if (NormalizeHost(existing.host) == normAlive && existing.port == aliveProxy.port) {
-				existing.lastPingMs = pingMs;
-				existing.lastCheck = aliveProxy.lastCheck;
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
-			list.push_back(aliveProxy);
+		const auto key = NormalizeHost(aliveProxy.host) + u':' + QString::number(aliveProxy.port);
+		if (gKnownProxyKeys.insert(key).second) {
 			_aliveFound++;
 			if (_onLog) {
 				_onLog(u"MTProto %1:%2 — %3 мс"_q
@@ -589,7 +620,10 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 					.arg(pingMs));
 			}
 		}
-		Core::App().settings().proxy().setList(std::move(list));
+		gPendingAlive.push_back(std::move(aliveProxy));
+		if (gPendingAlive.size() >= kAliveFlushBatchSize) {
+			FlushPendingAlive();
+		}
 
 		proceedNext();
 	});

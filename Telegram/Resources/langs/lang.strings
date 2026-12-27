@@ -931,7 +931,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_theme_novagram" = "NovaGram";
 "lng_settings_novagram_section" = "NovaGram";
 "lng_settings_novagram_theme" = "Тёмная тема NovaGram";
-"lng_settings_novagram_theme_about" = "Глубокая сине-чёрная палитра с фиолетовым акцентом. Шрифты не встроены: установите Inter и Space Grotesk в системе для идеального отображения.";
+"lng_settings_novagram_theme_about" = "Тёмная сине-чёрная палитра с фиолетовым акцентом. Шрифты Inter и Space Grotesk не встроены, их нужно установить в системе.";
 "lng_settings_novagram_font_body" = "Шрифт чатов: Inter";
 "lng_settings_novagram_font_titles" = "Шрифт заголовков: Space Grotesk";
 "lng_settings_novagram_font_system" = "Системный шрифт";
@@ -947,9 +947,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_passcode_mega_panic" = "Mega Panic-код (полное уничтожение)";
 "lng_settings_passcode_duress_set" = "Установлен";
 "lng_settings_passcode_duress_unset" = "Не установлен";
-"lng_settings_passcode_duress_about" = "Коды экстренной защиты вводятся на экране блокировки вместо основного код-пароля. Приложение делает вид, что введён неверный пароль, но в фоновом режиме немедленно выполняет очистку: Panic-код выходит из всех аккаунтов и стирает локальные чаты; Mega Panic-код дополнительно стирает всё локальное хранилище tdata и сбрасывает клиент до первоначального состояния. Для смены кода потребуется ввести текущий код-пароль; чтобы удалить код, сохраните пустое поле.";
-"lng_settings_passcode_panic_about" = "При вводе вместо код-пароля разлогинивает все аккаунты, удаляет локальные кэши чатов и ключи. На экране блокировки отображается ошибка неверного пароля; при последующем вводе настоящего пароля откроется пустой клиент.";
-"lng_settings_passcode_mega_panic_about" = "Выполняет всё, что делает Panic-код, и дополнительно безвозвратно удаляет всё локальное хранилище и сам код-пароль. При следующем запуске откроется абсолютно чистое приложение, как после первой установки.";
+"lng_settings_passcode_duress_about" = "Экстренные коды вводятся на экране блокировки вместо основного код-пароля. Приложение показывает ошибку неверного пароля, но в фоне выполняет очистку. Panic-код выходит из всех аккаунтов и стирает локальные чаты. Mega Panic-код дополнительно удаляет tdata и сбрасывает клиент. Для смены введите текущий код-пароль. Чтобы удалить код, сохраните пустое поле.";
+"lng_settings_passcode_panic_about" = "При вводе вместо код-пароля выходит из всех аккаунтов, удаляет локальные кэши чатов и ключи. На экране блокировки появится ошибка неверного пароля. После ввода настоящего пароля откроется пустой клиент.";
+"lng_settings_passcode_mega_panic_about" = "Выполняет то же, что и Panic-код, и дополнительно безвозвратно удаляет локальное хранилище и сам код-пароль. При следующем запуске приложение откроется как после первой установки.";
 "lng_settings_duress_current" = "Текущий код-пароль";
 "lng_settings_duress_new" = "Новый код";
 "lng_settings_duress_repeat" = "Повторите новый код";
@@ -9557,7 +9557,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_novagram_server_selection_title" = "Выбор сервера";
 "lng_novagram_server_add" = "Добавить сервер";
-"lng_novagram_server_endpoint_short" = "{host} · Порт {port}";
+"lng_novagram_server_endpoint_short" = "{host}:{port}";
 "lng_novagram_server_official_badge" = "официальный";
 "lng_novagram_server_latency_short" = "{latency} мс";
 "lng_novagram_server_join" = "Подключиться";
@@ -9578,8 +9578,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_novagram_server_name" = "Название сервера";
 "lng_novagram_server_host" = "IP-адрес";
 "lng_novagram_server_port" = "Порт";
-"lng_novagram_server_rsa_key" = "Открытый ключ RSA (необязательно)";
-"lng_novagram_server_rsa_key_hint" = "Формат PEM. Оставьте пустым для стандартного ключа NovaGram.";
+"lng_novagram_server_rsa_key" = "Открытый ключ RSA";
+"lng_novagram_server_rsa_key_hint" = "Обязателен, формат PEM.";
 "lng_novagram_server_rsa_key_invalid" = "Неверный открытый ключ RSA. Используйте формат PEM.";
 "lng_novagram_server_description" = "Описание";
 "lng_novagram_server_endpoint" = "IP: {host}  Порт: {port}";
@@ -9604,13 +9604,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_novagram_tg_link_no_account" = "Ссылка ведёт в официальную сеть Telegram. Войдите в аккаунт Telegram в этом приложении.";
 "lng_novagram_tg_link_switch_account" = "Ссылка ведёт в официальную сеть Telegram. Переключитесь на аккаунт Telegram.";
 "lng_novagram_owpg_other_server" = "Эта ссылка относится к серверу, к которому вы не подключены:";
-"lng_owp_e2ee_title" = "Сквозное шифрование (E2EE)";
-"lng_owp_e2ee_menu" = "Сквозное шифрование (E2EE)";
+"lng_owp_e2ee_title" = "Сквозное шифрование";
+"lng_owp_e2ee_menu" = "Сквозное шифрование";
 "lng_owp_e2ee_menu_ready" = "Сквозное шифрование (включено)";
 "lng_owp_e2ee_menu_pending" = "Сквозное шифрование (ожидание ответа)";
 "lng_owp_e2ee_status_none" = "Сообщения в этом чате отправляются обычным текстом. Настройте общий ключ вне Telegram, чтобы сервер не имел доступа к переписке с {user}.";
 "lng_owp_e2ee_status_pending" = "Отправьте пригласительный код собеседнику {user} через любой защищённый канал вне Telegram, а затем вставьте полученный ответный код.";
-"lng_owp_e2ee_status_ready" = "Сообщения в этом чате защищены сквозным шифрованием (E2EE). Сервер хранит только зашифрованные данные.";
+"lng_owp_e2ee_status_ready" = "Сообщения в этом чате защищены сквозным шифрованием. Сервер хранит только зашифрованные данные.";
 "lng_owp_e2ee_create" = "Создать код приглашения";
 "lng_owp_e2ee_invite_about" = "Пригласительный код для {user}. Он содержит ваш публичный ключ и общий секрет. Не пересылайте его обычными сообщениями Telegram.";
 "lng_owp_e2ee_reply_about" = "Ответный код для {user}. Передайте его собеседнику вне Telegram, чтобы он смог расшифровывать ваши сообщения.";

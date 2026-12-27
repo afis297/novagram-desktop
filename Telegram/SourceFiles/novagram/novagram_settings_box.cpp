@@ -331,8 +331,8 @@ void ShowBuildTrustBox(not_null<Window::SessionController*> controller) {
 			object_ptr<Ui::FlatLabel>(
 				container,
 				isRu
-					? u"SHA-256: нажмите «Проверить файл»"_q
-					: u"SHA-256: press 'Verify file'"_q,
+					? u"SHA-256 не вычислен"_q
+					: u"SHA-256 not computed"_q,
 				st::boxDividerLabel),
 			st::defaultBoxDividerLabelPadding);
 		const auto verifyBtn = container->add(
@@ -1047,16 +1047,11 @@ public:
 	, _pageTitle(std::move(pageTitle))
 	, _onActivate(std::move(onActivate))
 	, _isRu(isRu) {
-		_header = Ui::CreateChild<Ui::FlatLabel>(
-			this,
-			_isRu ? u"Поиск по настройкам"_q : u"Search settings"_q,
-			st::boxTitle);
-		_header->show();
 		_hint = Ui::CreateChild<Ui::FlatLabel>(
 			this,
 			QString(),
 			st::boxDividerLabel);
-		_hint->show();
+		_hint->hide();
 		_scroll = Ui::CreateChild<Ui::ScrollArea>(this, SettingsScrollStyle());
 		_scroll->show();
 		_layout = _scroll->setOwnedWidget(
@@ -1086,15 +1081,17 @@ private:
 	void relayout() {
 		const auto w = width();
 		const auto h = height();
-		if (w <= 0 || h <= 0 || !_header || !_hint || !_scroll) {
+		if (w <= 0 || h <= 0 || !_hint || !_scroll) {
 			return;
 		}
 		const auto textWidth = std::max(1, w - kContentMarginX * 2);
-		_header->resizeToWidth(textWidth);
-		_header->moveToLeft(kContentMarginX, 20);
+		const auto showHint = !_hint->text().isEmpty();
+		_hint->setVisible(showHint);
 		_hint->resizeToWidth(textWidth);
-		_hint->moveToLeft(kContentMarginX, 20 + _header->height() + 4);
-		const auto scrollTop = 20 + _header->height() + 8 + _hint->height() + 12;
+		_hint->moveToLeft(kContentMarginX, 20);
+		const auto scrollTop = showHint
+			? (20 + _hint->height() + 12)
+			: 20;
 		_scroll->setGeometry(
 			0,
 			scrollTop,
@@ -1118,17 +1115,7 @@ private:
 		}
 		_layout->clear();
 		if (_query.isEmpty()) {
-			_hint->setText(_isRu
-				? u"Введите название настройки или функции"_q
-				: u"Start typing a setting or feature name"_q);
-			_layout->add(
-				object_ptr<Ui::FlatLabel>(
-					_layout,
-					_isRu
-						? u"Например: «аватар», «прокси», «тема», «расшифровка»"_q
-						: u"Try: avatar, proxy, theme, transcription"_q,
-					st::boxDividerLabel),
-				style::margins(kContentMarginX, 16, kContentMarginX, 16));
+			_hint->setText(QString());
 			relayout();
 			_scroll->scrollToY(0);
 			return;
@@ -1210,7 +1197,6 @@ private:
 	Fn<void(const SettingsSearchItem&)> _onActivate;
 	bool _isRu = false;
 	QString _query;
-	Ui::FlatLabel *_header = nullptr;
 	Ui::FlatLabel *_hint = nullptr;
 	Ui::ScrollArea *_scroll = nullptr;
 	QPointer<Ui::VerticalLayout> _layout;
@@ -1735,9 +1721,7 @@ void FillChatAndMedia(
 
 	const auto tailCb = AddToggle(container, isRu, OptionRemoveMessageTail,
 		u"Убрать хвост пузыря"_q,
-		u"Remove bubble tail"_q,
-		u"Делает углы пузырей сообщений симметричными."_q,
-		u"Makes message bubble corners symmetrical without tails."_q);
+		u"Remove bubble tail"_q);
 	tailCb->checkedChanges() | rpl::on_next([=](bool) {
 		chatPreview->refresh();
 	}, tailCb->lifetime());
@@ -1792,8 +1776,8 @@ void FillChatAndMedia(
 	const auto shareCb = AddToggle(container, isRu, OptionHideShareButton,
 		u"Скрыть кнопку «Поделиться»"_q,
 		u"Hide share button"_q,
-		u"Убирает быструю кнопку пересылки справа от постов."_q,
-		u"Hides the quick forward button beside channel posts."_q);
+		u"Убирает кнопку пересылки справа от постов."_q,
+		u"Hides the forward button beside channel posts."_q);
 	shareCb->checkedChanges() | rpl::on_next([=](bool) {
 		chatPreview->refresh();
 	}, shareCb->lifetime());
@@ -2041,9 +2025,7 @@ void FillChatAndMedia(
 		u"Adds Repeat to the message menu."_q);
 	AddToggle(container, isRu, OptionGoToFirstMessage,
 		u"«К первому сообщению» в меню"_q,
-		u"Go to first message"_q,
-		u"Добавляет быстрый переход к началу истории чата."_q,
-		u"Adds a Go to first message action to chat menus."_q);
+		u"Go to first message"_q);
 	AddToggle(container, isRu, OptionOpenAsJson,
 		u"Открыть как JSON"_q,
 		u"Open as JSON"_q,
@@ -2343,7 +2325,7 @@ void FillPrivacyAndFilters(
 	Ui::AddDivider(container);
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container,
-		rpl::single(isRu ? u"Безопасность и подтверждения"_q : u"Safety & Confirmations"_q));
+		rpl::single(isRu ? u"Безопасность и подтверждения"_q : u"Safety & confirmations"_q));
 
 	AddToggle(container, isRu, OptionConfirmCalls,
 		u"Подтверждение звонков"_q,
@@ -2513,15 +2495,19 @@ protected:
 		p.setPen(st::windowFg);
 		p.setFont(st::semiboldFont);
 		p.drawText(
-			QRect(textLeft, preview.top() + 4, textWidth, 20),
+			_choice.desc.isEmpty()
+				? QRect(textLeft, preview.top(), textWidth, preview.height())
+				: QRect(textLeft, preview.top() + 4, textWidth, 20),
 			Qt::AlignLeft | Qt::AlignVCenter,
 			st::semiboldFont->elided(_choice.title, textWidth));
-		p.setPen(st::windowSubTextFg);
-		p.setFont(st::normalFont);
-		p.drawText(
-			QRect(textLeft, preview.top() + 27, textWidth, 32),
-			Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-			_choice.desc);
+		if (!_choice.desc.isEmpty()) {
+			p.setPen(st::windowSubTextFg);
+			p.setFont(st::normalFont);
+			p.drawText(
+				QRect(textLeft, preview.top() + 27, textWidth, 32),
+				Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+				_choice.desc);
+		}
 
 		const auto badge = QRect(
 			width() - 16 - checkSize,
@@ -2655,7 +2641,7 @@ void FillThemes(
 			}
 		}, end4Toggle->lifetime());
 		AddDescription(container, isRu
-			? u"Автоматически подхватывает цвета из End4 / Quickshell (~/.local/state/quickshell/user/generated/colors.json)."_q
+			? u"Берёт цвета из End4 / Quickshell (~/.local/state/quickshell/user/generated/colors.json)."_q
 			: u"Syncs palette live from End4 / Quickshell (~/.local/state/quickshell/user/generated/colors.json)."_q);
 
 		const auto refreshSys = container->add(
@@ -2666,7 +2652,7 @@ void FillThemes(
 		RecordSettingRow(
 			refreshSys,
 			isRu ? u"Применить системную тему сейчас"_q : u"Apply system theme now"_q,
-			isRu ? u"Перегенерировать и сразу применить тему из палитры End4 / Quickshell."_q : u"Regenerate and apply the theme from the End4 / Quickshell palette."_q,
+			isRu ? u"Перегенерировать и применить тему из палитры End4 / Quickshell."_q : u"Regenerate and apply the theme from the End4 / Quickshell palette."_q,
 			u"system theme системная тема применить end4 quickshell"_q);
 		refreshSys->setClickedCallback([=] {
 			const auto ok = Novagram::GenerateAndApplyEnd4Theme();
@@ -2784,7 +2770,7 @@ void FillThemes(
 	choices.push_back(makeChoice(
 		u"blackgreen"_q,
 		isRu ? u"Чёрно-зелёная"_q : u"Black & Green"_q,
-		isRu ? u"Чёрная тема с зелёным акцентом"_q : u"Black theme with green accents"_q,
+		QString(),
 		"#111311", "#1f231f", "#161916", "#323933", "#00ff11", "#f5f5f5", "#8a998c"));
 	choices.push_back(makeChoice(
 		u"amoled"_q,
@@ -2799,7 +2785,7 @@ void FillThemes(
 	choices.push_back(makeChoice(
 		u"novaneon"_q,
 		u"NovaNeon"_q,
-		isRu ? u"Тёмная тема с неоном"_q : u"Dark theme with neon accents"_q,
+		QString(),
 		"#090b12", "#141728", "#1a1e33", "#1a3b5c", "#00e5ff", "#e8f1ff", "#8ea4c8"));
 	choices.push_back(makeChoice(
 		u"catppuccin"_q,
@@ -3835,15 +3821,15 @@ void FillSyncAndBackup(
 		const auto mode = Novagram::Updater::DetectInstallMode();
 		const auto title = (mode == Novagram::Updater::InstallMode::Aur)
 			? (isRu
-				? u"Обновить до %1 (paru)"_q.arg(latestInfo->tag)
-				: u"Update to %1 (paru)"_q.arg(latestInfo->tag))
+				? u"Обновить до %1 (AUR)"_q.arg(latestInfo->tag)
+				: u"Update to %1 (AUR)"_q.arg(latestInfo->tag))
 			: (isRu
 				? u"Обновить до %1"_q.arg(latestInfo->tag)
 				: u"Update to %1"_q.arg(latestInfo->tag));
 		const auto desc = (mode == Novagram::Updater::InstallMode::Aur)
 			? (isRu
-				? u"Откроет терминал с командой paru -Syu novagram-desktop-bin."_q
-				: u"Opens a terminal running paru -Syu novagram-desktop-bin."_q)
+				? u"Откроет терминал для обновления пакета novagram-desktop-bin из AUR."_q
+				: u"Opens a terminal to update novagram-desktop-bin from AUR."_q)
 			: (mode == Novagram::Updater::InstallMode::AppImage)
 			? (isRu
 				? u"Скачает AppImage с GitHub Releases, проверит SHA-256 и перезапустит."_q
@@ -3865,7 +3851,9 @@ void FillSyncAndBackup(
 				[=](bool ok, QString msg) {
 					*updating = false;
 					Ui::Toast::Show(msg.isEmpty()
-						? (ok ? u"OK"_q : u"Ошибка"_q)
+						? (ok
+							? (isRu ? u"Обновление запущено"_q : u"Update started"_q)
+							: (isRu ? u"Не удалось обновить"_q : u"Update failed"_q))
 						: msg);
 				});
 		});
@@ -3903,9 +3891,9 @@ void FillSyncAndBackup(
 		container,
 		isRu ? u"Канал обновлений"_q : u"Update channel"_q,
 		(Novagram::Updater::IsBetaChannel()
-			? (isRu ? u"Тестовый (beta)"_q : u"Beta (test)"_q)
+			? (isRu ? u"Тестовый"_q : u"Test"_q)
 			: (isRu ? u"Стабильный"_q : u"Stable"_q))
-			+ u" • "_q
+			+ u", "_q
 			+ Novagram::Updater::InstallModeLabel(
 				Novagram::Updater::DetectInstallMode(),
 				isRu),
@@ -3914,7 +3902,7 @@ void FillSyncAndBackup(
 			Novagram::Updater::SetBetaChannel(next);
 			Ui::Toast::Show(next
 				? (isRu
-					? u"Включён тестовый канал обновлений (beta)"_q
+					? u"Включён тестовый канал обновлений"_q
 					: u"Switched to beta update channel"_q)
 				: (isRu
 					? u"Включён стабильный канал обновлений"_q
@@ -3965,8 +3953,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::ChatMedia,
 			isRu ? u"Чат и медиа"_q : u"Chat & media"_q,
 			isRu
-				? u"Вид сообщений, голос, перевод и меню"_q
-				: u"Message look, voice, translation and menus"_q,
+				? u"Сообщения, голос, перевод, меню"_q
+				: u"Messages, voice, translation, menus"_q,
 			u"чат медиа пузыри скругление аватар превью спойлеры голос фильтр stt whisper расшифровка перевод translate deepl gpt реакции стикеры подарок истории stories скрыть истории ai ии кнопка ии опросы пересылки chat media bubbles avatars voice reactions stickers poll spoiler translation ai stories hide"_q,
 			1,
 		},
@@ -3974,8 +3962,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Privacy,
 			isRu ? u"Приватность и фильтры"_q : u"Privacy & filters"_q,
 			isRu
-				? u"Скриншоты, EXIF, подтверждения и фильтры"_q
-				: u"Screenshots, EXIF, confirmations and filters"_q,
+				? u"Скриншоты, EXIF и подтверждения"_q
+				: u"Screenshots, EXIF and confirmations"_q,
 			u"приватность exif gps скриншот фильтры regex шаблоны сообщения безопасность звонки подтверждения privacy filters screenshot safety calls"_q,
 			2,
 		},
@@ -3992,8 +3980,8 @@ std::vector<SettingsPageInfo> BuildSettingsPages(bool isRu) {
 			SettingsPage::Appearance,
 			isRu ? u"Вид и прокрутка"_q : u"Appearance & scroll"_q,
 			isRu
-				? u"Иконки, эффекты, анимации и скролл"_q
-				: u"Icons, effects, animations and scrolling"_q,
+				? u"Иконки, эффекты и анимации"_q
+				: u"Icons, effects and animations"_q,
 			u"внешний вид иконки статус онлайн прокрутка scroll smooth колесо плавность классический интерфейс liquid glass blur анимации анимация ripple hover appearance icons status online scrolling wheel classic ui glass animations reduce motion"_q,
 			4,
 		},
@@ -4193,28 +4181,6 @@ protected:
 			Qt::AlignVCenter | Qt::AlignLeft,
 			_isRu ? u"Настройки"_q : u"Settings"_q);
 
-		// Right header badge.
-		const auto info = FindPage(_currentPage);
-		const QRectF badgeRect(
-			kSettingsSidebarWidth + kContentMarginX,
-			(kSettingsShellHeaderHeight - 40) / 2,
-			40,
-			40);
-		const auto isToS = (info.page == SettingsPage::ToS);
-		auto badgeColor = isToS
-			? QColor(0xE0, 0x8A, 0x2B)
-			: st::windowBgActive->c;
-		auto badgeBg = badgeColor;
-		badgeBg.setAlpha(32);
-		p.setPen(Qt::NoPen);
-		p.setBrush(badgeBg);
-		p.drawRoundedRect(badgeRect, 11, 11);
-		PaintSettingsGlyph(
-			p,
-			badgeRect.adjusted(9, 9, -9, -9),
-			info.glyph,
-			badgeColor);
-
 		auto line = st::windowFg->c;
 		line.setAlpha(20);
 		p.setPen(QPen(line, 1));
@@ -4352,7 +4318,7 @@ private:
 				30);
 		}
 		const auto rightX = kSettingsSidebarWidth;
-		const auto textX = rightX + kContentMarginX + 52;
+		const auto textX = rightX + kContentMarginX;
 		const auto closeReserve = _closeBtn ? 52 : 0;
 		const auto textWidth = std::max(
 			1,

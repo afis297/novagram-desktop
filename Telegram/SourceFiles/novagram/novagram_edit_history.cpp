@@ -11,6 +11,7 @@ This file is part of Novagram Desktop Client.
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "window/window_session_controller.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -48,18 +49,8 @@ QMutex &EditMutex() {
 	return ToWirePeerId(internal).toLongLong();
 }
 
-[[nodiscard]] qint64 Account() {
-	return Archive::CurrentAccountId();
-}
-
-[[nodiscard]] qint64 JsonInt64(const QJsonValue &value) {
-	if (value.isString()) {
-		return value.toString().toLongLong();
-	}
-	if (value.isDouble()) {
-		return qint64(value.toDouble());
-	}
-	return value.toInteger();
+[[nodiscard]] qint64 ResolveAccount(qint64 accountId) {
+	return accountId ? accountId : Archive::CurrentAccountId();
 }
 
 void MigrateLegacyLocked() {
@@ -79,7 +70,7 @@ void MigrateLegacyLocked() {
 		QFile::rename(path, path + u".migrated"_q);
 		return;
 	}
-	const auto account = Account();
+	const auto account = ResolveAccount(0);
 	for (const auto &groupValue : doc.array()) {
 		const auto group = groupValue.toObject();
 		const auto peer = JsonInt64(group.value(u"peer"_q));
@@ -124,7 +115,7 @@ void EnsureMigrated() {
 int AddSnapshotLocked(const Archive::Snapshot &snapshotIn) {
 	auto snapshot = snapshotIn;
 	if (snapshot.accountId == 0) {
-		snapshot.accountId = Account();
+		snapshot.accountId = ResolveAccount(0);
 	}
 	if (!snapshot.peerId || !snapshot.messageId
 		|| (snapshot.text.isEmpty() && snapshot.mediaPath.isEmpty())) {
@@ -146,13 +137,13 @@ int AddSnapshotLocked(const Archive::Snapshot &snapshotIn) {
 	return Archive::AddEditedRevision(snapshot) ? 1 : 0;
 }
 
-int MergeJsonLocked(const QByteArray &json) {
+int MergeJsonLocked(const QByteArray &json, qint64 accountId) {
 	const auto doc = QJsonDocument::fromJson(json);
 	if (!doc.isArray()) {
 		return 0;
 	}
 	auto added = 0;
-	const auto account = Account();
+	const auto account = ResolveAccount(accountId);
 	for (const auto &groupValue : doc.array()) {
 		const auto group = groupValue.toObject();
 		if (group.contains(u"entries"_q)) {
@@ -206,14 +197,19 @@ void Load() {
 	EnsureMigrated();
 }
 
-void Record(quint64 peerId, int64 msgId, const QString &oldText, TimeId editDate) {
+void Record(
+		quint64 peerId,
+		int64 msgId,
+		const QString &oldText,
+		TimeId editDate,
+		qint64 accountId) {
 	if (oldText.isEmpty()) {
 		return;
 	}
 	QMutexLocker lock(&EditMutex());
 	EnsureMigrated();
 	auto snapshot = Archive::Snapshot();
-	snapshot.accountId = Account();
+	snapshot.accountId = ResolveAccount(accountId);
 	snapshot.peerId = WireFromInternal(peerId);
 	snapshot.messageId = msgId;
 	snapshot.text = oldText;
@@ -230,7 +226,8 @@ void RecordItem(HistoryItem *item) {
 	EnsureMigrated();
 	auto snapshot = Archive::Capture(item);
 	if (snapshot.accountId == 0) {
-		snapshot.accountId = Account();
+		snapshot.accountId = qint64(
+			item->history()->session().userId().bare & PeerId::kChatTypeMask);
 	}
 	if (snapshot.text.isEmpty() && snapshot.mediaPath.isEmpty()) {
 		return;
@@ -239,16 +236,19 @@ void RecordItem(HistoryItem *item) {
 	AddSnapshotLocked(snapshot);
 }
 
-bool Has(quint64 peerId, int64 msgId) {
+bool Has(quint64 peerId, int64 msgId, qint64 accountId) {
 	QMutexLocker lock(&EditMutex());
 	EnsureMigrated();
-	return Archive::HasEdits(Account(), WireFromInternal(peerId), msgId);
+	return Archive::HasEdits(
+		ResolveAccount(accountId),
+		WireFromInternal(peerId),
+		msgId);
 }
 
-QByteArray ExportJson() {
+QByteArray ExportJson(qint64 accountId) {
 	QMutexLocker lock(&EditMutex());
 	EnsureMigrated();
-	const auto records = Archive::AllEditedRecords(Account());
+	const auto records = Archive::AllEditedRecords(ResolveAccount(accountId));
 	struct Group {
 		QJsonArray entries;
 	};
@@ -274,9 +274,10 @@ QByteArray ExportJson() {
 	return QJsonDocument(result).toJson(QJsonDocument::Compact);
 }
 
-int MergeJson(const QByteArray &json) {
+int MergeJson(const QByteArray &json, qint64 accountId) {
 	QMutexLocker lock(&EditMutex());
-	return MergeJsonLocked(json);
+	EnsureMigrated();
+	return MergeJsonLocked(json, accountId);
 }
 
 void ShowBox(
@@ -284,9 +285,11 @@ void ShowBox(
 		quint64 peerId,
 		int64 msgId,
 		const QString &currentText) {
+	const auto accountId = qint64(
+		controller->session().userId().bare & PeerId::kChatTypeMask);
 	Archive::ShowEditHistoryBox(
 		controller,
-		Account(),
+		accountId,
 		WireFromInternal(peerId),
 		msgId,
 		currentText);

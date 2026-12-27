@@ -6,6 +6,7 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_options.h"
 #include "novagram/novagram_paths.h"
 #include "novagram/novagram_keep.h"
+#include "novagram/novagram_keep_util.h"
 #include "novagram/novagram_privacy.h"
 #include "novagram/novagram_theme.h"
 #include "novagram/novagram_voice_filter.h"
@@ -166,6 +167,45 @@ void SaveTags(const QMap<QString, QStringList> &map) {
 	EnsureTagsLoaded();
 	gTagsCache = map;
 	SaveTagsFile();
+}
+
+constexpr quint16 kDefaultSyncPort = 24545;
+
+[[nodiscard]] QString NormalizePeerHostPort(const QString &raw) {
+	const auto t = raw.trimmed();
+	if (t.isEmpty()) {
+		return {};
+	}
+	if (t.startsWith('[')) {
+		const auto parsed = QUrl(u"http://"_q + t);
+		if (parsed.isValid() && !parsed.host().isEmpty()) {
+			const auto port = (parsed.port() > 0) ? parsed.port() : kDefaultSyncPort;
+			return u"[%1]:%2"_q.arg(parsed.host()).arg(port);
+		}
+		return t;
+	}
+	const auto colon = t.lastIndexOf(':');
+	if (colon > 0 && t.indexOf(':') == colon) {
+		bool ok = false;
+		const auto port = t.mid(colon + 1).toInt(&ok);
+		if (ok && port > 0 && port <= 65535) {
+			return u"%1:%2"_q.arg(t.left(colon)).arg(port);
+		}
+	}
+	return t.contains(':')
+		? u"[%1]:%2"_q.arg(t).arg(kDefaultSyncPort)
+		: u"%1:%2"_q.arg(t).arg(kDefaultSyncPort);
+}
+
+[[nodiscard]] quint64 CurrentSyncUserId() {
+	if (const auto session = Core::App().maybePrimarySession()) {
+		return session->userId().bare;
+	}
+	return 0;
+}
+
+[[nodiscard]] qint64 CurrentSyncAccountId() {
+	return qint64(CurrentSyncUserId() & PeerId::kChatTypeMask);
 }
 
 void WriteSecretFile(const QString &path, const QByteArray &data) {
@@ -412,7 +452,7 @@ SyncServer::SyncServer() {
 	}
 	auto peerFile = QFile(DataFilePath(u"novagram_sync_peer"_q));
 	if (peerFile.open(QIODevice::ReadOnly)) {
-		_lastPeer = QString::fromUtf8(peerFile.readAll()).trimmed();
+		_lastPeer = NormalizePeerHostPort(QString::fromUtf8(peerFile.readAll()));
 	}
 	auto peerSecFile = QFile(DataFilePath(u"novagram_sync_peer_secret"_q));
 	if (peerSecFile.open(QIODevice::ReadOnly)) {
@@ -456,6 +496,9 @@ bool SyncServer::start(quint16 port) {
 			_port = quint16(port + i);
 			ok = _server->listen(QHostAddress::AnyIPv4, _port);
 		}
+	}
+	if (!ok) {
+		_port = 0;
 	}
 	addLog(ok
 		? u"Сервер запущен на %1:%2"_q.arg(localAddress()).arg(_port)
@@ -516,6 +559,9 @@ QString SyncServer::secret() const {
 }
 
 QString SyncServer::pairingQrString() const {
+	if (!isRunning()) {
+		return {};
+	}
 	return u"owpg://synctags?ip=%1&port=%2&secret=%3"_q
 		.arg(localAddress())
 		.arg(_port)
@@ -564,28 +610,142 @@ void SyncServer::addLog(const QString &entry) {
 namespace {
 
 constexpr auto kMaxSyncBodyBytes = 4 * 1024 * 1024;
+// Leave headroom for AES-GCM + base64 (~34% expansion) inside kMaxSyncBodyBytes.
+constexpr auto kMaxPlainSyncBytes = 2800 * 1024;
 qint64 gDesktopSettingsTs = 0;
+qint64 gDesktopAppearanceTs = 0;
 bool gDesktopSettingsTsLoaded = false;
 
-qint64 EnsureDesktopSettingsTsLoaded() {
-	if (!gDesktopSettingsTsLoaded) {
-		gDesktopSettingsTsLoaded = true;
-		QFile f(DataFilePath(u"novagram_settings_ts"_q));
-		if (f.open(QIODevice::ReadOnly)) {
-			gDesktopSettingsTs = QString::fromUtf8(f.readAll()).trimmed().toLongLong();
-		}
+void EnsureDesktopSettingsTsLoaded() {
+	if (gDesktopSettingsTsLoaded) {
+		return;
 	}
-	return gDesktopSettingsTs;
+	gDesktopSettingsTsLoaded = true;
+	QFile f(DataFilePath(u"novagram_settings_ts"_q));
+	if (!f.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto raw = f.readAll().trimmed();
+	bool ok = false;
+	const auto legacyTs = raw.toLongLong(&ok);
+	if (ok) {
+		gDesktopSettingsTs = legacyTs;
+		gDesktopAppearanceTs = legacyTs;
+		return;
+	}
+	const auto doc = QJsonDocument::fromJson(raw);
+	if (doc.isObject()) {
+		const auto obj = doc.object();
+		gDesktopSettingsTs = obj.value(u"settings"_q).toInteger();
+		gDesktopAppearanceTs = obj.value(u"appearance"_q).toInteger();
+	}
+}
+
+void SaveDesktopSyncTs() {
+	gDesktopSettingsTsLoaded = true;
+	QJsonObject obj;
+	obj.insert(u"settings"_q, gDesktopSettingsTs);
+	obj.insert(u"appearance"_q, gDesktopAppearanceTs);
+	QSaveFile out(DataFilePath(u"novagram_settings_ts"_q));
+	if (out.open(QIODevice::WriteOnly)) {
+		out.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+		out.commit();
+	}
 }
 
 void SaveDesktopSettingsTs(qint64 ts) {
+	EnsureDesktopSettingsTsLoaded();
 	gDesktopSettingsTs = ts;
-	gDesktopSettingsTsLoaded = true;
-	QSaveFile out(DataFilePath(u"novagram_settings_ts"_q));
-	if (out.open(QIODevice::WriteOnly)) {
-		out.write(QByteArray::number(ts));
-		out.commit();
+	SaveDesktopSyncTs();
+}
+
+void SaveDesktopAppearanceTs(qint64 ts) {
+	EnsureDesktopSettingsTsLoaded();
+	gDesktopAppearanceTs = ts;
+	SaveDesktopSyncTs();
+}
+
+bool FilterAndTrimKeepArrays(QJsonObject &root, qint64 sinceTs) {
+	if (sinceTs > 0) {
+		const auto filterByTs = [&](const QString &key, auto &&tsOf) {
+			if (!root.contains(key)) {
+				return;
+			}
+			QJsonArray filtered;
+			for (const auto &v : root.value(key).toArray()) {
+				if (tsOf(v.toObject()) >= sinceTs) {
+					filtered.append(v);
+				}
+			}
+			root.insert(key, filtered);
+		};
+		filterByTs(u"deleted"_q, [](const QJsonObject &o) {
+			return KeepDetail::JsonInt64(o.value(u"t"_q));
+		});
+		filterByTs(u"localDeleted"_q, [](const QJsonObject &o) {
+			return KeepDetail::JsonInt64(o.value(u"t"_q));
+		});
+		if (root.contains(u"editHistory"_q)) {
+			QJsonArray filteredGroups;
+			for (const auto &gv : root.value(u"editHistory"_q).toArray()) {
+				auto group = gv.toObject();
+				QJsonArray keptEntries;
+				for (const auto &ev : group.value(u"entries"_q).toArray()) {
+					const auto entry = ev.toObject();
+					const auto ts = std::max(
+						KeepDetail::JsonInt64(entry.value(u"date"_q)),
+						KeepDetail::JsonInt64(entry.value(u"cr"_q)));
+					if (ts >= sinceTs) {
+						keptEntries.append(entry);
+					}
+				}
+				if (!keptEntries.isEmpty()) {
+					group.insert(u"entries"_q, keptEntries);
+					filteredGroups.append(group);
+				}
+			}
+			root.insert(u"editHistory"_q, filteredGroups);
+		}
 	}
+	bool truncated = false;
+	const auto payloadSize = [&] {
+		return QJsonDocument(root).toJson(QJsonDocument::Compact).size();
+	};
+	while (payloadSize() > kMaxPlainSyncBytes) {
+		truncated = true;
+		auto edits = root.value(u"editHistory"_q).toArray();
+		if (!edits.isEmpty()) {
+			const auto drop = std::max<qsizetype>(1, edits.size() / 4);
+			for (qsizetype i = 0; i < drop && !edits.isEmpty(); ++i) {
+				edits.removeFirst();
+			}
+			root.insert(u"editHistory"_q, edits);
+			continue;
+		}
+		auto deleted = root.value(u"deleted"_q).toArray();
+		if (!deleted.isEmpty()) {
+			const auto drop = std::max<qsizetype>(1, deleted.size() / 4);
+			for (qsizetype i = 0; i < drop && !deleted.isEmpty(); ++i) {
+				deleted.removeFirst();
+			}
+			root.insert(u"deleted"_q, deleted);
+			continue;
+		}
+		auto localDeleted = root.value(u"localDeleted"_q).toArray();
+		if (!localDeleted.isEmpty()) {
+			const auto drop = std::max<qsizetype>(1, localDeleted.size() / 4);
+			for (qsizetype i = 0; i < drop && !localDeleted.isEmpty(); ++i) {
+				localDeleted.removeFirst();
+			}
+			root.insert(u"localDeleted"_q, localDeleted);
+			continue;
+		}
+		break;
+	}
+	if (truncated) {
+		root.insert(u"truncated"_q, true);
+	}
+	return truncated;
 }
 
 } // namespace
@@ -603,7 +763,16 @@ QJsonObject ExportSettingsJson() {
 	s.insert(u"adblockEnabled"_q, AdBlock::IsEnabled());
 	s.insert(u"screenshotMode"_q, Privacy::IsScreenshotMode());
 	s.insert(u"localPremium"_q, OptionLocalPremium.value());
-	s.insert(u"localEmojiStatus"_q, OptionLocalEmojiStatus.value());
+	{
+		const auto localStatus = KeepDetail::ParseLocalEmojiStatus(
+			OptionLocalEmojiStatus.value(),
+			CurrentSyncUserId());
+		s.insert(
+			u"localEmojiStatus"_q,
+			(localStatus && *localStatus > 0)
+				? QString::number(*localStatus)
+				: QString());
+	}
 	s.insert(u"showPollVotes"_q, OptionShowPollVotes.value());
 	s.insert(u"showForwardsCount"_q, OptionShowForwardsCount.value());
 	s.insert(u"hidePremium"_q, OptionHidePremium.value());
@@ -691,13 +860,15 @@ QJsonObject ExportSettingsJson() {
 	s.insert(u"translateModel"_q, OptionTranslateModel.value());
 	s.insert(u"translatePrompt"_q, OptionTranslatePrompt.value());
 	s.insert(u"activeTheme"_q, Novagram::CurrentSyncThemeName());
-	s.insert(u"adblockEnabled"_q, AdBlock::IsEnabled());
-	s.insert(u"screenshotMode"_q, Privacy::IsScreenshotMode());
 	return s;
 }
 
 void TouchSettingsTimestamp() {
-	SaveDesktopSettingsTs(QDateTime::currentMSecsSinceEpoch());
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	EnsureDesktopSettingsTsLoaded();
+	gDesktopSettingsTs = now;
+	gDesktopAppearanceTs = now;
+	SaveDesktopSyncTs();
 }
 
 void ApplySettingsJson(const QJsonObject &s) {
@@ -716,11 +887,24 @@ void ApplySettingsJson(const QJsonObject &s) {
 	applyToggle(u"saveEditedChannels"_q, OptionSaveEditedChannels);
 	applyToggle(u"localPremium"_q, OptionLocalPremium);
 	if (s.contains(u"localEmojiStatus"_q)) {
-		OptionLocalEmojiStatus.set(s.value(u"localEmojiStatus"_q).toString());
-		if (const auto session = Core::App().maybePrimarySession()) {
-			session->changes().peerUpdated(
-				session->user(),
-				Data::PeerUpdate::Flag::EmojiStatus);
+		const auto incoming = s.value(u"localEmojiStatus"_q).toString().trimmed();
+		const auto userId = CurrentSyncUserId();
+		bool valid = incoming.isEmpty();
+		quint64 docId = 0;
+		if (!valid && KeepDetail::IsDigitsOnly(incoming)) {
+			docId = incoming.toULongLong(&valid);
+		}
+		if (valid && userId != 0) {
+			OptionLocalEmojiStatus.set(
+				KeepDetail::UpdateLocalEmojiStatus(
+					OptionLocalEmojiStatus.value(),
+					userId,
+					docId));
+			if (const auto session = Core::App().maybePrimarySession()) {
+				session->changes().peerUpdated(
+					session->user(),
+					Data::PeerUpdate::Flag::EmojiStatus);
+			}
 		}
 	}
 	applyToggle(u"showPollVotes"_q, OptionShowPollVotes);
@@ -973,6 +1157,7 @@ int MergeSyncPayload(const QJsonObject &obj) {
 		}
 	}
 	if (OptionSyncKeep.value()) {
+		const auto accountId = CurrentSyncAccountId();
 		if (obj.contains(u"keep"_q)) {
 			changed += Keep::MergeJson(
 				QJsonDocument(obj.value(u"keep"_q).toObject()).toJson(QJsonDocument::Compact));
@@ -983,10 +1168,11 @@ int MergeSyncPayload(const QJsonObject &obj) {
 		}
 		if (obj.contains(u"editHistory"_q)) {
 			changed += EditHistory::MergeJson(
-				QJsonDocument(obj.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
+				QJsonDocument(obj.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact),
+				accountId);
 		}
 		if (obj.contains(u"deleted"_q) || obj.contains(u"localDeleted"_q)) {
-			changed += Deleted::MergeJson(obj);
+			changed += Deleted::MergeJson(obj, accountId);
 		}
 	}
 	if (OptionSyncSettings.value() && obj.contains(u"adblockWhitelist"_q)) {
@@ -1000,24 +1186,34 @@ int MergeSyncPayload(const QJsonObject &obj) {
 			}
 		}
 	}
-	const auto incomingTs = obj.value(u"settingsTs"_q).toInteger();
-	const auto curTs = EnsureDesktopSettingsTsLoaded();
-	if ((OptionSyncSettings.value() || OptionSyncAppearance.value())
-		&& obj.contains(u"settings"_q)
-		&& incomingTs > curTs) {
-		auto s = obj.value(u"settings"_q).toObject();
-		StripSensitiveSyncKeys(s);
-		FilterAppearanceKeys(s, OptionSyncSettings.value(), OptionSyncAppearance.value());
-		ApplySettingsJson(s);
-		if (incomingTs > curTs) {
-			SaveDesktopSettingsTs(incomingTs);
+	if (obj.contains(u"settings"_q)) {
+		EnsureDesktopSettingsTsLoaded();
+		const auto incomingSettingsTs = obj.value(u"settingsTs"_q).toInteger();
+		const auto incomingAppearanceTs = obj.contains(u"appearanceTs"_q)
+			? obj.value(u"appearanceTs"_q).toInteger()
+			: incomingSettingsTs;
+		const auto applySettings = OptionSyncSettings.value()
+			&& incomingSettingsTs > gDesktopSettingsTs;
+		const auto applyAppearance = OptionSyncAppearance.value()
+			&& incomingAppearanceTs > gDesktopAppearanceTs;
+		if (applySettings || applyAppearance) {
+			auto s = obj.value(u"settings"_q).toObject();
+			StripSensitiveSyncKeys(s);
+			FilterAppearanceKeys(s, applySettings, applyAppearance);
+			ApplySettingsJson(s);
+			if (applySettings) {
+				SaveDesktopSettingsTs(incomingSettingsTs);
+			}
+			if (applyAppearance) {
+				SaveDesktopAppearanceTs(incomingAppearanceTs);
+			}
+			++changed;
 		}
-		++changed;
 	}
 	return changed;
 }
 
-QJsonObject BuildSyncPayload() {
+QJsonObject BuildSyncPayload(qint64 sinceTs = 0, bool *truncatedOut = nullptr) {
 	QJsonObject syncRoot;
 	syncRoot.insert(u"status"_q, u"ok"_q);
 	if (OptionSyncTags.value()) {
@@ -1060,10 +1256,11 @@ QJsonObject BuildSyncPayload() {
 		syncRoot.insert(u"reactionTags"_q, WriteTagMapObject(gReactionTagsCache));
 	}
 	if (OptionSyncKeep.value()) {
+		const auto accountId = CurrentSyncAccountId();
 		syncRoot.insert(u"keep"_q, QJsonDocument::fromJson(Keep::ExportJson()).object());
 		syncRoot.insert(u"ghost"_q, QJsonDocument::fromJson(Ghost::ExportJson()).object());
-		syncRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
-		const auto deletedJson = Deleted::ExportJson();
+		syncRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson(accountId)).array());
+		const auto deletedJson = Deleted::ExportJson(accountId);
 		syncRoot.insert(u"deleted"_q, deletedJson.value(u"deleted"_q));
 		syncRoot.insert(u"localDeleted"_q, deletedJson.value(u"localDeleted"_q));
 	}
@@ -1075,11 +1272,24 @@ QJsonObject BuildSyncPayload() {
 		syncRoot.insert(u"adblockWhitelist"_q, wlArr);
 	}
 	if (OptionSyncSettings.value() || OptionSyncAppearance.value()) {
+		EnsureDesktopSettingsTsLoaded();
 		auto s = ExportSettingsJson();
 		StripSensitiveSyncKeys(s);
 		FilterAppearanceKeys(s, OptionSyncSettings.value(), OptionSyncAppearance.value());
 		syncRoot.insert(u"settings"_q, s);
-		syncRoot.insert(u"settingsTs"_q, EnsureDesktopSettingsTsLoaded());
+		const auto settingsTs = OptionSyncSettings.value() && OptionSyncAppearance.value()
+			? std::max(gDesktopSettingsTs, gDesktopAppearanceTs)
+			: OptionSyncSettings.value()
+			? gDesktopSettingsTs
+			: gDesktopAppearanceTs;
+		syncRoot.insert(u"settingsTs"_q, settingsTs);
+		if (OptionSyncAppearance.value()) {
+			syncRoot.insert(u"appearanceTs"_q, gDesktopAppearanceTs);
+		}
+	}
+	const auto truncated = FilterAndTrimKeepArrays(syncRoot, sinceTs);
+	if (truncatedOut) {
+		*truncatedOut = truncated;
 	}
 	return syncRoot;
 }
@@ -1515,6 +1725,9 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 	}
 	const auto reqAad = BuildSyncAad("req", methodBytes, pathBytes, nonceBytes);
 
+	const auto urlQuery = QUrlQuery(url.query());
+	auto sinceTs = KeepDetail::JsonInt64(urlQuery.queryItemValue(u"since"_q));
+
 	if (path == u"/api/sync"_q) {
 		int changed = 0;
 		if (method == u"POST"_q) {
@@ -1524,6 +1737,9 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 				socket->disconnectFromHost();
 				return;
 			}
+			if (sinceTs <= 0 && decrypted->contains(u"since"_q)) {
+				sinceTs = KeepDetail::JsonInt64(decrypted->value(u"since"_q));
+			}
 			changed = MergeSyncPayload(*decrypted);
 		}
 		Deleted::Apply(Core::App().maybePrimarySession());
@@ -1532,9 +1748,10 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 			peerIp = peerIp.mid(7);
 		}
 		if (!peerIp.isEmpty()) {
-			const auto keepsPort = _lastPeer.startsWith(peerIp + u':');
+			const auto keepsPort = _lastPeer.startsWith(peerIp + u':')
+				|| _lastPeer.startsWith(u"["_q + peerIp + u"]:"_q);
 			if (!keepsPort) {
-				_lastPeer = peerIp;
+				_lastPeer = NormalizePeerHostPort(peerIp);
 				auto out = QSaveFile(DataFilePath(u"novagram_sync_peer"_q));
 				if (out.open(QIODevice::WriteOnly)) {
 					out.write(_lastPeer.toUtf8());
@@ -1546,13 +1763,19 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		addLog(u"Входящая синхронизация (/api/sync) от %1: обновлено %2"_q
 			.arg(peerIp)
 			.arg(changed));
-		SendEncryptedJsonResponse(socket, BuildSyncPayload(), _secret, methodBytes, pathBytes, nonceBytes);
+		bool truncated = false;
+		const auto respPayload = BuildSyncPayload(sinceTs, &truncated);
+		if (truncated) {
+			addLog(u"Внимание: ответ /api/sync обрезан до лимита размера (передайте since для дозагрузки)"_q);
+		}
+		SendEncryptedJsonResponse(socket, respPayload, _secret, methodBytes, pathBytes, nonceBytes);
 		return;
 	}
 
 	// /api/keep exchanges the per-chat overrides for keeping deleted and edited messages with the
 	// Android client. Same pairing secret as the tag sync, different payload.
 	if (path == u"/api/keep"_q) {
+		const auto accountId = CurrentSyncAccountId();
 		if (method == u"POST"_q) {
 			const auto decrypted = OpenSyncJson(body, _secret, reqAad);
 			if (!decrypted) {
@@ -1561,15 +1784,19 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 				return;
 			}
 			const auto root = *decrypted;
+			if (sinceTs <= 0 && root.contains(u"since"_q)) {
+				sinceTs = KeepDetail::JsonInt64(root.value(u"since"_q));
+			}
 			const auto incoming = root.value(u"keep"_q).toObject();
 			auto changed = Keep::MergeJson(
 				QJsonDocument(incoming).toJson(QJsonDocument::Compact));
 			if (root.contains(u"deleted"_q) || root.contains(u"localDeleted"_q)) {
-				changed += Deleted::MergeJson(root);
+				changed += Deleted::MergeJson(root, accountId);
 			}
 			if (root.contains(u"editHistory"_q)) {
 				changed += EditHistory::MergeJson(
-					QJsonDocument(root.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact));
+					QJsonDocument(root.value(u"editHistory"_q).toArray()).toJson(QJsonDocument::Compact),
+					accountId);
 			}
 			Deleted::Apply(Core::App().maybePrimarySession());
 			_syncedEvents.fire(int(changed));
@@ -1577,10 +1804,13 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 		QJsonObject keepRoot;
 		keepRoot.insert(u"status"_q, u"ok"_q);
 		keepRoot.insert(u"keep"_q, QJsonDocument::fromJson(Keep::ExportJson()).object());
-		const auto keepDeletedJson = Deleted::ExportJson();
+		const auto keepDeletedJson = Deleted::ExportJson(accountId);
 		keepRoot.insert(u"deleted"_q, keepDeletedJson.value(u"deleted"_q));
 		keepRoot.insert(u"localDeleted"_q, keepDeletedJson.value(u"localDeleted"_q));
-		keepRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson()).array());
+		keepRoot.insert(u"editHistory"_q, QJsonDocument::fromJson(EditHistory::ExportJson(accountId)).array());
+		if (FilterAndTrimKeepArrays(keepRoot, sinceTs)) {
+			addLog(u"Внимание: ответ /api/keep обрезан до лимита размера (передайте since для дозагрузки)"_q);
+		}
 		SendEncryptedJsonResponse(socket, keepRoot, _secret, methodBytes, pathBytes, nonceBytes);
 		return;
 	}
@@ -1652,7 +1882,7 @@ void SyncServer::syncWithPeer(
 		return;
 	}
 	auto hostOnly = target;
-	int port = 24545;
+	int port = kDefaultSyncPort;
 	if (target.startsWith('[')) {
 		const auto parsed = QUrl(u"http://"_q + target);
 		if (!parsed.isValid() || parsed.host().isEmpty()) {
@@ -1695,8 +1925,13 @@ void SyncServer::syncWithPeer(
 	const auto reqNonce = MakeSyncNonce();
 	const auto methodBytes = QByteArray("POST");
 	const auto pathBytes = QByteArray("/api/sync");
+	bool truncated = false;
+	const auto outboundPayload = BuildSyncPayload(0, &truncated);
+	if (truncated) {
+		addLog(u"Внимание: исходящий пакет синхронизации обрезан до лимита размера"_q);
+	}
 	const auto payload = SealSyncJson(
-		BuildSyncPayload(),
+		outboundPayload,
 		sec,
 		BuildSyncAad("req", methodBytes, pathBytes, reqNonce));
 	if (payload.isEmpty()) {
@@ -1731,7 +1966,7 @@ void SyncServer::syncWithPeer(
 		const auto respAuth = QString::fromLatin1(reply->rawHeader("X-Novagram-Auth"));
 		if (!VerifySyncAuth(sec, methodBytes, pathBytes, raw, respAuth)) {
 			addLog(u"Неподписанный ответ от %1"_q.arg(target));
-			if (done) done(false, u"Некорректный или неподписанный ответ"_q);
+			if (done) done(false, u"Неверная подпись ответа"_q);
 			return;
 		}
 		const auto decrypted = OpenSyncJson(
@@ -1740,12 +1975,17 @@ void SyncServer::syncWithPeer(
 			BuildSyncAad("res", methodBytes, pathBytes, reqNonce));
 		if (!decrypted) {
 			addLog(u"Некорректный/незашифрованный ответ от %1"_q.arg(target));
-			if (done) done(false, u"Некорректный или неподписанный ответ"_q);
+			if (done) done(false, u"Не удалось расшифровать ответ"_q);
 			return;
 		}
 		const auto changed = MergeSyncPayload(*decrypted);
 		_lastPeer = target;
 		_lastPeerSecret = sec;
+		auto peerOut = QSaveFile(DataFilePath(u"novagram_sync_peer"_q));
+		if (peerOut.open(QIODevice::WriteOnly)) {
+			peerOut.write(_lastPeer.toUtf8());
+			peerOut.commit();
+		}
 		const auto secretPath = DataFilePath(u"novagram_sync_peer_secret"_q);
 		WriteSecretFile(secretPath, _lastPeerSecret.toUtf8());
 		Deleted::Apply(Core::App().maybePrimarySession());

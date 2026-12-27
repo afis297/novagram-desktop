@@ -12,6 +12,8 @@ This file is part of Novagram Desktop Client.
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
 #include "core/application.h"
+#include "crl/crl_async.h"
+#include "crl/crl_on_main.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
@@ -40,7 +42,6 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QSaveFile>
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
 #include <map>
 #include <memory>
@@ -96,29 +97,8 @@ bool &LoadedRef() {
 	return loaded;
 }
 
-int &BatchDepthRef() {
-	static int depth = 0;
-	return depth;
-}
-
-[[nodiscard]] qint64 JsonInt64(const QJsonValue &value) {
-	if (value.isString()) {
-		return value.toString().toLongLong();
-	} else if (value.isDouble()) {
-		const auto number = value.toDouble();
-		constexpr auto kInt64Limit = 9223372036854775808.0;
-		if (!std::isfinite(number)) {
-			return 0;
-		} else if (number >= kInt64Limit) {
-			return std::numeric_limits<qint64>::max();
-		} else if (number <= -kInt64Limit) {
-			return std::numeric_limits<qint64>::min();
-		}
-		return qint64(number);
-	} else if (value.isBool()) {
-		return value.toBool() ? 1 : 0;
-	}
-	return 0;
+[[nodiscard]] qint64 ResolveAccount(qint64 accountId) {
+	return accountId ? accountId : Archive::CurrentAccountId();
 }
 
 [[nodiscard]] quint64 InternalPeerFromWire(qint64 wire) {
@@ -207,7 +187,7 @@ void EnsureLoadedLocked() {
 	LoadedRef() = true;
 	Archive::Initialize();
 	MigrateLegacyLocked();
-	const auto records = Archive::AllDeletedRecords();
+	const auto records = Archive::AllDeletedMarkers();
 	for (const auto &record : records) {
 		StoreMarkerInCache(Marker{
 			.accountId = record.accountId,
@@ -216,8 +196,7 @@ void EnsureLoadedLocked() {
 			.topicId = record.topicId,
 			.markerTs = record.markerTs,
 			.localDeleted = record.localDeleted,
-			.hasContent = !record.localDeleted
-				&& SnapshotHasContent(record.snapshot),
+			.hasContent = record.hasContent,
 		});
 	}
 }
@@ -399,6 +378,8 @@ void ProcessPendingMedia() {
 					entry->messageId,
 					entry->dest)) {
 				QFile::remove(entry->dest);
+			} else {
+				crl::async([] { Archive::PruneDeletedMediaDir(); });
 			}
 			i = pending.erase(i);
 		} else {
@@ -495,8 +476,33 @@ void PreserveDocument(
 	if (const auto path = snapshot.mediaPath; !path.isEmpty()) {
 		if (const auto info = QFileInfo(path);
 			info.isFile() && info.size() > 0 && info.size() <= 100 * 1024 * 1024) {
+			constexpr qint64 kAsyncCopyThresholdBytes = 512 * 1024;
+			if (info.size() > kAsyncCopyThresholdBytes) {
+				const auto src = info.absoluteFilePath();
+				const auto accountId = snapshot.accountId;
+				const auto peerId = snapshot.peerId;
+				const auto messageId = snapshot.messageId;
+				crl::async([=] {
+					const auto copied = CopyToArchive(src, dest);
+					if (copied.isEmpty()) {
+						return;
+					}
+					Archive::PruneDeletedMediaDir();
+					crl::on_main([=] {
+						if (!Archive::UpdateDeletedMediaPath(
+								accountId,
+								peerId,
+								messageId,
+								copied)) {
+							QFile::remove(copied);
+						}
+					});
+				});
+				return;
+			}
 			if (const auto copied = CopyToArchive(path, dest); !copied.isEmpty()) {
 				snapshot.mediaPath = copied;
+				crl::async([] { Archive::PruneDeletedMediaDir(); });
 				return;
 			}
 		}
@@ -563,6 +569,36 @@ void StoreSnapshotLocked(FullMsgId id, const Archive::Snapshot &snapshotIn) {
 	StoreMarkerInCache(marker);
 }
 
+[[nodiscard]] QString FallbackSnapshotText(const Archive::Snapshot &snapshot) {
+	if (!snapshot.text.isEmpty()) {
+		return snapshot.text;
+	}
+	const auto kind = !snapshot.mediaKind.isEmpty()
+		? snapshot.mediaKind
+		: snapshot.mediaType;
+	if (kind == u"photo"_q) return u"[Фото]"_q;
+	if (kind == u"voice"_q) return u"[Голосовое]"_q;
+	if (kind == u"round"_q) return u"[Видеосообщение]"_q;
+	if (kind == u"gif"_q) return u"[GIF]"_q;
+	if (kind == u"sticker"_q) return u"[Стикер]"_q;
+	if (kind == u"video"_q) return u"[Видео]"_q;
+	if (kind == u"poll"_q) return u"[Опрос]"_q;
+	if (kind == u"location"_q) return u"[Геолокация]"_q;
+	if (kind == u"webpage"_q) return u"[Ссылка]"_q;
+	if (kind == u"image"_q) {
+		return snapshot.mediaTitle.isEmpty()
+			? u"[Изображение]"_q
+			: u"[Изображение: %1]"_q.arg(snapshot.mediaTitle);
+	}
+	if (!snapshot.mediaTitle.isEmpty()) {
+		return u"[Файл: %1]"_q.arg(snapshot.mediaTitle);
+	}
+	if (kind == u"document"_q || !snapshot.mediaPath.isEmpty()) {
+		return u"[Документ]"_q;
+	}
+	return {};
+}
+
 MTPMessage MakeMessage(
 		Main::Session *session,
 		FullMsgId id,
@@ -589,8 +625,11 @@ MTPMessage MakeMessage(
 	const auto from = snapshot.fromId
 		? peerToMTP(PeerId(PeerIdHelper(InternalPeerFromWire(snapshot.fromId))))
 		: MTPPeer();
-	const auto parsed = Archive::ParseText(snapshot);
-	const auto entities = Api::EntitiesToMTP(session, parsed.entities);
+	const auto hasText = !snapshot.text.isEmpty();
+	const auto displayText = hasText ? snapshot.text : FallbackSnapshotText(snapshot);
+	const auto entities = hasText
+		? Api::EntitiesToMTP(session, Archive::ParseText(snapshot).entities)
+		: MTPVector<MTPMessageEntity>();
 	return MTP_message(
 		MTP_flags(flags),
 		MTP_int(int32(id.msg.bare)),
@@ -605,7 +644,7 @@ MTPMessage MakeMessage(
 		MTPPeer(), // guestchat_via_from
 		MTPMessageReplyHeader(),
 		MTP_int(snapshot.date ? snapshot.date : int32(base::unixtime::now())),
-		MTP_string(snapshot.text),
+		MTP_string(displayText),
 		MTP_messageMediaEmpty(),
 		MTPReplyMarkup(),
 		entities,
@@ -660,7 +699,9 @@ void ApplyKeptForPeerLocked(Main::Session *session, PeerId peer) {
 			const auto &snapshot = record.snapshot;
 			if (!snapshot.text.isEmpty()
 				|| !snapshot.mediaPath.isEmpty()
-				|| !snapshot.mediaType.isEmpty()) {
+				|| !snapshot.mediaType.isEmpty()
+				|| !snapshot.mediaKind.isEmpty()
+				|| !snapshot.mediaTitle.isEmpty()) {
 				history->addKeptDeletedMessage(MakeMessage(session, id, snapshot));
 			}
 		}
@@ -683,24 +724,22 @@ void Save() {
 }
 
 void BeginBatch() {
-	QMutexLocker lock(&DeletedMutex());
-	EnsureLoadedLocked();
-	++BatchDepthRef();
+	{
+		QMutexLocker lock(&DeletedMutex());
+		EnsureLoadedLocked();
+	}
+	Archive::BeginBatch();
 }
 
 void EndBatch() {
-	QMutexLocker lock(&DeletedMutex());
-	EnsureLoadedLocked();
-	if (BatchDepthRef() > 0) {
-		--BatchDepthRef();
-	}
+	Archive::EndBatch();
 }
 
-void MarkKept(FullMsgId id) {
+void MarkKept(FullMsgId id, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	const auto wirePeer = MessagePeerWire(id);
-	const auto account = Archive::CurrentAccountId();
+	const auto account = ResolveAccount(accountId);
 	const auto key = Key{ account, wirePeer, id.msg.bare };
 	if (const auto i = MarkersRef().find(key); i != MarkersRef().end() && i->second.localDeleted) {
 		return;
@@ -728,11 +767,11 @@ void MarkKept(FullMsgId id) {
 	StoreMarkerInCache(marker);
 }
 
-void MarkLocalDeleted(FullMsgId id) {
+void MarkLocalDeleted(FullMsgId id, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	const auto wirePeer = MessagePeerWire(id);
-	const auto account = Archive::CurrentAccountId();
+	const auto account = ResolveAccount(accountId);
 	const auto key = Key{ account, wirePeer, id.msg.bare };
 	const auto now = base::unixtime::now();
 	auto hadKept = false;
@@ -767,18 +806,18 @@ void MarkLocalDeleted(FullMsgId id) {
 	StoreMarkerInCache(marker);
 }
 
-bool IsKept(FullMsgId id) {
+bool IsKept(FullMsgId id, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
-	const auto key = Key{ Archive::CurrentAccountId(), MessagePeerWire(id), id.msg.bare };
+	const auto key = Key{ ResolveAccount(accountId), MessagePeerWire(id), id.msg.bare };
 	const auto i = MarkersRef().find(key);
 	return i != MarkersRef().end() && !i->second.localDeleted;
 }
 
-bool IsLocallyDeleted(FullMsgId id) {
+bool IsLocallyDeleted(FullMsgId id, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
-	const auto key = Key{ Archive::CurrentAccountId(), MessagePeerWire(id), id.msg.bare };
+	const auto key = Key{ ResolveAccount(accountId), MessagePeerWire(id), id.msg.bare };
 	const auto i = MarkersRef().find(key);
 	return i != MarkersRef().end() && i->second.localDeleted;
 }
@@ -789,9 +828,10 @@ void StoreContent(
 		qint32 date,
 		quint64 from,
 		bool out,
-		bool post) {
+		bool post,
+		qint64 accountId) {
 	auto snapshot = Archive::Snapshot();
-	snapshot.accountId = Archive::CurrentAccountId();
+	snapshot.accountId = ResolveAccount(accountId);
 	snapshot.peerId = MessagePeerWire(id);
 	snapshot.messageId = id.msg.bare;
 	snapshot.date = date;
@@ -810,6 +850,9 @@ void StoreItem(HistoryItem *item) {
 	auto snapshot = Archive::Capture(item);
 	const auto id = item->fullId();
 	const auto session = &item->history()->session();
+	if (snapshot.accountId == 0) {
+		snapshot.accountId = AccountFor(session);
+	}
 	if (const auto media = item->media()) {
 		if (const auto photo = media->photo()) {
 			PreservePhoto(session, id, snapshot, photo);
@@ -826,25 +869,25 @@ void StoreSnapshot(FullMsgId id, const Archive::Snapshot &snapshot) {
 	StoreSnapshotLocked(id, snapshot);
 }
 
-bool HasForPeer(quint64 peerId) {
+bool HasForPeer(quint64 peerId, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	return Archive::HasDeletedForPeer(
-		Archive::CurrentAccountId(),
+		ResolveAccount(accountId),
 		WireFromInternal(peerId));
 }
 
-int ClearForPeer(quint64 peerId, qint64 topicId) {
+int ClearForPeer(quint64 peerId, qint64 topicId, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	const auto wirePeer = WireFromInternal(peerId);
-	const auto accountId = Archive::CurrentAccountId();
+	const auto resolvedAccount = ResolveAccount(accountId);
 	const auto cleared = Archive::ClearDeleted(
-		accountId,
+		resolvedAccount,
 		wirePeer,
 		topicId);
 	for (auto it = MarkersRef().begin(); it != MarkersRef().end();) {
-		if (it->second.accountId == accountId
+		if (it->second.accountId == resolvedAccount
 			&& it->second.peerId == wirePeer
 			&& !it->second.localDeleted
 			&& (topicId < 0 || it->second.topicId == topicId)) {
@@ -856,13 +899,13 @@ int ClearForPeer(quint64 peerId, qint64 topicId) {
 	return cleared;
 }
 
-QJsonObject ExportJson() {
+QJsonObject ExportJson(qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	auto root = QJsonObject();
 	auto kept = QJsonArray();
 	auto local = QJsonArray();
-	const auto records = Archive::AllDeletedRecords(Archive::CurrentAccountId());
+	const auto records = Archive::AllDeletedRecords(ResolveAccount(accountId));
 	for (const auto &record : records) {
 		auto value = Archive::ToJson(record.snapshot);
 		value.insert(u"p"_q, QString::number(record.peerId));
@@ -883,11 +926,11 @@ QJsonObject ExportJson() {
 	return root;
 }
 
-int MergeJson(const QJsonObject &json) {
+int MergeJson(const QJsonObject &json, qint64 accountId) {
 	QMutexLocker lock(&DeletedMutex());
 	EnsureLoadedLocked();
 	auto changed = 0;
-	const auto incomingAccount = Archive::CurrentAccountId();
+	const auto incomingAccount = ResolveAccount(accountId);
 	for (const auto &item : json.value(u"deleted"_q).toArray()) {
 		const auto value = item.toObject();
 		auto snapshot = Archive::FromJson(value);
@@ -984,23 +1027,37 @@ void Apply(Main::Session *session) {
 	if (!session) {
 		return;
 	}
-	QMutexLocker lock(&DeletedMutex());
-	EnsureLoadedLocked();
 	const auto accountId = AccountFor(session);
+	auto localByPeer = std::map<PeerId, QVector<MTPint>>();
+	auto peers = std::set<PeerId>();
+	{
+		QMutexLocker lock(&DeletedMutex());
+		EnsureLoadedLocked();
+		for (const auto &[key, marker] : MarkersRef()) {
+			if (marker.accountId != accountId) {
+				continue;
+			}
+			const auto peer = PeerId(PeerIdHelper(InternalPeerFromWire(marker.peerId)));
+			if (marker.localDeleted) {
+				localByPeer[peer].push_back(MTP_int(int32(marker.messageId)));
+			} else {
+				peers.emplace(peer);
+			}
+		}
+	}
 	auto &data = session->data();
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
-	for (const auto &[key, marker] : MarkersRef()) {
-		if (marker.accountId != accountId || !marker.localDeleted) {
-			continue;
+	for (const auto &[peer, msgIds] : localByPeer) {
+		auto clearIds = QVector<MTPint>();
+		for (const auto &msgId : msgIds) {
+			if (const auto item = data.message(FullMsgId(peer, MsgId(msgId.v)))) {
+				toDestroy.push_back(item);
+			} else {
+				clearIds.push_back(msgId);
+			}
 		}
-		const auto id = FullIdFromWire(marker.peerId, marker.messageId);
-		if (const auto item = data.message(id)) {
-			toDestroy.push_back(item);
-		} else {
-			Tgw::ClearMessagesStorage(
-				session,
-				id.peer,
-				QVector<MTPint>{ MTP_int(int32(id.msg.bare)) });
+		if (!clearIds.isEmpty()) {
+			Tgw::ClearMessagesStorage(session, peer, clearIds);
 		}
 	}
 	if (!toDestroy.empty()) {
@@ -1019,12 +1076,6 @@ void Apply(Main::Session *session) {
 			}
 		}
 	}
-	auto peers = std::set<PeerId>();
-	for (const auto &[key, marker] : MarkersRef()) {
-		if (marker.accountId == accountId && !marker.localDeleted) {
-			peers.emplace(PeerId(PeerIdHelper(InternalPeerFromWire(marker.peerId))));
-		}
-	}
 	for (const auto &peer : peers) {
 		ApplyKeptForPeerLocked(session, peer);
 	}
@@ -1034,8 +1085,10 @@ void ApplyForPeer(Main::Session *session, PeerId peer) {
 	if (!session) {
 		return;
 	}
-	QMutexLocker lock(&DeletedMutex());
-	EnsureLoadedLocked();
+	{
+		QMutexLocker lock(&DeletedMutex());
+		EnsureLoadedLocked();
+	}
 	ApplyKeptForPeerLocked(session, peer);
 }
 
