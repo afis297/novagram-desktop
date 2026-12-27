@@ -158,8 +158,6 @@ namespace {
 		bool withCommit,
 		bool withArchitecture) {
 	auto result = QString::fromLatin1(AppVersionStr);
-	//APP VERSION HERE
-	result += "_O7";
 	if (Core::BuildIsCanary) {
 		result += Core::CanaryVersionSuffix();
 	} else if (cAlphaVersion()) {
