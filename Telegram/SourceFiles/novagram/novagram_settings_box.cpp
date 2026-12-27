@@ -552,13 +552,13 @@ private:
 	Ui::InputField *_field = nullptr;
 };
 
-struct MessageMenuEntrySpec {
+struct MenuEntrySpec {
 	const char *key;
 	const char *ru;
 	const char *en;
 };
 
-constexpr MessageMenuEntrySpec kMessageMenuEntries[] = {
+constexpr MenuEntrySpec kMessageMenuEntries[] = {
 	{ "reply", "Ответить", "Reply" },
 	{ "edit", "Изменить", "Edit" },
 	{ "pin", "Закрепить / открепить", "Pin / unpin" },
@@ -578,14 +578,46 @@ constexpr MessageMenuEntrySpec kMessageMenuEntries[] = {
 	{ "who_reacted", "Кто прочитал / реакции", "Read & reactions footer" },
 };
 
-void ShowMessageMenuItemsBox(
+constexpr MenuEntrySpec kChatMenuEntries[] = {
+	{ "new_window", "Открыть в отдельном окне", "Open in new window" },
+	{ "archive", "Архивировать / из архива", "Archive / unarchive" },
+	{ "pin", "Закрепить / открепить", "Pin / unpin" },
+	{ "adblock", "Разрешить / блокировать рекламу", "Allow / block ads" },
+	{ "keep", "Сохранение сообщений", "Keep messages" },
+	{ "mute", "Уведомления", "Notifications" },
+	{ "unread", "Пометить прочитанным / непрочитанным", "Mark read / unread" },
+	{ "folder", "Добавить в папку", "Add to folder" },
+	{ "leave", "Покинуть канал / группу", "Leave channel / group" },
+	{ "delete", "Удалить чат", "Delete chat" },
+	{ "clear_history", "Очистить историю", "Clear history" },
+	{ "block", "Заблокировать пользователя", "Block user" },
+	{ "e2ee", "Сквозное шифрование", "End-to-end encryption" },
+};
+
+constexpr MenuEntrySpec kMainMenuEntries[] = {
+	{ "profile", "Мой профиль", "My profile" },
+	{ "new_group", "Создать группу", "New group" },
+	{ "new_channel", "Создать канал", "New channel" },
+	{ "contacts", "Контакты", "Contacts" },
+	{ "calls", "Звонки", "Calls" },
+	{ "saved", "Избранное", "Saved Messages" },
+	{ "news", "Новости", "News" },
+	{ "night_mode", "Ночной режим", "Night mode" },
+	{ "ghost_mode", "Режим призрака", "Ghost Mode" },
+	{ "streamer_mode", "Режим стримера", "Streamer Mode" },
+};
+
+template <size_t N>
+void ShowMenuItemsBox(
 		not_null<Window::SessionController*> controller,
 		bool isRu,
+		const QString &title,
+		const MenuEntrySpec (&entries)[N],
+		Fn<bool(const QString&)> isHidden,
+		Fn<void(const QString&, bool)> setHidden,
 		Fn<void()> onChanged = nullptr) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(rpl::single(isRu
-			? u"Элементы меню сообщения"_q
-			: u"Message menu items"_q));
+		box->setTitle(rpl::single(title));
 		box->setWidth(kSettingsBoxWidth);
 		const auto container = box->verticalLayout();
 		container->add(
@@ -597,18 +629,19 @@ void ShowMessageMenuItemsBox(
 				st::boxDividerLabel),
 			style::margins(kContentMarginX, 4, kContentMarginX, 8));
 		auto checkboxes = std::make_shared<std::vector<QPointer<Ui::Checkbox>>>();
-		for (const auto &entry : kMessageMenuEntries) {
+		for (const auto &entry : entries) {
 			const auto key = QString::fromLatin1(entry.key);
 			const auto cb = container->add(
 				object_ptr<Ui::Checkbox>(
 					container,
 					isRu ? QString::fromUtf8(entry.ru) : QString::fromUtf8(entry.en),
-					!Novagram::IsMessageMenuItemHidden(key),
+					!isHidden(key),
 					st::settingsCheckbox),
 				style::margins(kContentMarginX, 2, kContentMarginX, 2));
 			checkboxes->push_back(cb);
 			cb->checkedChanges() | rpl::on_next([=](bool shown) {
-				Novagram::SetMessageMenuItemHidden(key, !shown);
+				setHidden(key, !shown);
+				Novagram::Tags::TouchSettingsTimestamp();
 				Core::App().saveSettingsDelayed();
 				if (onChanged) {
 					onChanged();
@@ -619,7 +652,10 @@ void ShowMessageMenuItemsBox(
 		box->addLeftButton(
 			rpl::single(isRu ? u"Показать все"_q : u"Show all"_q),
 			[=] {
-				OptionHiddenMessageMenuItems.set(QString());
+				for (const auto &entry : entries) {
+					setHidden(QString::fromLatin1(entry.key), false);
+				}
+				Novagram::Tags::TouchSettingsTimestamp();
 				Core::App().saveSettingsDelayed();
 				for (const auto &cb : *checkboxes) {
 					if (cb) {
@@ -1686,11 +1722,39 @@ void FillGeneral(
 		u"Add channels to Chats first"_q,
 		u"При вступлении по ссылке канал попадает в чаты, а не в новости."_q,
 		u"Joining a channel by link adds it to Chats instead of News."_q);
-	AddToggle(container, isRu, OptionHideNews,
-		u"Скрыть «Новости»"_q,
-		u"Hide «News»"_q,
-		u"Убирает пункт «Новости» из меню и панели каналов."_q,
-		u"Removes the News entry from the menu and channel bar."_q);
+	{
+		const auto valueFor = [=] {
+			const auto hidden = Novagram::HiddenMainMenuItemsCount();
+			return (hidden > 0)
+				? (isRu ? u"Скрыто: %1"_q.arg(hidden) : u"Hidden: %1"_q.arg(hidden))
+				: (isRu ? u"Показаны все"_q : u"All shown"_q);
+		};
+		const auto rowHolder = std::make_shared<QPointer<SettingsActionRow>>();
+		const auto title = isRu ? u"Элементы бокового меню"_q : u"Side menu items"_q;
+		const auto row = AddActionRow(
+			container,
+			title,
+			isRu
+				? u"Скрытие пунктов меню, включая «Новости»."_q
+				: u"Hide drawer entries, including News."_q,
+			[=] {
+				ShowMenuItemsBox(
+					controller,
+					isRu,
+					title,
+					kMainMenuEntries,
+					&Novagram::IsMainMenuItemHidden,
+					&Novagram::SetMainMenuItemHidden,
+					[=] {
+						if (auto *r = rowHolder->data()) {
+							r->setValue(valueFor());
+						}
+					});
+			},
+			valueFor(),
+			u"drawer side menu боковое меню скрыть новости news профиль группа канал контакты звонки избранное ночной призрак стример"_q);
+		*rowHolder = row;
+	}
 	AddToggle(container, isRu, OptionBottomFolderTabs,
 		u"Вкладки папок внизу"_q,
 		u"Folder tabs at the bottom"_q,
@@ -2381,21 +2445,62 @@ void FillChatAndMedia(
 				: (isRu ? u"Показаны все"_q : u"All shown"_q);
 		};
 		const auto rowHolder = std::make_shared<QPointer<SettingsActionRow>>();
+		const auto title = isRu ? u"Элементы меню сообщения"_q : u"Message menu items"_q;
 		const auto row = AddActionRow(
 			container,
-			isRu ? u"Элементы меню сообщения"_q : u"Message menu items"_q,
+			title,
 			isRu
-				? u"Скрытие пунктов контекстного меню."_q
+				? u"Скрытие пунктов контекстного меню сообщения."_q
 				: u"Hide entries from the message context menu."_q,
 			[=] {
-				ShowMessageMenuItemsBox(controller, isRu, [=] {
-					if (auto *r = rowHolder->data()) {
-						r->setValue(valueFor());
-					}
-				});
+				ShowMenuItemsBox(
+					controller,
+					isRu,
+					title,
+					kMessageMenuEntries,
+					&Novagram::IsMessageMenuItemHidden,
+					&Novagram::SetMessageMenuItemHidden,
+					[=] {
+						if (auto *r = rowHolder->data()) {
+							r->setValue(valueFor());
+						}
+					});
 			},
 			valueFor(),
 			u"context menu меню сообщения скрыть пункты reply edit pin copy forward delete select id details shot translate"_q);
+		*rowHolder = row;
+	}
+	{
+		const auto valueFor = [=] {
+			const auto hidden = Novagram::HiddenChatMenuItemsCount();
+			return (hidden > 0)
+				? (isRu ? u"Скрыто: %1"_q.arg(hidden) : u"Hidden: %1"_q.arg(hidden))
+				: (isRu ? u"Показаны все"_q : u"All shown"_q);
+		};
+		const auto rowHolder = std::make_shared<QPointer<SettingsActionRow>>();
+		const auto title = isRu ? u"Элементы меню чата"_q : u"Chat menu items"_q;
+		const auto row = AddActionRow(
+			container,
+			title,
+			isRu
+				? u"Скрытие пунктов контекстного меню в списке чатов."_q
+				: u"Hide entries from the chat list context menu."_q,
+			[=] {
+				ShowMenuItemsBox(
+					controller,
+					isRu,
+					title,
+					kChatMenuEntries,
+					&Novagram::IsChatMenuItemHidden,
+					&Novagram::SetChatMenuItemHidden,
+					[=] {
+						if (auto *r = rowHolder->data()) {
+							r->setValue(valueFor());
+						}
+					});
+			},
+			valueFor(),
+			u"context menu меню чата список чатов скрыть пункты window archive pin adblock keep mute unread folder leave delete clear"_q);
 		*rowHolder = row;
 	}
 	AddSectionHeader(container, isRu ? u"Голос и расшифровка (STT)"_q : u"Voice & transcription (STT)"_q);

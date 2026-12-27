@@ -57,6 +57,8 @@ extern base::options::toggle OptionDisableStories;
 extern base::options::option<QString> OptionEditedMark;
 extern base::options::option<QString> OptionDeletedMark;
 extern base::options::option<QString> OptionHiddenMessageMenuItems;
+extern base::options::option<QString> OptionHiddenChatMenuItems;
+extern base::options::option<QString> OptionHiddenMainMenuItems;
 extern base::options::toggle OptionTgWsProxyEnabled;
 extern base::options::option<int> OptionTgWsProxyPort;
 extern base::options::option<QString> OptionTgWsDcMap;
@@ -149,5 +151,13 @@ void SetGhostReadBypassed(bool value);
 [[nodiscard]] bool IsMessageMenuItemHidden(const QString &key);
 void SetMessageMenuItemHidden(const QString &key, bool hidden);
 [[nodiscard]] int HiddenMessageMenuItemsCount();
+
+[[nodiscard]] bool IsChatMenuItemHidden(const QString &key);
+void SetChatMenuItemHidden(const QString &key, bool hidden);
+[[nodiscard]] int HiddenChatMenuItemsCount();
+
+[[nodiscard]] bool IsMainMenuItemHidden(const QString &key);
+void SetMainMenuItemHidden(const QString &key, bool hidden);
+[[nodiscard]] int HiddenMainMenuItemsCount();
 
 } // namespace Novagram

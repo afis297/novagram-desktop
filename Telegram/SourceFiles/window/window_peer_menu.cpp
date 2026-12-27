@@ -2017,33 +2017,59 @@ void Filler::fillContextMenuActions() {
 	const auto history = _request.key.history();
 	const auto channel = history ? history->peer->asChannel() : nullptr;
 	if (channel && !channel->amIn() && !history->inChatList()) {
-		addNewWindow(false);
+		if (!Novagram::IsChatMenuItemHidden(u"new_window"_q)) {
+			addNewWindow(false);
+		}
 		return;
 	}
-	addNewWindow();
+	if (!Novagram::IsChatMenuItemHidden(u"new_window"_q)) {
+		addNewWindow();
+	}
 	addUngroup();
 	addHidePromotion();
-	addToggleArchive();
-	addTogglePin();
+	if (!Novagram::IsChatMenuItemHidden(u"archive"_q)) {
+		addToggleArchive();
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"pin"_q)) {
+		addTogglePin();
+	}
 	if (ViewProfileInChatsListContextMenu.value()) {
 		addInfo();
 	}
-	addNovagramE2ee();
-	addNovagramAdBlock();
-	addNovagramKeep();
-	addToggleMuteSubmenu(false);
-	addToggleUnreadMark();
+	if (!Novagram::IsChatMenuItemHidden(u"e2ee"_q)) {
+		addNovagramE2ee();
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"adblock"_q)) {
+		addNovagramAdBlock();
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"keep"_q)) {
+		addNovagramKeep();
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"mute"_q)) {
+		addToggleMuteSubmenu(false);
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"unread"_q)) {
+		addToggleUnreadMark();
+	}
 	addToggleTopicClosed();
-	addToggleFolder();
+	if (!Novagram::IsChatMenuItemHidden(u"folder"_q)) {
+		addToggleFolder();
+	}
 	if (const auto user = _peer->asUser()) {
-		if (!user->isContact()) {
+		if (!user->isContact() && !Novagram::IsChatMenuItemHidden(u"block"_q)) {
 			addBlockUser();
 		}
 	}
 	addBanFromChannel();
-	addClearHistory();
-	addDeleteChat();
-	addLeaveChat();
+	if (!Novagram::IsChatMenuItemHidden(u"clear_history"_q)) {
+		addClearHistory();
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"delete"_q)) {
+		addDeleteChat();
+	}
+	if (!Novagram::IsChatMenuItemHidden(u"leave"_q)) {
+		addLeaveChat();
+	}
 	addDeleteTopic();
 }
 

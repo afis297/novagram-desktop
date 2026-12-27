@@ -717,13 +717,33 @@ void MainMenu::setupMenu() {
 		result->finishAnimating();
 		return result->entity();
 	};
-	if (!_controller->session().supportMode()) {
-		_menu->add(
-			CreateButtonWithIcon(
+	const auto mainMenuVisible = [](const QString &key) {
+		return rpl::single(rpl::empty)
+			| rpl::then(Novagram::OptionHiddenMainMenuItems.changes() | rpl::to_empty)
+			| rpl::map([=] { return !Novagram::IsMainMenuItemHidden(key); })
+			| rpl::distinct_until_changed();
+	};
+	const auto addToggleAction = [&](
+			const QString &key,
+			rpl::producer<QString> text,
+			IconDescriptor &&descriptor) {
+		const auto wrap = _menu->add(
+			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 				_menu,
-				tr::lng_menu_my_profile(),
-				st::mainMenuButton,
-				{ &st::menuIconProfile })
+				CreateButtonWithIcon(
+					_menu,
+					std::move(text),
+					st::mainMenuButton,
+					std::move(descriptor))));
+		wrap->toggleOn(mainMenuVisible(key));
+		wrap->finishAnimating();
+		return wrap->entity();
+	};
+	if (!_controller->session().supportMode()) {
+		addToggleAction(
+			u"profile"_q,
+			tr::lng_menu_my_profile(),
+			{ &st::menuIconProfile }
 		)->setClickedCallback([=] {
 			controller->showSection(
 				Info::Stories::MakeMyProfile(controller->session().user()));
@@ -735,7 +755,8 @@ void MainMenu::setupMenu() {
 			object_ptr<Ui::PlainShadow>(_menu),
 			{ 0, st::mainMenuSkip, 0, st::mainMenuSkip });
 
-		AddMyChannelsBox(addAction(
+		AddMyChannelsBox(addToggleAction(
+			u"new_group"_q,
 			tr::lng_create_group_title(),
 			{ &st::menuIconGroups }
 		), controller, true)->addClickHandler([=](Qt::MouseButton which) {
@@ -744,7 +765,8 @@ void MainMenu::setupMenu() {
 			}
 		});
 
-		AddMyChannelsBox(addAction(
+		AddMyChannelsBox(addToggleAction(
+			u"new_channel"_q,
 			tr::lng_create_channel_title(),
 			{ &st::menuIconChannel }
 		), controller, false)->addClickHandler([=](Qt::MouseButton which) {
@@ -753,19 +775,22 @@ void MainMenu::setupMenu() {
 			}
 		});
 
-		addAction(
+		addToggleAction(
+			u"contacts"_q,
 			tr::lng_menu_contacts(),
 			{ &st::menuIconUserShow }
 		)->setClickedCallback([=] {
 			controller->show(PrepareContactsBox(controller));
 		});
-		addAction(
+		addToggleAction(
+			u"calls"_q,
 			tr::lng_menu_calls(),
 			{ &st::menuIconPhone }
 		)->setClickedCallback([=] {
 			::Calls::ShowCallsBox(controller);
 		});
-		addAction(
+		addToggleAction(
+			u"saved"_q,
 			tr::lng_saved_messages(),
 			{ &st::menuIconSavedMessages }
 		)->setClickedCallback([=] {
@@ -853,7 +878,8 @@ void MainMenu::setupMenu() {
 		controller->showSettings();
 	});
 
-	_nightThemeToggle = addAction(
+	_nightThemeToggle = addToggleAction(
+		u"night_mode"_q,
 		tr::lng_menu_night_mode(),
 		{ &st::menuIconNightMode }
 	)->toggleOn(_nightThemeSwitches.events_starting_with(
@@ -889,7 +915,8 @@ void MainMenu::setupMenu() {
 			|| Novagram::OptionGhostOnline.value()
 			|| Novagram::OptionGhostTyping.value()
 			|| Novagram::OptionGhostReadStories.value();
-		const auto ghostToggle = addAction(
+		const auto ghostToggle = addToggleAction(
+			u"ghost_mode"_q,
 			rpl::single(isRu ? u"Режим призрака"_q : u"Ghost Mode"_q),
 			{ &st::menuIconUserShow }
 		)->toggleOn(rpl::single(ghostActive));
@@ -904,7 +931,8 @@ void MainMenu::setupMenu() {
 
 	{
 		const auto isRu = Lang::Id().startsWith(u"ru"_q);
-		const auto streamerToggle = addAction(
+		const auto streamerToggle = addToggleAction(
+			u"streamer_mode"_q,
 			rpl::single(isRu ? u"Режим стримера"_q : u"Streamer Mode"_q),
 			{ &st::menuIconManage }
 		)->toggleOn(Novagram::Privacy::ScreenshotModeValue());

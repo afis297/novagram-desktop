@@ -660,6 +660,16 @@ base::options::option<QString> OptionHiddenMessageMenuItems({
 	.name = "Comma-separated keys of hidden message context menu entries",
 });
 
+base::options::option<QString> OptionHiddenChatMenuItems({
+	.id = "hidden-chat-menu-items",
+	.name = "Comma-separated keys of hidden chat list context menu entries",
+});
+
+base::options::option<QString> OptionHiddenMainMenuItems({
+	.id = "hidden-main-menu-items",
+	.name = "Comma-separated keys of hidden main drawer menu entries",
+});
+
 QString EditedMark() {
 	return OptionEditedMark.value().trimmed();
 }
@@ -719,37 +729,76 @@ void SetGhostReadBypassed(bool value) {
 }
 
 namespace {
-[[nodiscard]] QStringList HiddenMenuItemsList() {
-	return OptionHiddenMessageMenuItems.value().split(
-		',',
-		Qt::SkipEmptyParts);
-}
-} // namespace
-
-bool IsMessageMenuItemHidden(const QString &key) {
-	if (key.isEmpty()) {
-		return false;
-	}
-	return HiddenMenuItemsList().contains(key);
+[[nodiscard]] QStringList HiddenMenuItemsList(const base::options::option<QString> &opt) {
+	return opt.value().split(',', Qt::SkipEmptyParts);
 }
 
-void SetMessageMenuItemHidden(const QString &key, bool hidden) {
+bool IsMenuItemHidden(const base::options::option<QString> &opt, const QString &key) {
+	return !key.isEmpty() && HiddenMenuItemsList(opt).contains(key);
+}
+
+void SetMenuItemHidden(base::options::option<QString> &opt, const QString &key, bool hidden) {
 	if (key.isEmpty()) {
 		return;
 	}
-	auto items = HiddenMenuItemsList();
+	auto items = HiddenMenuItemsList(opt);
 	items.removeAll(key);
 	if (hidden) {
 		items.append(key);
 	}
 	items.sort();
-	OptionHiddenMessageMenuItems.set(items.join(','));
+	opt.set(items.join(','));
+}
+
+int HiddenMenuItemsCount(const base::options::option<QString> &opt) {
+	auto items = HiddenMenuItemsList(opt);
+	items.removeDuplicates();
+	return items.size();
+}
+} // namespace
+
+bool IsMessageMenuItemHidden(const QString &key) {
+	return IsMenuItemHidden(OptionHiddenMessageMenuItems, key);
+}
+
+void SetMessageMenuItemHidden(const QString &key, bool hidden) {
+	SetMenuItemHidden(OptionHiddenMessageMenuItems, key, hidden);
 }
 
 int HiddenMessageMenuItemsCount() {
-	auto items = HiddenMenuItemsList();
-	items.removeDuplicates();
-	return items.size();
+	return HiddenMenuItemsCount(OptionHiddenMessageMenuItems);
+}
+
+bool IsChatMenuItemHidden(const QString &key) {
+	return IsMenuItemHidden(OptionHiddenChatMenuItems, key);
+}
+
+void SetChatMenuItemHidden(const QString &key, bool hidden) {
+	SetMenuItemHidden(OptionHiddenChatMenuItems, key, hidden);
+}
+
+int HiddenChatMenuItemsCount() {
+	return HiddenMenuItemsCount(OptionHiddenChatMenuItems);
+}
+
+bool IsMainMenuItemHidden(const QString &key) {
+	if (key == u"news"_q) {
+		return OptionHideNews.value();
+	}
+	return IsMenuItemHidden(OptionHiddenMainMenuItems, key);
+}
+
+void SetMainMenuItemHidden(const QString &key, bool hidden) {
+	if (key == u"news"_q) {
+		OptionHideNews.set(hidden);
+		return;
+	}
+	SetMenuItemHidden(OptionHiddenMainMenuItems, key, hidden);
+}
+
+int HiddenMainMenuItemsCount() {
+	return HiddenMenuItemsCount(OptionHiddenMainMenuItems)
+		+ (OptionHideNews.value() ? 1 : 0);
 }
 
 } // namespace Novagram
