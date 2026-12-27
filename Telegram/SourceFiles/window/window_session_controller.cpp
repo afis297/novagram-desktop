@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/options.h"
+#include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_craft_box.h"
 #include "calls/group/calls_group_call.h"
@@ -100,6 +101,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "media/player/media_player_instance.h"
+#include "media/stories/media_stories_link.h"
 #include "media/stories/media_stories_post.h"
 #include "media/view/media_view_open_common.h"
 #include "passport/passport_form_controller.h"
@@ -138,6 +140,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h" // st::boxLabel
 #include "styles/style_window.h"
+
+#include <QtWidgets/QApplication>
 
 namespace Window {
 namespace {
@@ -464,7 +468,9 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 				if (info.startAutoSubmit) {
 					peer->session().api().blockedPeers().unblock(
 						peer,
-						[=](bool) { showPeerByLinkResolved(peer, info); },
+						crl::guard(this, [=](bool) {
+							showPeerByLinkResolved(peer, info);
+						}),
 						true);
 				} else if (const auto channel = info.joinChannel
 						? peer->asChannel()
@@ -777,12 +783,13 @@ void SessionNavigation::showPeerByLinkResolved(
 
 	// Show specific posts only in channels / supergroups / bot forums.
 	const auto useRequestedMessageId = peer->isChannel() || botForumPost;
+	const auto fromSameChat = (info.clickFromMessageId.peer == peer->id);
 	const auto msgId = useRequestedMessageId
 		? info.messageId
 		: info.startAutoSubmit
 		? ShowAndStartBotMsgId
 		: (bot && !info.startToken.isEmpty())
-		? ShowAndMaybeStartBotMsgId
+		? (fromSameChat ? ShowAndMaybeStartBotMsgId : ShowAtTheEndMsgId)
 		: ShowAtUnreadMsgId;
 
 	const auto &replies = info.repliesInfo;
@@ -823,7 +830,10 @@ void SessionNavigation::showPeerByLinkResolved(
 		searchMessages(info.text, peer->owner().history(peer));
 	} else if (info.storyParam == u"live"_q) {
 		if (!Novagram::DisableStories()) {
-			parentController()->openPeerStories(peer->id, std::nullopt, true);
+			const auto controller = parentController();
+			Media::Stories::ConfirmLinkView(controller, peer, [=] {
+				controller->openPeerStories(peer->id, std::nullopt, true);
+			});
 		}
 	} else if (const auto storyId = info.storyParam.toInt()) {
 		if (!Novagram::DisableStories()) {
@@ -835,7 +845,10 @@ void SessionNavigation::showPeerByLinkResolved(
 				: Data::StoriesContext{ Data::StoriesContextSingle() };
 			peer->owner().stories().resolve(id, crl::guard(this, [=] {
 				if (peer->owner().stories().lookup(id)) {
-					parentController()->openPeerStory(peer, id.story, context);
+					const auto controller = parentController();
+					Media::Stories::ConfirmLinkView(controller, peer, [=] {
+						controller->openPeerStory(peer, id.story, context);
+					});
 				} else {
 					showToast(tr::lng_stories_link_invalid(tr::now));
 				}
@@ -3391,18 +3404,37 @@ void SessionController::clearChooseReportMessages() const {
 
 void SessionController::showInNewWindow(
 		SeparateId id,
-		MsgId msgId) {
+		MsgId msgId,
+		const MessageHighlightId &highlight) {
+	if (const auto chat = id.chat()) {
+		id.thread = chat->migrateToOrMe();
+		if (id.thread != chat && msgId > 0) {
+			msgId = -msgId;
+		}
+	}
 	if (!CanShowSeparateWindow(id)) {
 		Assert(id.thread != nullptr);
-		showThread(id.thread, msgId, SectionShow::Way::ClearStack);
+		auto params = SectionShow(SectionShow::Way::ClearStack);
+		params.highlight = highlight;
+		showThread(id.thread, msgId, params);
 		return;
 	}
+	const auto toSeparate = [=] {
+		const auto widget = Core::App().ensureSeparateWindowFor(
+			id,
+			msgId,
+			highlight)->widget();
+		if (Platform::IsWindows() && widget->isActiveWindow()) {
+			// Qt can delay activation or skip it while a popup is open.
+			QApplication::setActiveWindow(widget);
+		}
+	};
 	const auto history = (id.type == SeparateType::Chat)
 		? id.thread->asHistory()
 		: nullptr;
 	if (history && !history->asForum() && !history->peer->monoforum()) {
 		const auto retry = crl::guard(this, [=] {
-			showInNewWindow(id, msgId);
+			showInNewWindow(id, msgId, highlight);
 		});
 		for (const auto &controller : session().windows()) {
 			const auto owner = controller->windowId().chat();
@@ -3424,7 +3456,7 @@ void SessionController::showInNewWindow(
 				}
 			}
 		}
-		Core::App().ensureSeparateWindowFor(id, msgId);
+		toSeparate();
 		return;
 	}
 	const auto active = activeChatCurrent();
@@ -3432,9 +3464,6 @@ void SessionController::showInNewWindow(
 	const auto fromActive = active.thread()
 		? (active.thread() == id.thread && id.type == SeparateType::Chat)
 		: false;
-	const auto toSeparate = [=] {
-		Core::App().ensureSeparateWindowFor(id, msgId);
-	};
 	if (fromActive) {
 		window().preventOrInvoke([=] {
 			clearSectionStack();
@@ -3542,6 +3571,7 @@ void SessionController::cancelUploadLayer(not_null<HistoryItem*> item) {
 void SessionController::showSection(
 		std::shared_ptr<SectionMemento> memento,
 		const SectionShow &params) {
+	_storyBoostsRequired = params.storyBoostsRequired;
 	if (!params.thirdColumn
 		&& widget()->showSectionInExistingLayer(memento.get(), params)) {
 		return;
@@ -3550,6 +3580,7 @@ void SessionController::showSection(
 }
 
 void SessionController::showBackFromStack(const SectionShow &params) {
+	_storyBoostsRequired = params.storyBoostsRequired;
 	const auto bad = [&] {
 		// If we show a currently-being-destroyed topic, then
 		// skip it and show back one more.
@@ -3838,6 +3869,7 @@ void SessionController::openDocument(
 	}
 	Data::ResolveDocument(
 		this,
+		uiShow(),
 		document,
 		item,
 		message.topicRootId,
@@ -4236,7 +4268,8 @@ Ui::ChatThemeBackgroundData SessionController::backgroundData(
 void SessionController::openPeerStory(
 		not_null<PeerData*> peer,
 		StoryId storyId,
-		Data::StoriesContext context) {
+		Data::StoriesContext context,
+		bool onlyLive) {
 	using namespace Media::View;
 	using namespace Data;
 
@@ -4245,22 +4278,25 @@ void SessionController::openPeerStory(
 	}
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
-	const auto from = stories.lookup({ peer->id, storyId });
-	if (from && (*from)->call()) {
-		const auto id = (*from)->fullId();
+	const auto id = FullStoryId{ peer->id, storyId };
+	const auto from = stories.lookup(id);
+	if (!from && from.error() == NoStory::Unknown) {
+		const auto done = crl::guard(&_storyOpenGuard, [=] {
+			openPeerStory(peer, storyId, context, onlyLive);
+		});
+		stories.resolve(id, done);
+	} else if (onlyLive || (from && (*from)->call())) {
 		// Built inside a timer handler, a live viewer stalls call audio.
 		InvokeQueued(widget(), crl::guard(&_storyOpenGuard, [=] {
-			if (const auto story = session().data().stories().lookup(id)) {
+			const auto story = session().data().stories().lookup(id);
+			if (onlyLive && (!story || !(*story)->call())) {
+				showToast(tr::lng_stories_live_finished(tr::now));
+			} else if (story) {
 				window().openInMediaView(OpenRequest(this, *story, context));
 			}
 		}));
 	} else if (from) {
 		window().openInMediaView(OpenRequest(this, *from, context));
-	} else if (from.error() == Data::NoStory::Unknown) {
-		const auto done = crl::guard(&_storyOpenGuard, [=] {
-			openPeerStory(peer, storyId, context);
-		});
-		stories.resolve({ peer->id, storyId }, done);
 	}
 }
 
@@ -4278,19 +4314,29 @@ void SessionController::openPeerStories(
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
 	if (const auto source = stories.source(peerId)) {
-		if (const auto idDates = source->toOpen()) {
-			if (onlyLive && !idDates.videoStream) {
+		auto storyId = StoryId();
+		if (onlyLive) {
+			const auto reversed = ranges::views::reverse(source->ids);
+			const auto live = ranges::find(
+				reversed,
+				true,
+				&StoryIdDates::videoStream);
+			if (live == reversed.end()) {
 				showToast(tr::lng_stories_live_finished(tr::now));
 				return;
 			}
+			storyId = live->id;
+		} else {
+			storyId = source->toOpen().id;
+		}
+		if (storyId) {
 			openPeerStory(
 				source->peer,
-				idDates.id,
+				storyId,
 				(list
 					? StoriesContext{ *list }
-					: StoriesContext{ StoriesContextPeer() }));
-		} else if (onlyLive) {
-			showToast(tr::lng_stories_live_finished(tr::now));
+					: StoriesContext{ StoriesContextPeer() }),
+				onlyLive);
 		}
 	} else if (afterReload) {
 		if (onlyLive) {
@@ -4474,6 +4520,10 @@ QString SessionController::highlightControlId() const {
 
 bool SessionController::takeHighlightControlId(const QString &id) {
 	return _window->takeHighlightControlId(id);
+}
+
+bool SessionController::takeStoryBoostsRequired() {
+	return base::take(_storyBoostsRequired);
 }
 
 void SessionController::checkHighlightControl(

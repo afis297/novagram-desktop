@@ -168,7 +168,8 @@ void PaintEllipseOutlineSegments(
 		const std::vector<OutlineSegment> &segments,
 		float64 fromFullProgress) {
 	p.setBrush(Qt::NoBrush);
-	const auto count = std::min(int(segments.size()), kOutlineSegmentsMax);
+	const auto size = int(segments.size());
+	const auto count = std::min(size, kOutlineSegmentsMax);
 	if (count == 1) {
 		p.setPen(QPen(segments.front().brush, segments.front().width));
 		p.drawEllipse(ellipse);
@@ -191,7 +192,7 @@ void PaintEllipseOutlineSegments(
 		Qt::RoundCap);
 	p.setPen(pen);
 	for (auto i = 0; i != count;) {
-		const auto &segment = segments[count - (++i)];
+		const auto &segment = segments[size - (++i)];
 		if (!segment.width) {
 			start += length + separator;
 			continue;
@@ -209,7 +210,7 @@ void PaintEllipseOutlineSegments(
 		auto added = spin;
 		for (; i != count;) {
 			start += length + separator;
-			const auto &next = segments[count - (++i)];
+			const auto &next = segments[size - (++i)];
 			if (next.width) {
 				--i;
 				break;
@@ -259,7 +260,8 @@ void PaintOutlineSegments(
 		return;
 	}
 	p.setBrush(Qt::NoBrush);
-	const auto count = std::min(int(segments.size()), kOutlineSegmentsMax);
+	const auto size = int(segments.size());
+	const auto count = std::min(size, kOutlineSegmentsMax);
 	if (count == 1) {
 		p.setPen(QPen(segments.front().brush, segments.front().width));
 		if (r > 0.01) {
@@ -286,7 +288,7 @@ void PaintOutlineSegments(
 		Qt::SolidLine,
 		Qt::RoundCap);
 	for (auto i = 0; i != count;) {
-		const auto &segment = segments[count - (++i)];
+		const auto &segment = segments[size - (++i)];
 		if (!segment.width) {
 			start += length + separator;
 			continue;
@@ -303,7 +305,7 @@ void PaintOutlineSegments(
 		auto added = spin;
 		for (; i != count;) {
 			start += length + separator;
-			const auto &next = segments[count - (++i)];
+			const auto &next = segments[size - (++i)];
 			if (next.width) {
 				--i;
 				break;
