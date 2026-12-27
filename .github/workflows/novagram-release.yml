@@ -110,7 +110,7 @@ jobs:
 
       - name: Restore ccache
         id: restore-ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.sha }}
@@ -146,7 +146,7 @@ jobs:
 
       - name: Save ccache
         if: success() && steps.restore-ccache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ runner.OS }}-novagram-desktop-ccache-${{ github.sha }}
