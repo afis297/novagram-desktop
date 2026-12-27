@@ -413,7 +413,7 @@ MainMenu::MainMenu(
 
 	_telegram->setMarkedText(tr::link(
 		Branding::AppName.utf16(),
-		u"https://desktop.telegram.org"_q));
+		u"https://github.com/afis297/novagram-desktop"_q));
 	_telegram->setLinksTrusted();
 	// The canary version is too long for the "Version {version}" form.
 	_version->setMarkedText(
