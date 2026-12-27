@@ -1,55 +1,60 @@
-# NovaGram Desktop
+<p align="center">
+  <img src="Telegram/Resources/art/icon256.png" width="96" alt="NovaGram Desktop">
+</p>
 
-Неофициальный форк [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) на базе **`v7.5.4`** с тёплыми темами `NovaGold` / `NovaAmber`, расширенной приватностью, локальным сохранением сообщений, настройкой меню и встроенным обновлением из GitHub Releases.
+<h1 align="center">NovaGram Desktop</h1>
 
-Соседний клиент: [NovaGram Android](https://github.com/afis297/novagram-android).  
-Релизы и тестовые сборки: [Releases](https://github.com/afis297/novagram-desktop/releases).
+<p align="center">
+  Неофициальный клиент Telegram для Linux на базе <a href="https://github.com/telegramdesktop/tdesktop">Telegram Desktop v7.5.4</a> с темами <code>NovaGold</code> / <code>NovaAmber</code>, расширенной приватностью и встроенным обновлением.
+</p>
 
-## Установка и обновления
+<p align="center">
+  <a href="https://github.com/afis297/novagram-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/afis297/novagram-desktop?label=release&labelColor=231d12&color=d4a843" alt="Latest release"></a>
+  <a href="https://github.com/telegramdesktop/tdesktop/releases/tag/v7.5.4"><img src="https://img.shields.io/badge/base-v7.5.4-d4a843?labelColor=231d12" alt="Base v7.5.4"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-d4a843?labelColor=231d12" alt="License: GPL-3.0"></a>
+  <a href="https://github.com/afis297/novagram-android"><img src="https://img.shields.io/badge/companion-Android-d4a843?labelColor=231d12" alt="NovaGram Android"></a>
+</p>
 
-1. Скачайте `NovaGram-v*-linux-x86_64.AppImage` и `SHA256SUMS` со страницы [Releases](https://github.com/afis297/novagram-desktop/releases).
-2. Проверьте контрольную сумму и сделайте файл исполняемым:
+## Функции
 
-   ```bash
-   sha256sum -c SHA256SUMS
-   chmod +x NovaGram-v*-linux-x86_64.AppImage
-   ```
+- Темы `NovaGold` и `NovaAmber` (в т.ч. AMOLED), 9 вариантов SVG-иконки приложения и системные темы (End4 / Noctalia)
+- Единое окно настроек NovaGram с поиском (`Ctrl+F`), нативным предпросмотром чата (`HistoryView::Element`) и разделом «Вне правил Telegram»
+- Сохранение удалённых и изменённых сообщений, ответы на сохранённые удалённые сообщения, исключения для отдельных чатов
+- Режим призрака (в т.ч. отдельно на каждый аккаунт) и режим стримера
+- Настройка видимости пунктов в меню сообщения (17), меню списка чатов (13) и боковом меню (10)
+- Локальные лимиты сохранённых GIF и избранных стикеров до 10 000 с предупреждением о превышении лимитов Telegram
+- Локальный Telegram Premium и сохраняемый локальный эмодзи-статус
+- Блокировка рекламы с белым списком, фильтр Zalgo, очистка ссылок, пользовательские серверы Telegram
+- Встроенный `tg-ws-proxy`, Cloudflare-прокси и ускорение загрузки файлов
+- LAN-синхронизация настроек, тегов и статуса с [NovaGram Android](https://github.com/afis297/novagram-android) (без секретов прокси)
+- Встроенный апдейтер из GitHub Releases и экран «Доверие и версия»
 
-3. Запустите AppImage. Чтобы встроенный апдейтер мог сам заменять файл, запускайте именно `.AppImage` (нужен FUSE / `libfuse2`), а не распакованную папку `AppRun`.
+И многое другое — полный список в [FEATURES.md](FEATURES.md).
 
-**Как работают обновления:**
-- Клиент автоматически проверяет GitHub Releases (при старте и каждые 6 часов) и показывает кнопку обновления внизу списка чатов; ручная проверка и выбор канала (`стабильный` / `тестовый`) есть в настройках NovaGram.
-- При запуске из `.AppImage` обновление скачивается по HTTPS, сверяется с `SHA256SUMS`, атомарно заменяет файл и перезапускает клиент.
-- Если бинарник установлен через `pacman`/AUR (`novagram-desktop-bin`), открывается терминал с командой `paru -Syu` / `yay -Syu`.
-- Ручная установка (распакованный архив или своя сборка) открывает страницу релиза в браузере.
+## Загрузки
 
-## Проверка подлинности
+| Источник | Что внутри |
+| --- | --- |
+| [GitHub Releases (latest)](https://github.com/afis297/novagram-desktop/releases/latest) | Стабильный `AppImage` и `SHA256SUMS` |
+| [GitHub Releases (prerelease)](https://github.com/afis297/novagram-desktop/releases) | Тестовые сборки с тегом `v*t` |
+| [GitHub Actions](https://github.com/afis297/novagram-desktop/actions) | Промежуточные CI-артефакты (`workflow_dispatch`) |
 
-- Сверьте файл с `SHA256SUMS` из того же релиза командой `sha256sum -c SHA256SUMS`.
-- Внутри приложения откройте **Настройки NovaGram → Доверие и версия**: там показаны версия, git-коммит, время сборки (UTC), путь к файлу и расчёт SHA-256 бинарника.
+### Установка и обновления
 
-## Свои функции NovaGram
+```bash
+sha256sum -c SHA256SUMS
+chmod +x NovaGram-v*-linux-x86_64.AppImage
+./NovaGram-v*-linux-x86_64.AppImage
+```
 
-В [FEATURES.md](FEATURES.md) все возможности разделены на наши собственные доработки и функции, унаследованные из OwpenGram / Nagram / Forkgram.
+- Чтобы встроенный апдейтер сам заменял файл, запускайте именно `.AppImage` (нужен FUSE / `libfuse2`), а не распакованную папку `AppRun`.
+- Клиент автоматически проверяет GitHub Releases (при старте и каждые 6 часов) и показывает кнопку обновления внизу списка чатов; переключение каналов (`стабильный` / `тестовый`) — в настройках NovaGram.
+- При установке через `pacman`/AUR (`novagram-desktop-bin`) кнопка запускает `paru -Syu` / `yay -Syu` в терминале.
+- Проверить версию, коммит, время сборки (UTC) и SHA-256 бинарника можно в **Настройки NovaGram → Доверие и версия**.
 
-Ключевое, что написано нами в NovaGram Desktop:
-- **Гибкая настройка трёх меню** — скрытие отдельных пунктов в меню сообщения (17), списка чатов (13) и боковом меню (10), включая единую настройку «Новости».
-- **Новое окно настроек NovaGram** — единый дизайн карточек/ползунков, живой поиск (`Ctrl+F`), нативный предпросмотр чата на `HistoryView::Element` и раздел «Вне правил Telegram».
-- **Встроенный апдейтер из GitHub Releases** — выбор канала, автопроверка, большая нижняя кнопка обновления в списке чатов, атомарная замена `.AppImage` с `SHA256SUMS` и обновление AUR через `paru`/`yay`.
-- **«Доверие и версия»** — провенанс сборки (коммит, время UTC, SHA-256 бинарника) и удаление унаследованного суффикса `_O7`.
-- **Локальные лимиты до 10 000** для сохранённых GIF и избранных стикеров с предупреждением о превышении лимитов Telegram.
-- **Приватность и удобство:** ответы на сохранённые удалённые сообщения, подменю исключений в меню чата, режим призрака для отдельного аккаунта, фильтр Zalgo, локальный эмодзи-статус с синхронизацией.
-- **Оформление и LAN-синхронизация:** темы `NovaGold` / `NovaAmber` (в т.ч. AMOLED), 9 SVG-иконок приложения, QR-логотип NovaGram, усиленная LAN-синхронизация (без секретов прокси, с replay-кэшем и правами `0600`).
+## Версионирование
 
-Полный список (наши + унаследованные функции): **[FEATURES.md](FEATURES.md)**.
-
-## Версионирование и релизы
-
-Формат версий: `<upstream>.<N>[t]`, git-тег — `v<version>`:
-- `7.5.4.1` — стабильный релиз NovaGram на базе Telegram Desktop `7.5.4`.
-- `7.5.4.1t` — тестовый `prerelease` (не помечается как `latest`, виден при включённом тестовом канале).
-- Ручной CI-запуск (`workflow_dispatch`, `channel: test`) собирает артефакт в Actions без публикации релиза.
-- Обычные релизы выходят раз в 2–4 недели после 3–5 дней обкатки тестовой сборки; критические фиксы и патчи безопасности — сразу.
+Формат: `<upstream>.<N>[t]`, тег `v<version>` (например, `v7.5.4.1t` — тестовый `prerelease`, `v7.5.4.1` — стабильный релиз). Стабильные релизы выходят раз в 2–4 недели после 3–5 дней обкатки тестовой сборки; критические фиксы — сразу.
 
 ## Сборка из исходников (Linux)
 
@@ -60,12 +65,11 @@ cmake -S . -B out
 cmake --build out -j$(nproc)
 ```
 
-Готовый бинарник: `out/NovaGram`.  
-Подробнее об окружении и API-ключах: [docs/building-linux.md](docs/building-linux.md), [docs/api_credentials.md](docs/api_credentials.md).
+Бинарник: `out/NovaGram`. Подробнее об окружении и API-ключах: [docs/building-linux.md](docs/building-linux.md), [docs/api_credentials.md](docs/api_credentials.md).
 
 ## Лицензия и благодарности
 
 Распространяется под **GPL-3.0** ([LICENSE](LICENSE)), как и [Telegram Desktop](https://github.com/telegramdesktop/tdesktop).  
-Проект не аффилирован с Telegram; ответственность за соблюдение правил сервиса и использование опций «Вне правил Telegram» лежит на пользователе.
+Проект не аффилирован с Telegram; ответственность за соблюдение правил сервиса лежит на пользователе.
 
-Форк [OwpenGram Desktop](https://github.com/owpengram/owpengram-desktop-client). Также использовались идеи и наработки [Nagram](https://github.com/NextAlone/Nagram), [Forkgram](https://github.com/Forkgram/tdesktop) и других open-source форков Telegram.
+Основан на [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) и [OwpenGram Desktop](https://github.com/owpengram/owpengram-desktop-client). В разработке также использовались наработки [Nagram](https://github.com/NextAlone/Nagram), [Forkgram](https://github.com/Forkgram/tdesktop) и других open-source форков Telegram.
