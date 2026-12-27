@@ -6,6 +6,7 @@ This file is part of Novagram Desktop Client.
 #include "lang/lang_instance.h"
 
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 
 namespace Novagram {
 
@@ -654,6 +655,11 @@ base::options::option<int> OptionSyncIntervalMinutes({
 	.defaultValue = 60,
 });
 
+base::options::option<QString> OptionHiddenMessageMenuItems({
+	.id = "hidden-message-menu-items",
+	.name = "Comma-separated keys of hidden message context menu entries",
+});
+
 QString EditedMark() {
 	return OptionEditedMark.value().trimmed();
 }
@@ -710,6 +716,40 @@ bool IsGhostReadBypassed() {
 
 void SetGhostReadBypassed(bool value) {
 	GhostReadBypassed = value;
+}
+
+namespace {
+[[nodiscard]] QStringList HiddenMenuItemsList() {
+	return OptionHiddenMessageMenuItems.value().split(
+		',',
+		Qt::SkipEmptyParts);
+}
+} // namespace
+
+bool IsMessageMenuItemHidden(const QString &key) {
+	if (key.isEmpty()) {
+		return false;
+	}
+	return HiddenMenuItemsList().contains(key);
+}
+
+void SetMessageMenuItemHidden(const QString &key, bool hidden) {
+	if (key.isEmpty()) {
+		return;
+	}
+	auto items = HiddenMenuItemsList();
+	items.removeAll(key);
+	if (hidden) {
+		items.append(key);
+	}
+	items.sort();
+	OptionHiddenMessageMenuItems.set(items.join(','));
+}
+
+int HiddenMessageMenuItemsCount() {
+	auto items = HiddenMenuItemsList();
+	items.removeDuplicates();
+	return items.size();
 }
 
 } // namespace Novagram

@@ -630,41 +630,45 @@ bool AddForwardSelectedAction(
 		return false;
 	}
 
-	menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
-		const auto weak = base::make_weak(list);
-		const auto callback = [=] {
-			if (const auto strong = weak.get()) {
-				strong->cancelSelection();
-			}
-		};
-		Window::ShowForwardMessagesBox(
-			request.navigation,
-			ExtractIdsList(request.selectedItems),
-			callback);
-	}, &st::menuIconForward);
+	if (!Novagram::IsMessageMenuItemHidden(u"forward"_q)) {
+		menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
+			const auto weak = base::make_weak(list);
+			const auto callback = [=] {
+				if (const auto strong = weak.get()) {
+					strong->cancelSelection();
+				}
+			};
+			Window::ShowForwardMessagesBox(
+				request.navigation,
+				ExtractIdsList(request.selectedItems),
+				callback);
+		}, &st::menuIconForward);
+	}
 
-	const auto selectedWithoutAuthor = [] {
-		const auto base = tr::lng_context_forward_selected(tr::now);
-		if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
-			return u"Копировать без автора"_q;
-		}
-		return tr::lng_context_forward_selected_without_author(tr::now);
-	};
-	menu->addAction(selectedWithoutAuthor(), [=] {
-		const auto weak = base::make_weak(list);
-		const auto callback = [=] {
-			if (const auto strong = weak.get()) {
-				strong->cancelSelection();
+	if (!Novagram::IsMessageMenuItemHidden(u"copy_no_author"_q)) {
+		const auto selectedWithoutAuthor = [] {
+			const auto base = tr::lng_context_forward_selected(tr::now);
+			if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+				return u"Копировать без автора"_q;
 			}
+			return tr::lng_context_forward_selected_without_author(tr::now);
 		};
-		Window::ShowForwardMessagesBox(
-			request.navigation,
-			Data::ForwardDraft{
-				.ids = ExtractIdsList(request.selectedItems),
-				.options = Data::ForwardOptions::NoSenderNames,
-			},
-			callback);
-	}, &st::menuIconCopy);
+		menu->addAction(selectedWithoutAuthor(), [=] {
+			const auto weak = base::make_weak(list);
+			const auto callback = [=] {
+				if (const auto strong = weak.get()) {
+					strong->cancelSelection();
+				}
+			};
+			Window::ShowForwardMessagesBox(
+				request.navigation,
+				Data::ForwardDraft{
+					.ids = ExtractIdsList(request.selectedItems),
+					.options = Data::ForwardOptions::NoSenderNames,
+				},
+				callback);
+		}, &st::menuIconCopy);
+	}
 	return true;
 }
 
@@ -690,35 +694,39 @@ bool AddForwardMessageAction(
 		}
 	}
 	const auto itemId = item->fullId();
-	menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
-		if (const auto item = owner->message(itemId)) {
-			Window::ShowForwardMessagesBox(
-				request.navigation,
-				(asGroup
-					? owner->itemOrItsGroup(item)
-					: MessageIdsList{ 1, itemId }));
-		}
-	}, &st::menuIconForward);
-
-	const auto forwardWithoutAuthor = [] {
-		const auto base = tr::lng_context_forward_msg(tr::now);
-		if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
-			return u"Копировать без автора"_q;
-		}
-		return tr::lng_context_forward_without_author(tr::now);
-	};
-	menu->addAction(forwardWithoutAuthor(), [=] {
-		if (const auto item = owner->message(itemId)) {
-			Window::ShowForwardMessagesBox(
-				request.navigation,
-				Data::ForwardDraft{
-					.ids = (asGroup
+	if (!Novagram::IsMessageMenuItemHidden(u"forward"_q)) {
+		menu->addAction(tr::lng_context_forward_msg(tr::now), [=] {
+			if (const auto item = owner->message(itemId)) {
+				Window::ShowForwardMessagesBox(
+					request.navigation,
+					(asGroup
 						? owner->itemOrItsGroup(item)
-						: MessageIdsList{ 1, itemId }),
-					.options = Data::ForwardOptions::NoSenderNames,
-				});
-		}
-	}, &st::menuIconCopy);
+						: MessageIdsList{ 1, itemId }));
+			}
+		}, &st::menuIconForward);
+	}
+
+	if (!Novagram::IsMessageMenuItemHidden(u"copy_no_author"_q)) {
+		const auto forwardWithoutAuthor = [] {
+			const auto base = tr::lng_context_forward_msg(tr::now);
+			if (base.contains(u"Переслать"_q) || base.contains(u"Скопировать"_q) || base.contains(u"Копировать"_q)) {
+				return u"Копировать без автора"_q;
+			}
+			return tr::lng_context_forward_without_author(tr::now);
+		};
+		menu->addAction(forwardWithoutAuthor(), [=] {
+			if (const auto item = owner->message(itemId)) {
+				Window::ShowForwardMessagesBox(
+					request.navigation,
+					Data::ForwardDraft{
+						.ids = (asGroup
+							? owner->itemOrItsGroup(item)
+							: MessageIdsList{ 1, itemId }),
+						.options = Data::ForwardOptions::NoSenderNames,
+					});
+			}
+		}, &st::menuIconCopy);
+	}
 	return true;
 }
 
@@ -948,7 +956,7 @@ bool AddReplyToMessageAction(
 		? Data::CanSendAnything(topic)
 		: Data::CanSendAnything(peer);
 	const auto canReply = canSendReply || item->allowsForward();
-	if (!canReply) {
+	if (!canReply || Novagram::IsMessageMenuItemHidden(u"reply"_q)) {
 		return false;
 	}
 
@@ -1047,7 +1055,8 @@ bool AddEditMessageAction(
 		not_null<Ui::PopupMenu*> menu,
 		const ContextMenuRequest &request,
 		not_null<ListWidget*> list) {
-	if (!HasEditMessageAction(request, list)) {
+	if (!HasEditMessageAction(request, list)
+		|| Novagram::IsMessageMenuItemHidden(u"edit"_q)) {
 		return false;
 	}
 	const auto item = [&]() -> HistoryItem* {
@@ -1114,7 +1123,7 @@ bool AddPinMessageAction(
 		not_null<ListWidget*> list) {
 	const auto context = list->elementContext();
 	const auto item = request.item;
-	if (!item || !item->isRegular()) {
+	if (!item || !item->isRegular() || Novagram::IsMessageMenuItemHidden(u"pin"_q)) {
 		return false;
 	}
 	const auto topic = item->topic();
@@ -1314,6 +1323,9 @@ void AddDeleteAction(
 		not_null<Ui::PopupMenu*> menu,
 		const ContextMenuRequest &request,
 		not_null<ListWidget*> list) {
+	if (Novagram::IsMessageMenuItemHidden(u"delete"_q)) {
+		return;
+	}
 	if (!AddDeleteSelectedAction(menu, request, list)) {
 		AddDeleteMessageAction(menu, request, list);
 	}
@@ -1458,7 +1470,8 @@ void AddSelectionAction(
 		not_null<Ui::PopupMenu*> menu,
 		const ContextMenuRequest &request,
 		not_null<ListWidget*> list) {
-	if (!AddClearSelectionAction(menu, request, list)) {
+	if (!AddClearSelectionAction(menu, request, list)
+		&& !Novagram::IsMessageMenuItemHidden(u"select"_q)) {
 		AddSelectMessageAction(menu, request, list);
 	}
 }
@@ -1508,7 +1521,8 @@ void AddTopMessageActions(
 		const auto peerId = request.item->history()->peer->id.value;
 		const auto msgId = request.item->id.bare;
 		const auto currentText = request.item->originalText().text;
-		if (Novagram::EditHistory::Has(peerId, msgId)) {
+		if (Novagram::EditHistory::Has(peerId, msgId)
+			&& !Novagram::IsMessageMenuItemHidden(u"edit_history"_q)) {
 			const auto isRu = Lang::Id().startsWith(u"ru"_q);
 			const auto controller = list->controller();
 			menu->addAction(
@@ -1548,25 +1562,33 @@ void AddMessageActions(
 	if (request.item && request.selectedItems.empty()) {
 		const auto item = request.item;
 		const auto itemId = item->fullId();
-		menu->addAction(u"Скопировать ID"_q, [=] {
-			QGuiApplication::clipboard()->setText(
-				QString::number(itemId.msg.bare));
-		}, &st::menuIconCopy);
-		menu->addAction(u"Детали сообщения"_q, [=] {
-			Novagram::ShowMessageDetails(list->controller(), item);
-		}, &st::menuIconInfo);
-		menu->addAction(u"Снимок сообщения"_q, [=] {
-			Novagram::CopyMessageShot(item);
-		}, &st::menuIconCopy);
-		if (const auto media = item->media()) {
-			if (const auto doc = media->document();
-				doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
-				menu->addAction(u"Расшифровать (оффлайн)"_q, [=] {
-					item->history()->session().api().transcribes().transcribeOffline(item);
-				}, &st::menuIconInfo);
-				menu->addAction(u"Расшифровать (онлайн)"_q, [=] {
-					item->history()->session().api().transcribes().transcribeOnline(item);
-				}, &st::menuIconInfo);
+		if (!Novagram::IsMessageMenuItemHidden(u"copy_id"_q)) {
+			menu->addAction(u"Скопировать ID"_q, [=] {
+				QGuiApplication::clipboard()->setText(
+					QString::number(itemId.msg.bare));
+			}, &st::menuIconCopy);
+		}
+		if (!Novagram::IsMessageMenuItemHidden(u"details"_q)) {
+			menu->addAction(u"Детали сообщения"_q, [=] {
+				Novagram::ShowMessageDetails(list->controller(), item);
+			}, &st::menuIconInfo);
+		}
+		if (!Novagram::IsMessageMenuItemHidden(u"shot"_q)) {
+			menu->addAction(u"Снимок сообщения"_q, [=] {
+				Novagram::CopyMessageShot(item);
+			}, &st::menuIconCopy);
+		}
+		if (!Novagram::IsMessageMenuItemHidden(u"transcribe"_q)) {
+			if (const auto media = item->media()) {
+				if (const auto doc = media->document();
+					doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
+					menu->addAction(u"Расшифровать (оффлайн)"_q, [=] {
+						item->history()->session().api().transcribes().transcribeOffline(item);
+					}, &st::menuIconInfo);
+					menu->addAction(u"Расшифровать (онлайн)"_q, [=] {
+						item->history()->session().api().transcribes().transcribeOnline(item);
+					}, &st::menuIconInfo);
+				}
 			}
 		}
 		if (Novagram::OptionOpenAsJson.value()) {
@@ -1596,6 +1618,7 @@ void AddMessageActions(
 			}, &st::menuIconInfo);
 		}
 		if (Novagram::OptionLocalTranslate.value()
+				&& !Novagram::IsMessageMenuItemHidden(u"translate"_q)
 				&& !item->originalText().text.trimmed().isEmpty()) {
 			menu->addAction(u"Перевести (NovaGram)"_q, [=] {
 				Novagram::TranslateMessage(
@@ -1850,7 +1873,9 @@ void AddPostLinkAction(
 		not_null<HistoryItem*> item,
 		Context context,
 		Fn<void()> copied) {
-	if (!item->hasDirectLink() || IsAnchoredEphemeral(item)) {
+	if (!item->hasDirectLink()
+		|| IsAnchoredEphemeral(item)
+		|| Novagram::IsMessageMenuItemHidden(u"copy_link"_q)) {
 		return;
 	}
 	const auto itemId = item->fullId();
@@ -2107,7 +2132,8 @@ void FillContextMenuItems(
 
 	if ((request.overSelection || (item && list->hasWidgetSelection(item)))
 		&& !list->hasCopyRestrictionForSelected()
-		&& !list->getSelectedText().empty()) {
+		&& !list->getSelectedText().empty()
+		&& !Novagram::IsMessageMenuItemHidden(u"copy"_q)) {
 		const auto text = request.selectedItems.empty()
 			? tr::lng_context_copy_selected(tr::now)
 			: tr::lng_context_copy_selected_items(tr::now);
@@ -2195,7 +2221,8 @@ void FillContextMenuItems(
 			AddDocumentActions(result, document, view->data(), list);
 		}
 		if (!link && (view->hasVisibleText() || mediaHasTextForCopy)) {
-			if (!list->hasCopyRestriction(view->data())) {
+			if (!list->hasCopyRestriction(view->data())
+				&& !Novagram::IsMessageMenuItemHidden(u"copy"_q)) {
 				const auto asGroup = (request.pointState != PointState::GroupPart);
 				result->addAction(tr::lng_context_copy_text(tr::now), [=] {
 					if (const auto item = owner->message(itemId)) {
@@ -2782,6 +2809,9 @@ void AddWhenEditedForwardedAuthorActionHelper(
 		not_null<HistoryItem*> item,
 		not_null<Window::SessionController*> controller,
 		bool insertSeparator) {
+	if (Novagram::IsMessageMenuItemHidden(u"edit_date"_q)) {
+		return;
+	}
 	if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
 		if (!forwarded->story && forwarded->psaType.isEmpty()) {
 			if (insertSeparator && !menu->empty()) {
@@ -2885,7 +2915,12 @@ void AddWhoReactedAction(
 						whoReadIds)));
 		}
 	};
-	if (!menu->empty()) {
+	const auto showWhoReacted = !Novagram::IsMessageMenuItemHidden(u"who_reacted"_q);
+	const auto showEditDate = !Novagram::IsMessageMenuItemHidden(u"edit_date"_q);
+	if (!showWhoReacted && !showEditDate) {
+		return;
+	}
+	if (!menu->empty() && showWhoReacted) {
 		menu->addSeparator(&st::expandedMenuSeparator);
 	}
 	if (item->history()->peer->isUser()) {
@@ -2893,19 +2928,23 @@ void AddWhoReactedAction(
 			menu,
 			item,
 			controller,
-			false);
-		menu->addAction(Ui::WhenReadContextAction(
-			menu.get(),
-			Api::WhoReacted(item, context, st::defaultWhoRead, whoReadIds),
-			showOrPremium));
+			!showWhoReacted);
+		if (showWhoReacted) {
+			menu->addAction(Ui::WhenReadContextAction(
+				menu.get(),
+				Api::WhoReacted(item, context, st::defaultWhoRead, whoReadIds),
+				showOrPremium));
+		}
 	} else {
-		menu->addAction(Ui::WhoReactedContextAction(
-			menu.get(),
-			Api::WhoReacted(item, context, st::defaultWhoRead, whoReadIds),
-			Data::ReactedMenuFactory(&controller->session()),
-			participantChosen,
-			showAllChosen,
-			moderateReactionChosen));
+		if (showWhoReacted) {
+			menu->addAction(Ui::WhoReactedContextAction(
+				menu.get(),
+				Api::WhoReacted(item, context, st::defaultWhoRead, whoReadIds),
+				Data::ReactedMenuFactory(&controller->session()),
+				participantChosen,
+				showAllChosen,
+				moderateReactionChosen));
+		}
 		AddWhenEditedForwardedAuthorActionHelper(
 			menu,
 			item,

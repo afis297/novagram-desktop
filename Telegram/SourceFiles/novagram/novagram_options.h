@@ -56,6 +56,7 @@ extern base::options::toggle OptionSimpleQuotes;
 extern base::options::toggle OptionDisableStories;
 extern base::options::option<QString> OptionEditedMark;
 extern base::options::option<QString> OptionDeletedMark;
+extern base::options::option<QString> OptionHiddenMessageMenuItems;
 extern base::options::toggle OptionTgWsProxyEnabled;
 extern base::options::option<int> OptionTgWsProxyPort;
 extern base::options::option<QString> OptionTgWsDcMap;
@@ -144,5 +145,9 @@ extern base::options::option<int> OptionSyncIntervalMinutes;
 
 [[nodiscard]] bool IsGhostReadBypassed();
 void SetGhostReadBypassed(bool value);
+
+[[nodiscard]] bool IsMessageMenuItemHidden(const QString &key);
+void SetMessageMenuItemHidden(const QString &key, bool hidden);
+[[nodiscard]] int HiddenMessageMenuItemsCount();
 
 } // namespace Novagram

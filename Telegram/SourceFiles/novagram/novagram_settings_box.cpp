@@ -552,6 +552,87 @@ private:
 	Ui::InputField *_field = nullptr;
 };
 
+struct MessageMenuEntrySpec {
+	const char *key;
+	const char *ru;
+	const char *en;
+};
+
+constexpr MessageMenuEntrySpec kMessageMenuEntries[] = {
+	{ "reply", "Ответить", "Reply" },
+	{ "edit", "Изменить", "Edit" },
+	{ "pin", "Закрепить / открепить", "Pin / unpin" },
+	{ "copy", "Копировать текст", "Copy text" },
+	{ "forward", "Переслать", "Forward" },
+	{ "copy_no_author", "Копировать без автора", "Forward without author" },
+	{ "delete", "Удалить", "Delete" },
+	{ "select", "Выделить", "Select" },
+	{ "copy_id", "Скопировать ID", "Copy ID" },
+	{ "details", "Детали сообщения", "Message details" },
+	{ "shot", "Снимок сообщения", "Message shot" },
+	{ "translate", "Перевести (NovaGram)", "Translate (NovaGram)" },
+	{ "copy_link", "Скопировать ссылку", "Copy link" },
+	{ "transcribe", "Расшифровать (оффлайн/онлайн)", "Transcribe (offline/online)" },
+	{ "edit_history", "История правок", "Edit history" },
+	{ "edit_date", "Дата отправки / правки внизу", "Sent / edited date footer" },
+	{ "who_reacted", "Кто прочитал / реакции", "Read & reactions footer" },
+};
+
+void ShowMessageMenuItemsBox(
+		not_null<Window::SessionController*> controller,
+		bool isRu,
+		Fn<void()> onChanged = nullptr) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(isRu
+			? u"Элементы меню сообщения"_q
+			: u"Message menu items"_q));
+		box->setWidth(kSettingsBoxWidth);
+		const auto container = box->verticalLayout();
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				isRu
+					? u"Выключите пункты, которые нужно скрыть из меню."_q
+					: u"Turn off entries you want to hide from the menu."_q,
+				st::boxDividerLabel),
+			style::margins(kContentMarginX, 4, kContentMarginX, 8));
+		auto checkboxes = std::make_shared<std::vector<QPointer<Ui::Checkbox>>>();
+		for (const auto &entry : kMessageMenuEntries) {
+			const auto key = QString::fromLatin1(entry.key);
+			const auto cb = container->add(
+				object_ptr<Ui::Checkbox>(
+					container,
+					isRu ? QString::fromUtf8(entry.ru) : QString::fromUtf8(entry.en),
+					!Novagram::IsMessageMenuItemHidden(key),
+					st::settingsCheckbox),
+				style::margins(kContentMarginX, 2, kContentMarginX, 2));
+			checkboxes->push_back(cb);
+			cb->checkedChanges() | rpl::on_next([=](bool shown) {
+				Novagram::SetMessageMenuItemHidden(key, !shown);
+				Core::App().saveSettingsDelayed();
+				if (onChanged) {
+					onChanged();
+				}
+			}, cb->lifetime());
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+		box->addLeftButton(
+			rpl::single(isRu ? u"Показать все"_q : u"Show all"_q),
+			[=] {
+				OptionHiddenMessageMenuItems.set(QString());
+				Core::App().saveSettingsDelayed();
+				for (const auto &cb : *checkboxes) {
+					if (cb) {
+						cb->setChecked(true, Ui::Checkbox::NotifyAboutChange::DontNotify);
+					}
+				}
+				if (onChanged) {
+					onChanged();
+				}
+			});
+	}));
+}
+
 enum class SettingsPage {
 	General,
 	ChatMedia,
@@ -2292,6 +2373,31 @@ void FillChatAndMedia(
 	};
 	addMarkButton(true);
 	addMarkButton(false);
+	{
+		const auto valueFor = [=] {
+			const auto hidden = Novagram::HiddenMessageMenuItemsCount();
+			return (hidden > 0)
+				? (isRu ? u"Скрыто: %1"_q.arg(hidden) : u"Hidden: %1"_q.arg(hidden))
+				: (isRu ? u"Показаны все"_q : u"All shown"_q);
+		};
+		const auto rowHolder = std::make_shared<QPointer<SettingsActionRow>>();
+		const auto row = AddActionRow(
+			container,
+			isRu ? u"Элементы меню сообщения"_q : u"Message menu items"_q,
+			isRu
+				? u"Скрытие пунктов контекстного меню."_q
+				: u"Hide entries from the message context menu."_q,
+			[=] {
+				ShowMessageMenuItemsBox(controller, isRu, [=] {
+					if (auto *r = rowHolder->data()) {
+						r->setValue(valueFor());
+					}
+				});
+			},
+			valueFor(),
+			u"context menu меню сообщения скрыть пункты reply edit pin copy forward delete select id details shot translate"_q);
+		*rowHolder = row;
+	}
 	AddSectionHeader(container, isRu ? u"Голос и расшифровка (STT)"_q : u"Voice & transcription (STT)"_q);
 	AddToggle(container, isRu, OptionShowVoiceFileSize,
 		u"Размер голосовых сообщений"_q,
