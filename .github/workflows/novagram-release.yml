@@ -85,7 +85,7 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.check-env.outputs.exists != 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build and push libs image to GHCR
         if: steps.check-env.outputs.exists != 'true'
