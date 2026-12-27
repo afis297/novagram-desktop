@@ -9,6 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "novagram/novagram_tags.h"
 #include "novagram/novagram_options.h"
+#include "novagram/novagram_updater.h"
+#include "lang/lang_instance.h"
+#include "ui/toast/toast.h"
 #include "history/view/history_view_element.h"
 
 #include "base/call_delayed.h"
@@ -523,6 +526,13 @@ Widget::Widget(
 		) | rpl::on_next([=] {
 			checkUpdateStatus();
 		}, lifetime());
+	} else {
+		Novagram::Updater::EnsureAutoCheck();
+		Novagram::Updater::UpdatesChanged(
+		) | rpl::on_next([=] {
+			checkUpdateStatus();
+		}, lifetime());
+		checkUpdateStatus();
 	}
 
 	_cancelSearch->setClickedCallback([=] {
@@ -2698,9 +2708,71 @@ QPixmap Widget::grabForFolderSlideAnimation() {
 }
 
 void Widget::checkUpdateStatus() {
-	Expects(!Core::UpdaterDisabled());
-
 	if (_layout == Layout::Child) {
+		return;
+	}
+
+	if (Core::UpdaterDisabled()) {
+		const auto update = Novagram::Updater::CachedUpdate();
+		if (update && update->available) {
+			if (_updateTelegram
+				&& _updateTelegram->property("ng_tag").toString() == update->tag) {
+				return;
+			}
+			const auto isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
+			const auto label = (isRu ? u"Обновить до "_q : u"Update to "_q)
+				+ update->tag;
+			if (!_updateTelegram) {
+				_updateTelegram.create(
+					this,
+					label,
+					st::dialogsUpdateButton,
+					st::dialogsInstallUpdate,
+					st::dialogsInstallUpdateOver,
+					true);
+				_updateTelegram->show();
+				if (_connecting) {
+					_connecting->raise();
+				}
+			} else {
+				_updateTelegram->setText(label);
+			}
+			_updateTelegram->setProperty("ng_tag", update->tag);
+			const auto busy = std::make_shared<bool>(false);
+			const auto info = *update;
+			const auto button = _updateTelegram.data();
+			_updateTelegram->setClickedCallback([=] {
+				if (*busy) {
+					return;
+				}
+				*busy = true;
+				const auto mode = Novagram::Updater::DetectInstallMode();
+				Novagram::Updater::ApplyUpdate(
+					info,
+					crl::guard(button, [=](int percent) {
+						button->setText((isRu
+							? u"Обновление "_q
+							: u"Updating "_q)
+							+ QString::number(percent)
+							+ u"%"_q);
+					}),
+					crl::guard(button, [=](bool ok, QString message) {
+						*busy = false;
+						if (!ok || mode != Novagram::Updater::InstallMode::AppImage) {
+							button->setText(label);
+							if (!message.isEmpty()) {
+								Ui::Toast::Show(message);
+							}
+						}
+					}));
+			});
+		} else {
+			if (!_updateTelegram) {
+				return;
+			}
+			_updateTelegram.destroy();
+		}
+		updateControlsGeometry();
 		return;
 	}
 

@@ -5,7 +5,9 @@ This file is part of Novagram Desktop Client.
 
 #include "base/basic_types.h"
 
+#include <optional>
 #include <QtCore/QString>
+#include <rpl/producer.h>
 
 namespace Novagram::Updater {
 
@@ -34,6 +36,10 @@ struct CheckResult {
 
 [[nodiscard]] bool IsBetaChannel();
 void SetBetaChannel(bool beta);
+
+[[nodiscard]] std::optional<UpdateInfo> CachedUpdate();
+[[nodiscard]] rpl::producer<> UpdatesChanged();
+void EnsureAutoCheck();
 
 [[nodiscard]] InstallMode DetectInstallMode();
 [[nodiscard]] QString InstallModeLabel(InstallMode mode, bool isRu);

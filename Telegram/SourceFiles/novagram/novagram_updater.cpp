@@ -18,7 +18,9 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <rpl/event_stream.h>
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QGuiApplication>
@@ -34,6 +36,20 @@ constexpr auto kReleasesApiUrl =
 constexpr auto kMaxApiBytes = 2 * 1024 * 1024;
 constexpr auto kMaxShaSumsBytes = 256 * 1024;
 constexpr qint64 kMaxAppImageBytes = 500LL * 1024 * 1024;
+constexpr auto kAutoCheckDelayMs = 5 * 1000;
+constexpr auto kAutoCheckIntervalMs = 6 * 60 * 60 * 1000;
+
+std::optional<UpdateInfo> &CachedUpdateRef() {
+	static auto *value = new std::optional<UpdateInfo>();
+	return *value;
+}
+
+rpl::event_stream<> &UpdatesChangedStream() {
+	static auto *stream = new rpl::event_stream<>();
+	return *stream;
+}
+
+bool gAutoCheckStarted = false;
 
 [[nodiscard]] QString ChannelFilePath() {
 	return DataFilePath(u"novagram_update_channel.txt"_q);
@@ -390,6 +406,39 @@ void SetBetaChannel(bool beta) {
 		out.write(beta ? "beta\n" : "stable\n");
 		out.commit();
 	}
+	CachedUpdateRef().reset();
+	UpdatesChangedStream().fire({});
+	if (gAutoCheckStarted) {
+		CheckForUpdates(beta, nullptr);
+	}
+}
+
+std::optional<UpdateInfo> CachedUpdate() {
+	return CachedUpdateRef();
+}
+
+rpl::producer<> UpdatesChanged() {
+	return UpdatesChangedStream().events();
+}
+
+void EnsureAutoCheck() {
+	if (gAutoCheckStarted) {
+		return;
+	}
+	gAutoCheckStarted = true;
+	auto *app = QCoreApplication::instance();
+	if (!app) {
+		return;
+	}
+	QTimer::singleShot(kAutoCheckDelayMs, app, [] {
+		CheckForUpdates(IsBetaChannel(), nullptr);
+	});
+	auto *timer = new QTimer(app);
+	timer->setInterval(kAutoCheckIntervalMs);
+	QObject::connect(timer, &QTimer::timeout, app, [] {
+		CheckForUpdates(IsBetaChannel(), nullptr);
+	});
+	timer->start();
 }
 
 InstallMode DetectInstallMode() {
@@ -502,6 +551,14 @@ void CheckForUpdates(bool beta, Fn<void(CheckResult)> done) {
 			res.info = info;
 			bestVersion = parsed;
 			hasBest = true;
+		}
+		if (beta == IsBetaChannel()) {
+			if (res.info.available) {
+				CachedUpdateRef() = res.info;
+			} else {
+				CachedUpdateRef().reset();
+			}
+			UpdatesChangedStream().fire({});
 		}
 		if (done) done(res);
 	});
