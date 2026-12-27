@@ -89,7 +89,7 @@ jobs:
 
       - name: Build and push libs image to GHCR
         if: steps.check-env.outputs.exists != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: Telegram/build/docker/centos_env
           push: true
