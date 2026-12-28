@@ -21,10 +21,12 @@
 
 ## Features
 
+- Client-side **E2EE** over regular chats (Curve25519 + ephemeral keys + AES-GCM between NovaGram users; separate from MTProto Secret Chats)
 - `NovaGold` and `NovaAmber` themes (including AMOLED), 9 SVG app icon variants, and system theme sync (End4 / Noctalia)
 - Unified NovaGram settings window with live search (`Ctrl+F`), native chat preview (`HistoryView::Element`), and a "Beyond Telegram ToS" section
 - Deleted and edited message retention, replies to kept deleted messages, and per-chat exceptions
 - Ghost mode (including per-account rules) and streamer mode
+- Voice anonymizer / WSOLA voice filter (9 modes with noise gate), direct access to built-in `TinyASR` transcription, optional online STT API (Groq / Whisper), and message translation (Google / DeepL / LLM)
 - Customizable visibility for message context menu (17), chat list menu (13), and side drawer (10) items
 - Increased local limits for saved GIFs and favorite stickers (up to 10,000) with a warning when exceeding Telegram limits
 - Local Telegram Premium and persistent local emoji status
