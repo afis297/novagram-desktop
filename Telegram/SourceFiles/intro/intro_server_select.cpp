@@ -324,7 +324,13 @@ ServerSelectWidget::ServerSelectWidget(
 	this,
 	rpl::single(tr::lng_novagram_server_add(tr::now)),
 	st::introServerAddButton)
-, _statusTimer([=] { rebuildList(); }) {
+, _statusTimer([=] {
+	// Skip background probes while the picker is hidden; activate() refreshes immediately.
+	if (!isVisible()) {
+		return;
+	}
+	rebuildList();
+}) {
 	// Use empty strings so Step's built-in title/description are invisible
 	setTitleText(rpl::single(QString()));
 	setDescriptionText(TextWithEntities());
@@ -365,6 +371,9 @@ ServerSelectWidget::ServerSelectWidget(
 	// than only after leaving and re-entering this screen.
 	Novagram::CustomServersChanges(
 	) | rpl::on_next([=] {
+		if (!isVisible()) {
+			return;
+		}
 		rebuildList();
 	}, lifetime());
 }

@@ -8,6 +8,7 @@
 - `.github/workflows/novagram-release.yml`: добавлены `%U`, `Terminal=false`, `MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;` и `Keywords` в `.desktop` внутри AppImage.
 - `novagram/novagram_settings_box.cpp`: создание первой вкладки «Основные» перенесено в `showEvent` после `relayout()` с явным `_page->show()` (фикс пустого окна при открытии настроек); убран дубль «Режим скриншотов» (остался в боковом меню); уточнены подписи «Точка недавнего онлайна» и «Перевод сообщений без Premium» (Google / DeepL / LLM онлайн).
 - `README.md`, `README-RU.md`, `FEATURES.md`: синхронизирован полный список функций с `docs/FUNCTION_MAP.md` (добавлены E2EE, Panic-коды, WSOLA, `TinyASR` + Groq/Whisper, перевод, сканер прокси, пользовательские серверы).
+- Перенесены фиксы OwpenGram: открытие `owpg://addserver` на холодном старте без аккаунтов (`application.*`, `mainwindow.cpp`), кэширование списка/выбранного сервера при переключении аккаунтов (`novagram_servers.cpp`, `storage_account.*`), отключение фоновых проверок скрытого экрана выбора сервера (`intro_server_select.cpp`).
 
 ## 2026-12-28 — `v7.5.4.3t` (prerelease)
 

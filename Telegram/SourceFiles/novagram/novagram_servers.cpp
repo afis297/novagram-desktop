@@ -68,17 +68,23 @@ B5VRJ1e0q7P/9/w21T0p9uV3eNXhnPnLFQIDAQAB\n\
 	return DataFilePath(kServersFile);
 }
 
+// Read on every account switch, so kept in memory; invalidated on write.
+std::optional<QJsonArray> CustomServersJson;
+std::optional<QJsonObject> BuiltinIdentityJson;
+
 [[nodiscard]] QJsonArray ReadCustomServersJson() {
+	if (CustomServersJson) {
+		return *CustomServersJson;
+	}
 	const auto path = ServersFilePath();
 	QFile file(path);
 	if (!file.open(QIODevice::ReadOnly)) {
+		CustomServersJson = QJsonArray();
 		return {};
 	}
 	const auto document = QJsonDocument::fromJson(file.readAll());
-	if (!document.isArray()) {
-		return {};
-	}
-	return document.array();
+	CustomServersJson = document.isArray() ? document.array() : QJsonArray();
+	return *CustomServersJson;
 }
 
 // Single choke point every AddCustomServer/UpdateCustomServer/
@@ -93,6 +99,7 @@ B5VRJ1e0q7P/9/w21T0p9uV3eNXhnPnLFQIDAQAB\n\
 void WriteCustomServersJson(const QJsonArray &array) {
 	const auto path = ServersFilePath();
 	QDir().mkpath(QFileInfo(path).absolutePath());
+	CustomServersJson = std::nullopt;
 	auto file = QSaveFile(path);
 	if (!file.open(QIODevice::WriteOnly)) {
 		return;
@@ -117,12 +124,19 @@ struct BuiltinIdentity {
 }
 
 [[nodiscard]] QJsonObject ReadBuiltinIdentityJson() {
+	if (BuiltinIdentityJson) {
+		return *BuiltinIdentityJson;
+	}
 	QFile file(BuiltinIdentityFilePath());
 	if (!file.open(QIODevice::ReadOnly)) {
+		BuiltinIdentityJson = QJsonObject();
 		return {};
 	}
 	const auto document = QJsonDocument::fromJson(file.readAll());
-	return document.isObject() ? document.object() : QJsonObject();
+	BuiltinIdentityJson = document.isObject()
+		? document.object()
+		: QJsonObject();
+	return *BuiltinIdentityJson;
 }
 
 [[nodiscard]] BuiltinIdentity ReadBuiltinIdentity(const QString &serverId) {
@@ -152,6 +166,7 @@ void WriteBuiltinIdentity(
 
 	const auto path = BuiltinIdentityFilePath();
 	QDir().mkpath(QFileInfo(path).absolutePath());
+	BuiltinIdentityJson = std::nullopt;
 	auto file = QSaveFile(path);
 	if (!file.open(QIODevice::WriteOnly)) {
 		return;

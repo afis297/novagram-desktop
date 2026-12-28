@@ -297,6 +297,8 @@ public:
 
 	// Internal links.
 	void checkStartUrls();
+	// With no account logged in only owpg://addserver can be opened yet.
+	void checkIntroStartUrls();
 	[[nodiscard]] QPointer<QWidget> checkStartUrlsActivating();
 	void registerWindowActivation(not_null<QWidget*> window);
 	bool openLocalUrl(const QString &url, QVariant context);

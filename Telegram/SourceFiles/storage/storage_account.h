@@ -133,6 +133,8 @@ public:
 		int port);
 	[[nodiscard]] auto readNovagramServerFallback() const
 		-> std::optional<NovagramServerSelection>;
+	[[nodiscard]] auto readNovagramServerUncached() const
+		-> std::optional<NovagramServerSelection>;
 
 	void registerDraftSource(
 		not_null<History*> history,
@@ -380,6 +382,8 @@ private:
 	const QString _databasePath;
 
 	MTP::AuthKeyPtr _localKey;
+	mutable std::optional<std::optional<NovagramServerSelection>>
+		_novagramServer; // Cached: read on every account switch.
 
 	base::flat_map<PeerId, FileKey> _draftsMap;
 	base::flat_map<PeerId, FileKey> _draftCursorsMap;

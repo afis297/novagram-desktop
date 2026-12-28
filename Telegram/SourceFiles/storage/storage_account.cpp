@@ -856,6 +856,7 @@ void Account::reset() {
 	_roundPlaceholderKey = 0;
 	_inlineBotsDownloadsKey = 0;
 	_mediaLastPlaybackPositionsKey = 0;
+	_novagramServer = std::nullopt;
 	_walletEngineStoragesMap.clear();
 	_oldMapVersion = 0;
 	_fileLocations.clear();
@@ -1286,6 +1287,7 @@ void Account::writeNovagramServer(
 		const QString &id,
 		const QString &host,
 		int port) {
+	_novagramServer = std::nullopt;
 	writeNovagramServerFallback(id, host, port);
 	if (!_localKey) {
 		return;
@@ -1307,6 +1309,7 @@ void Account::writeNovagramServerFallback(
 		const QString &id,
 		const QString &host,
 		int port) {
+	_novagramServer = std::nullopt;
 	const auto path = novagramServerFallbackPath();
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	QFile file(path);
@@ -1345,6 +1348,18 @@ Account::readNovagramServerFallback() const {
 }
 
 std::optional<NovagramServerSelection> Account::readNovagramServer() const {
+	if (_localKey && _novagramServer) {
+		return *_novagramServer;
+	}
+	auto result = readNovagramServerUncached();
+	if (_localKey) {
+		_novagramServer = result;
+	}
+	return result;
+}
+
+auto Account::readNovagramServerUncached() const
+-> std::optional<NovagramServerSelection> {
 	if (_localKey) {
 		FileReadDescriptor file;
 		if (ReadEncryptedFile(file, "novagram_server", _basePath, _localKey)) {

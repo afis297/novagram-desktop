@@ -245,6 +245,7 @@ void MainWindow::clearSetupEmailLock() {
 		_intro->show();
 		updateControlsGeometry();
 		_intro->showAnimated(std::move(oldContentCache), true);
+		Core::App().checkIntroStartUrls();
 	} else if (_main) {
 		_main->show();
 		updateControlsGeometry();
@@ -269,6 +270,7 @@ void MainWindow::clearPasscodeLock() {
 		_intro->show();
 		updateControlsGeometry();
 		_intro->showAnimated(std::move(oldContentCache), true);
+		Core::App().checkIntroStartUrls();
 	} else if (_main) {
 		_main->show();
 		updateControlsGeometry();
