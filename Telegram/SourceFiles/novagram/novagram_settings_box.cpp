@@ -3600,10 +3600,10 @@ void FillAppearanceAndScroll(
 		u"Показывает иконку призрака вместо стандартной заглушки."_q,
 		u"Shows a ghost icon for deleted accounts."_q);
 	AddToggle(container, isRu, OptionRecentOnlineDots,
-		u"Жёлтая точка недавнего онлайна"_q,
-		u"Yellow dot for recent online"_q,
-		u"Отмечает жёлтой точкой пользователей, бывших в сети за последние 3 часа."_q,
-		u"Marks users seen within the last 3 hours with a yellow dot."_q);
+		u"Точка недавнего онлайна"_q,
+		u"Recent online dot"_q,
+		u"Отмечает пользователей, бывших в сети за последние 3 часа (цвет зависит от темы)."_q,
+		u"Marks users seen within the last 3 hours (color follows the theme)."_q);
 	AddToggle(container, isRu, OptionTrackLastSeenLocally,
 		u"Локально запоминать время захода"_q,
 		u"Track last seen locally"_q,
