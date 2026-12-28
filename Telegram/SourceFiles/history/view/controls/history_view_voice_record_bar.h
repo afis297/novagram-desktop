@@ -157,6 +157,7 @@ private:
 	void updateMessageGeometry();
 	void updateVoiceFilterGeometry();
 	void openVoiceFilterMenu();
+	void toggleLiveText();
 	void updateLockGeometry();
 	void updateTTLGeometry(TTLAnimationType type, float64 progress);
 
@@ -217,6 +218,7 @@ private:
 	const std::unique_ptr<CancelButton> _cancel;
 	std::unique_ptr<Ui::AbstractButton> _ttlButton;
 	std::unique_ptr<Ui::AbstractButton> _voiceFilterButton;
+	std::unique_ptr<Ui::AbstractButton> _liveTextButton;
 	base::unique_qptr<Ui::PopupMenu> _voiceFilterMenu;
 	std::unique_ptr<ListenWrap> _listen;
 

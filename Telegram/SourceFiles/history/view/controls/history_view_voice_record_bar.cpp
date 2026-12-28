@@ -2854,7 +2854,10 @@ void VoiceRecordBar::init() {
 			1.,
 			st::universalDuration);
 
-		lockRecognizer();
+		if (!_textOnlyRefusal.isEmpty()) {
+			lockRecognizer();
+		}
+		updateVoiceFilterGeometry();
 	}, lifetime());
 
 	Speech::LiveTextEnabledChanges(
@@ -2905,32 +2908,53 @@ void VoiceRecordBar::init() {
 		hideAnimated();
 	});
 
+	const auto bindPillPaint = [=](
+			not_null<Ui::AbstractButton*> button,
+			Fn<std::pair<QString, bool>()> state) {
+		button->setCursor(style::cur_pointer);
+		button->paintRequest(
+		) | rpl::on_next([=](const QRect &) {
+			auto p = QPainter(button.get());
+			auto hq = PainterHighQualityEnabler(p);
+			const auto [label, active] = state();
+			QColor fill = active ? st::windowActiveTextFg->c : _st.durationFg->c;
+			fill.setAlpha(active ? 46 : 26);
+			QColor border = active ? st::windowActiveTextFg->c : _st.cancel->c;
+			border.setAlpha(active ? 140 : 75);
+			const auto r = QRectF(button->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+			p.setPen(QPen(border, 1.0));
+			p.setBrush(fill);
+			p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
+			p.setFont(_cancelFont);
+			p.setPen(active ? st::windowActiveTextFg : _st.durationFg);
+			p.drawText(button->rect(), Qt::AlignCenter, label);
+		}, button->lifetime());
+	};
+
 	_voiceFilterButton = std::make_unique<Ui::AbstractButton>(this);
-	_voiceFilterButton->setCursor(style::cur_pointer);
-	_voiceFilterButton->paintRequest(
-	) | rpl::on_next([=](const QRect &) {
-		auto p = QPainter(_voiceFilterButton.get());
-		auto hq = PainterHighQualityEnabler(p);
+	bindPillPaint(_voiceFilterButton.get(), [] {
 		const bool isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
 		const int mode = Novagram::VoiceFilter::ActiveMode();
 		const bool active = (mode != Novagram::VoiceFilter::Normal);
 		const QString label = active
 			? Novagram::VoiceFilter::ShortModeName(mode, isRu)
 			: (isRu ? u"Фильтр"_q : u"Filter"_q);
-		QColor fill = active ? st::windowActiveTextFg->c : _st.durationFg->c;
-		fill.setAlpha(active ? 46 : 26);
-		QColor border = active ? st::windowActiveTextFg->c : _st.cancel->c;
-		border.setAlpha(active ? 140 : 75);
-		const auto r = QRectF(_voiceFilterButton->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-		p.setPen(QPen(border, 1.0));
-		p.setBrush(fill);
-		p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
-		p.setFont(_cancelFont);
-		p.setPen(active ? st::windowActiveTextFg : _st.durationFg);
-		p.drawText(_voiceFilterButton->rect(), Qt::AlignCenter, label);
-	}, _voiceFilterButton->lifetime());
+		return std::pair{ label, active };
+	});
 	_voiceFilterButton->setClickedCallback([=] {
 		openVoiceFilterMenu();
+	});
+
+	_liveTextButton = std::make_unique<Ui::AbstractButton>(this);
+	bindPillPaint(_liveTextButton.get(), [=] {
+		const bool isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
+		return std::pair{
+			isRu ? u"Текст"_q : u"Text"_q,
+			_liveText != nullptr,
+		};
+	});
+	_liveTextButton->setClickedCallback([=] {
+		toggleLiveText();
 	});
 
 	base::install_event_filter(this, [=](not_null<QEvent*> e) {
@@ -2952,6 +2976,9 @@ void VoiceRecordBar::updateVoiceFilterGeometry() {
 	}
 	if (_recordingVideo || _listen != nullptr) {
 		_voiceFilterButton->hide();
+		if (_liveTextButton) {
+			_liveTextButton->hide();
+		}
 		return;
 	}
 	const bool isRu = Lang::GetInstance().id().startsWith(u"ru"_q);
@@ -2961,16 +2988,46 @@ void VoiceRecordBar::updateVoiceFilterGeometry() {
 		: Novagram::VoiceFilter::ShortModeName(mode, isRu);
 	const int w = std::max(58, _cancelFont->width(label) + 20);
 	const int h = 26;
+	const int y = (height() - h) / 2;
+	const int minLeft = _durationRect.x() + _durationRect.width() + 8;
 	const int rightEdge = width() - _send->width() - st::historyRecordTextRight;
-	const int left = std::max(_durationRect.x() + _durationRect.width() + 8, rightEdge - w);
+	const int left = std::max(minLeft, rightEdge - w);
 	if (left + w > rightEdge) {
 		_voiceFilterButton->hide();
+		if (_liveTextButton) {
+			_liveTextButton->hide();
+		}
 		return;
 	}
-	_voiceFilterButton->setGeometry(left, (height() - h) / 2, w, h);
+	_voiceFilterButton->setGeometry(left, y, w, h);
 	_voiceFilterButton->show();
 	_voiceFilterButton->raise();
 	_voiceFilterButton->update();
+
+	if (!_liveTextButton) {
+		return;
+	}
+	const bool showLive = (_recognizer != nullptr)
+		&& (_lock->isLocked() || _liveText != nullptr);
+	if (!showLive) {
+		_liveTextButton->hide();
+		return;
+	}
+	const QString liveLabel = isRu ? u"Текст"_q : u"Text"_q;
+	const int liveW = std::max(54, _cancelFont->width(liveLabel) + 20);
+	const int liveRight = left - 6;
+	const int liveLeft = liveRight - liveW;
+	const int cancelRight = _lock->isLocked()
+		? (rect::right(_cancel->geometry()) + 8)
+		: minLeft;
+	if (liveLeft < std::max(minLeft, cancelRight)) {
+		_liveTextButton->hide();
+		return;
+	}
+	_liveTextButton->setGeometry(liveLeft, y, liveW, h);
+	_liveTextButton->show();
+	_liveTextButton->raise();
+	_liveTextButton->update();
 }
 
 void VoiceRecordBar::openVoiceFilterMenu() {
@@ -2980,6 +3037,23 @@ void VoiceRecordBar::openVoiceFilterMenu() {
 	Novagram::VoiceFilter::ShowPopupMenu(_voiceFilterButton.get(), _voiceFilterMenu, [=](int) {
 		updateVoiceFilterGeometry();
 	});
+}
+
+void VoiceRecordBar::toggleLiveText() {
+	if (!_recognizer || _recordingVideo) {
+		return;
+	}
+	if (_liveText) {
+		_liveTextGhost = nullptr;
+		_liveText = nullptr;
+		if (_ttlButton) {
+			static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
+				rpl::single(false));
+		}
+	} else {
+		lockRecognizer();
+	}
+	updateVoiceFilterGeometry();
 }
 
 void VoiceRecordBar::prepareOnSendPress() {
@@ -3273,9 +3347,10 @@ void VoiceRecordBar::startRecording(
 					? _videoRecorder->audioChunkProcessor()
 					: nullptr),
 				(_recognizer ? _recognizer->tap() : nullptr));
-			if (_lock->isLocked()) {
+			if (_lock->isLocked() && !_textOnlyRefusal.isEmpty()) {
 				lockRecognizer();
 			}
+			updateVoiceFilterGeometry();
 		}
 		instance()->updated(
 		) | rpl::on_next_error([=](const Update &update) {
@@ -3453,6 +3528,11 @@ void VoiceRecordBar::discardRecognition() {
 	_liveTextGhost = nullptr;
 	_liveText = nullptr;
 	_recognizer = nullptr;
+	if (_ttlButton) {
+		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
+			rpl::single(false));
+	}
+	updateVoiceFilterGeometry();
 }
 
 void VoiceRecordBar::checkTipRequired() {
