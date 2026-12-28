@@ -1875,7 +1875,7 @@ public:
 
 		const auto now = base::unixtime::now();
 		_replyToItem = _history->addNewLocalMessage({
-			.id = MsgId(19041),
+			.id = _history->nextNonHistoryEntryId(),
 			.flags = MessageFlag::FakeHistoryItem | MessageFlag::HasFromId,
 			.from = _fake->id,
 			.date = now - 120,
@@ -1884,7 +1884,7 @@ public:
 		}, MTP_messageMediaEmpty());
 
 		_inItem = _history->addNewLocalMessage({
-			.id = MsgId(19043),
+			.id = _history->nextNonHistoryEntryId(),
 			.flags = MessageFlag::FakeHistoryItem
 				| MessageFlag::HasFromId
 				| MessageFlag::HasReplyInfo,
@@ -1896,7 +1896,7 @@ public:
 		}, MTP_messageMediaEmpty());
 
 		_outItem = _history->addNewLocalMessage({
-			.id = MsgId(19045),
+			.id = _history->nextNonHistoryEntryId(),
 			.flags = MessageFlag::FakeHistoryItem
 				| MessageFlag::Outgoing
 				| MessageFlag::HasFromId
@@ -2070,9 +2070,18 @@ void FillChatAndMedia(
 	const auto selfInitial = selfName.left(1).toUpper();
 
 	AddSectionHeader(container, isRu ? u"Предпросмотр сообщений"_q : u"Message preview"_q, true);
-	const auto chatPreview = container->add(
-		object_ptr<RealChatPreview>(container, controller, isRu),
-		style::margins(kContentMarginX, kCardGapY, kContentMarginX, kCardGapY));
+	const auto cataloging = gSettingsSearchRegistry
+		&& gSettingsSearchRegistry->isCataloging();
+	const auto chatPreview = cataloging
+		? nullptr
+		: container->add(
+			object_ptr<RealChatPreview>(container, controller, isRu),
+			style::margins(kContentMarginX, kCardGapY, kContentMarginX, kCardGapY));
+	const auto refreshPreview = [=] {
+		if (chatPreview) {
+			chatPreview->refresh();
+		}
+	};
 	{
 		const auto initR = (OptionBubbleRadius.value() >= 0)
 			? std::clamp(OptionBubbleRadius.value(), 0, 20)
@@ -2101,7 +2110,7 @@ void FillChatAndMedia(
 			const_cast<Ui::ChatStyle*>(controller->chatStyle().get())->apply(
 				controller->defaultChatTheme().get());
 			controller->widget()->update();
-			chatPreview->refresh();
+			refreshPreview();
 		});
 	}
 
@@ -2109,7 +2118,7 @@ void FillChatAndMedia(
 		u"Убрать хвост пузыря"_q,
 		u"Remove bubble tail"_q);
 	tailCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, tailCb->lifetime());
 	const auto quotesCb = AddToggle(container, isRu, OptionSimpleQuotes,
 		u"Простые цитаты и ответы"_q,
@@ -2117,7 +2126,7 @@ void FillChatAndMedia(
 		u"Упрощает фон блоков цитат и ответов."_q,
 		u"Simplifies quote and reply block backgrounds."_q);
 	quotesCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, quotesCb->lifetime());
 	const auto idCb = AddToggle(container, isRu, OptionShowMessageId,
 		u"Показывать ID сообщения"_q,
@@ -2125,7 +2134,7 @@ void FillChatAndMedia(
 		u"Добавляет номер сообщения рядом со временем отправки."_q,
 		u"Shows numeric message ID next to the timestamp."_q);
 	idCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, idCb->lifetime());
 	const auto fwdDateCb = AddToggle(container, isRu, OptionShowForwardDate,
 		u"Показывать дату пересылки"_q,
@@ -2133,7 +2142,7 @@ void FillChatAndMedia(
 		u"Отображает дату оригинального сообщения в заголовке пересылки."_q,
 		u"Displays original message date in the forward header."_q);
 	fwdDateCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, fwdDateCb->lifetime());
 	const auto fwdCb = AddToggle(container, isRu, OptionShowForwardsCount,
 		u"Число пересылок сообщений"_q,
@@ -2141,7 +2150,7 @@ void FillChatAndMedia(
 		u"Отображает счётчик репостов рядом с просмотрами."_q,
 		u"Displays forward count next to message views."_q);
 	fwdCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, fwdCb->lifetime());
 	const auto serviceTimeCb = AddToggle(container, isRu, OptionShowServiceTime,
 		u"Время у сервисных сообщений"_q,
@@ -2149,7 +2158,7 @@ void FillChatAndMedia(
 		u"Показывает время у уведомлений о входе, закрепах и звонках."_q,
 		u"Shows time on join, pin, and call service messages."_q);
 	serviceTimeCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, serviceTimeCb->lifetime());
 	const auto reactCb = AddToggle(container, isRu, OptionHideReactions,
 		u"Скрыть реакции"_q,
@@ -2157,7 +2166,7 @@ void FillChatAndMedia(
 		u"Не отображать панель реакций под сообщениями."_q,
 		u"Hides reaction pills below messages."_q);
 	reactCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, reactCb->lifetime());
 	const auto shareCb = AddToggle(container, isRu, OptionHideShareButton,
 		u"Скрыть кнопку «Поделиться»"_q,
@@ -2165,7 +2174,7 @@ void FillChatAndMedia(
 		u"Убирает кнопку пересылки справа от постов."_q,
 		u"Hides the forward button beside channel posts."_q);
 	shareCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, shareCb->lifetime());
 	const auto ownAvCb = AddToggle(container, isRu, OptionShowOwnAvatarInGroups,
 		u"Свой аватар в группах"_q,
@@ -2173,7 +2182,7 @@ void FillChatAndMedia(
 		u"Отображает ваш аватар рядом с исходящими сообщениями в группах."_q,
 		u"Shows your avatar beside your outgoing messages in groups."_q);
 	ownAvCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, ownAvCb->lifetime());
 	AddSectionHeader(container, isRu ? u"Аватары и список чатов"_q : u"Avatars & chat list"_q);
 	const auto avatarPreview = container->add(
@@ -2278,7 +2287,7 @@ void FillChatAndMedia(
 			Novagram::Tags::TouchSettingsTimestamp();
 			Core::App().saveSettingsDelayed();
 			avatarPreview->update();
-			chatPreview->refresh();
+			refreshPreview();
 		});
 	}
 
@@ -2319,7 +2328,7 @@ void FillChatAndMedia(
 		u"Убирает переключатель профиля/канала в поле ввода."_q,
 		u"Hides the Send As peer selector in the compose bar."_q);
 	sendAsCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, sendAsCb->lifetime());
 	const auto giftCb = AddToggle(container, isRu, OptionHideSendGiftButton,
 		u"Скрыть кнопку подарка"_q,
@@ -2327,7 +2336,7 @@ void FillChatAndMedia(
 		u"Убирает иконку отправки подарка из строки ввода."_q,
 		u"Hides the Send Gift icon in the compose bar."_q);
 	giftCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, giftCb->lifetime());
 	const auto aiCb = AddBaseToggle(container, isRu, Ui::kOptionHideAiButton,
 		u"Скрыть кнопки и функции ИИ"_q,
@@ -2335,7 +2344,7 @@ void FillChatAndMedia(
 		u"Убирает кнопку ИИ, действия с текстом и стили."_q,
 		u"Hides AI compose buttons, text actions and styles."_q);
 	aiCb->checkedChanges() | rpl::on_next([=](bool) {
-		chatPreview->refresh();
+		refreshPreview();
 	}, aiCb->lifetime());
 	AddToggle(container, isRu, OptionAddCommaAfterMention,
 		u"Запятая после @упоминания"_q,
@@ -4819,6 +4828,9 @@ private:
 		_nav->resizeToWidth(navWidth);
 	}
 	void showPage(SettingsPage page, const QString &scrollKey = QString()) {
+		if (_page && page == _currentPage && scrollKey.isEmpty()) {
+			return;
+		}
 		if (page == SettingsPage::ToS
 			&& !OptionToSWarningAcknowledged.value()
 			&& !_tosWarningShown) {
