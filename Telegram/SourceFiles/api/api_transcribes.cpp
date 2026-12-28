@@ -254,8 +254,14 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
 	auto i = _map.find(id);
 	if (i == _map.end()) {
-		if (Novagram::OptionVoiceTranscribeMode.value() == 2
-			&& !Novagram::OptionSttApiUrl.value().trimmed().isEmpty()) {
+		const auto endpoint = Novagram::OptionSttApiUrl.value().trimmed();
+		const auto apiKey = Novagram::OptionSttApiKey.value().trimmed();
+		const auto lower = endpoint.toLower();
+		const auto onlineReady = (Novagram::OptionVoiceTranscribeMode.value() == 2)
+			&& !endpoint.isEmpty()
+			&& (!(lower.contains(u"api.groq.com"_q) || lower.contains(u"api.openai.com"_q))
+				|| !apiKey.isEmpty());
+		if (onlineReady) {
 			transcribeOnline(item);
 		} else if (onDevice(item)) {
 			transcribeLocally(item);

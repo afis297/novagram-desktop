@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_tags.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_dictation_header.h"
@@ -579,11 +581,17 @@ void AddVoiceMethod(
 		ShowPremiumPreviewBox(show, PremiumFeature::VoiceToText);
 	};
 	raw->setChangedCallback([=](int value) {
-		if (value == effective()) {
-			return;
-		} else if (value == kCloud && !session->premium()) {
+		if (value == kCloud && !session->premium()) {
 			refresh();
 			showPremium();
+			return;
+		}
+		if (Novagram::OptionVoiceTranscribeMode.value() != 0) {
+			Novagram::OptionVoiceTranscribeMode.set(0);
+			Novagram::Tags::TouchSettingsTimestamp();
+			Core::App().saveSettingsDelayed();
+		}
+		if (value == effective()) {
 			return;
 		}
 		Speech::SetVoiceCloudChosen(value == kCloud);
