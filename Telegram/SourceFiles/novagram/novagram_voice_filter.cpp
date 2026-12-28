@@ -18,14 +18,16 @@ namespace Novagram::VoiceFilter {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr int kRate = 48000;
+constexpr int kWin = 1536;
 
 std::atomic<int> gActiveMode{-1};
 
-const std::array<float, 2048> &HannTable() {
-	static const std::array<float, 2048> table = [] {
-		std::array<float, 2048> arr{};
-		for (int i = 0; i < 2048; ++i) {
-			arr[i] = float(0.5 * (1.0 - std::cos(2.0 * kPi * i / 2048.0)));
+const std::array<float, kWin> &HannTable() {
+	static const std::array<float, kWin> table = [] {
+		std::array<float, kWin> arr{};
+		for (int i = 0; i < kWin; ++i) {
+			arr[i] = float(0.5 * (1.0 - std::cos(2.0 * kPi * i / kWin)));
 		}
 		return arr;
 	}();
@@ -39,14 +41,68 @@ const std::array<float, 2048> &HannTable() {
 [[nodiscard]] int16_t ClampSample(float v) {
 	if (v > 32767.0f) return 32767;
 	if (v < -32768.0f) return -32768;
-	return int16_t(v);
+	return int16_t(std::lround(v));
 }
 
-[[nodiscard]] float SoftLimit(float x, float drive, float ceiling) {
-	return float(std::tanh(double(x) / double(drive)) * double(ceiling));
+// Unity small-signal gain limiter: never boosts quiet background noise.
+[[nodiscard]] float SoftLimitUnity(float x, float ceiling) {
+	return float(std::tanh(double(x) / double(ceiling)) * double(ceiling));
 }
 
 } // namespace
+
+void Processor::Biquad::reset() {
+	x1 = x2 = y1 = y2 = 0.0f;
+}
+
+void Processor::Biquad::setHighPass(float freqHz, float q) {
+	const double w0 = 2.0 * kPi * double(freqHz) / kRate;
+	const double cosw = std::cos(w0);
+	const double sinw = std::sin(w0);
+	const double alpha = sinw / (2.0 * double(q));
+	const double a0 = 1.0 + alpha;
+	b0 = float(((1.0 + cosw) * 0.5) / a0);
+	b1 = float((-(1.0 + cosw)) / a0);
+	b2 = b0;
+	a1 = float((-2.0 * cosw) / a0);
+	a2 = float((1.0 - alpha) / a0);
+}
+
+void Processor::Biquad::setLowPass(float freqHz, float q) {
+	const double w0 = 2.0 * kPi * double(freqHz) / kRate;
+	const double cosw = std::cos(w0);
+	const double sinw = std::sin(w0);
+	const double alpha = sinw / (2.0 * double(q));
+	const double a0 = 1.0 + alpha;
+	b0 = float(((1.0 - cosw) * 0.5) / a0);
+	b1 = float((1.0 - cosw) / a0);
+	b2 = b0;
+	a1 = float((-2.0 * cosw) / a0);
+	a2 = float((1.0 - alpha) / a0);
+}
+
+void Processor::Biquad::setPeaking(float freqHz, float gainDb, float q) {
+	const double A = std::pow(10.0, double(gainDb) / 40.0);
+	const double w0 = 2.0 * kPi * double(freqHz) / kRate;
+	const double cosw = std::cos(w0);
+	const double sinw = std::sin(w0);
+	const double alpha = sinw / (2.0 * double(q));
+	const double a0 = 1.0 + alpha / A;
+	b0 = float((1.0 + alpha * A) / a0);
+	b1 = float((-2.0 * cosw) / a0);
+	b2 = float((1.0 - alpha * A) / a0);
+	a1 = float((-2.0 * cosw) / a0);
+	a2 = float((1.0 - alpha / A) / a0);
+}
+
+float Processor::Biquad::tick(float x) {
+	const float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+	x2 = x1;
+	x1 = x;
+	y2 = y1;
+	y1 = y;
+	return y;
+}
 
 int ActiveMode() {
 	const int cur = gActiveMode.load(std::memory_order_acquire);
@@ -121,28 +177,221 @@ Processor::Processor() {
 }
 
 void Processor::reset() {
-	_pitchRing.fill(0);
+	_inRing.fill(0.0f);
+	_olaBuf.fill(0.0f);
+	_prevTail.fill(0.0f);
 	_pitchWritePos = 0;
-	_phase1 = 0.0;
-	_phase2 = kHalfWin;
+	_olaPos = 0;
+	_hasPrevTail = false;
+	_driftPhase1 = 0.0;
+	_driftPhase2 = 0.0;
 	_modPhase = 0.0;
 	_echoBuf.fill(0.0f);
 	_echoPos = 0;
 	_echoLp = 0.0f;
 	_combBuf.fill(0.0f);
 	_combPos = 0;
-	_hpPrevIn = 0.0f;
-	_hpPrevOut = 0.0f;
-	_lpPrevOut = 0.0f;
-	_postLpOut = 0.0f;
+	_ap1Buf.fill(0.0f);
+	_ap1Pos = 0;
+	_ap2Buf.fill(0.0f);
+	_ap2Pos = 0;
+	_gateEnv = 0.0f;
+	_gateGain = 0.08f;
+	_inHp.reset();
+	_eqLow.reset();
+	_eqMid.reset();
+	_postLp.reset();
 	_lastMode = Normal;
 }
 
-float Processor::applyHp(float x, float coeff, float &prevIn, float &prevOut) const {
-	const float hp = coeff * (prevOut + x - prevIn);
-	prevIn = x;
-	prevOut = hp;
-	return hp;
+void Processor::configureMode(int mode) {
+	switch (mode) {
+	case Anonymous:
+		_inHp.setHighPass(110.0f);
+		_eqLow.setPeaking(250.0f, 3.0f, 0.9f);
+		_eqMid.setPeaking(1650.0f, -4.0f, 1.1f);
+		_postLp.setLowPass(4800.0f);
+		break;
+	case DirtyAnon:
+		_inHp.setHighPass(125.0f);
+		_eqLow.setPeaking(230.0f, 4.0f, 0.85f);
+		_eqMid.setPeaking(1550.0f, -5.0f, 1.0f);
+		_postLp.setLowPass(3900.0f);
+		break;
+	case Chipmunk:
+		_inHp.setHighPass(130.0f);
+		_postLp.setLowPass(6800.0f);
+		break;
+	case Bass:
+		_inHp.setHighPass(80.0f);
+		_eqLow.setPeaking(180.0f, 2.5f, 0.9f);
+		_postLp.setLowPass(4500.0f);
+		break;
+	case Robot:
+		_inHp.setHighPass(110.0f);
+		_postLp.setLowPass(4600.0f);
+		break;
+	case Echo:
+		_inHp.setHighPass(90.0f);
+		break;
+	case Telephone:
+		_inHp.setHighPass(340.0f);
+		_postLp.setLowPass(3200.0f);
+		break;
+	case Studio:
+		_inHp.setHighPass(85.0f);
+		_eqLow.setPeaking(190.0f, 1.8f, 0.9f);
+		_eqMid.setPeaking(3000.0f, 1.4f, 1.0f);
+		_postLp.setLowPass(7500.0f);
+		break;
+	case Radio:
+		_inHp.setHighPass(460.0f);
+		_postLp.setLowPass(2650.0f);
+		break;
+	default:
+		break;
+	}
+}
+
+// Smooth downward expander: suppresses room hiss/hum below ~-42 dBFS without clipping words.
+float Processor::applyNoiseGate(float x) {
+	const float mag = std::fabs(x);
+	const float envCoeff = (mag > _gateEnv) ? 0.008f : 0.00018f;
+	_gateEnv += envCoeff * (mag - _gateEnv);
+
+	constexpr float kOpen = 620.0f;  // ~ -34 dBFS: full level
+	constexpr float kThresh = 260.0f; // ~ -42 dBFS: starts attenuating
+	constexpr float kFloor = 0.06f;  // ~ -24 dB quiet attenuation
+	float target = 1.0f;
+	if (_gateEnv < kOpen) {
+		if (_gateEnv <= kThresh * 0.25f) {
+			target = kFloor;
+		} else {
+			const float t = std::clamp((_gateEnv - kThresh * 0.25f) / (kOpen - kThresh * 0.25f), 0.0f, 1.0f);
+			target = kFloor + (1.0f - kFloor) * (t * t);
+		}
+	}
+	const float gainCoeff = (target > _gateGain) ? 0.006f : 0.00035f;
+	_gateGain += gainCoeff * (target - _gateGain);
+	return x * _gateGain;
+}
+
+// Two cascaded Schroeder all-pass stages: flat magnitude (no hiss/echo), scrambles phase fingerprint.
+float Processor::applyAllPass(float x, float g) {
+	const float d1 = _ap1Buf[_ap1Pos];
+	const float v1 = x + g * d1;
+	_ap1Buf[_ap1Pos] = v1;
+	if (++_ap1Pos >= kAp1Delay) _ap1Pos = 0;
+	const float y1 = d1 - g * v1;
+
+	const float d2 = _ap2Buf[_ap2Pos];
+	const float v2 = y1 + g * d2;
+	_ap2Buf[_ap2Pos] = v2;
+	if (++_ap2Pos >= kAp2Delay) _ap2Pos = 0;
+	return d2 - g * v2;
+}
+
+float Processor::readRingLinear(double absPos) const {
+	while (absPos < 0.0) absPos += kPitchBufSize;
+	const int i0 = int(absPos) & kPitchMask;
+	const int i1 = (i0 + 1) & kPitchMask;
+	const float frac = float(absPos - std::floor(absPos));
+	return _inRing[i0] * (1.0f - frac) + _inRing[i1] * frac;
+}
+
+// Catmull-Rom 4-point cubic interpolation avoids resampling hiss/aliasing on pitch shifts.
+float Processor::readRingCubic(double absPos) const {
+	while (absPos < 0.0) absPos += kPitchBufSize;
+	const int i1 = int(absPos) & kPitchMask;
+	const int i0 = (i1 - 1) & kPitchMask;
+	const int i2 = (i1 + 1) & kPitchMask;
+	const int i3 = (i1 + 2) & kPitchMask;
+	const float t = float(absPos - std::floor(absPos));
+	const float y0 = _inRing[i0];
+	const float y1 = _inRing[i1];
+	const float y2 = _inRing[i2];
+	const float y3 = _inRing[i3];
+	const float c1 = 0.5f * (y2 - y0);
+	const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+	const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+	return ((c3 * t + c2) * t + c1) * t + y1;
+}
+
+void Processor::synthesizeGrain(double ratio) {
+	const double nomStart = double(_pitchWritePos - kGrainLag);
+	int bestOffset = 0;
+
+	if (_hasPrevTail) {
+		float prevEnergy = 0.0f;
+		for (int k = 0; k < kHop; k += 16) {
+			const float p = _prevTail[k];
+			prevEnergy += p * p;
+		}
+		// Only search when there is meaningful speech energy (avoids jumping on silence).
+		if (prevEnergy > 1.0e5f) {
+			float bestScore = -1.0f;
+			auto evalOffset = [&](int offset) {
+				const double base = nomStart + offset;
+				float dot = 0.0f;
+				float candEnergy = 0.0f;
+				for (int k = 0; k < kHop; k += 16) {
+					const float p = _prevTail[k];
+					const float c = readRingLinear(base + k * ratio);
+					dot += p * c;
+					candEnergy += c * c;
+				}
+				const float denom = std::sqrt(prevEnergy * candEnergy) + 1.0e-3f;
+				const float penalty = 1.0f - 0.00018f * float(std::abs(offset));
+				return (dot / denom) * penalty;
+			};
+			for (int off = -kSearchRange; off <= kSearchRange; off += 4) {
+				const float score = evalOffset(off);
+				if (score > bestScore) {
+					bestScore = score;
+					bestOffset = off;
+				}
+			}
+			const int coarse = bestOffset;
+			for (int off = std::max(-kSearchRange, coarse - 3);
+				off <= std::min(kSearchRange, coarse + 3);
+				++off) {
+				if (off == coarse) continue;
+				const float score = evalOffset(off);
+				if (score > bestScore) {
+					bestScore = score;
+					bestOffset = off;
+				}
+			}
+		}
+	}
+
+	const double start = nomStart + bestOffset;
+	const auto &hann = HannTable();
+	for (int k = 0; k < kWinLen; ++k) {
+		const float s = readRingCubic(start + k * ratio);
+		_olaBuf[k] += s * hann[k];
+		if (k >= kHop) {
+			_prevTail[k - kHop] = s;
+		}
+	}
+	_hasPrevTail = true;
+}
+
+float Processor::processWsola(float x, double ratio) {
+	_inRing[_pitchWritePos] = x;
+	_pitchWritePos = (_pitchWritePos + 1) & kPitchMask;
+
+	if (_olaPos == 0) {
+		synthesizeGrain(ratio);
+	}
+	const float out = _olaBuf[_olaPos];
+	_olaPos++;
+	if (_olaPos >= kHop) {
+		std::copy(_olaBuf.begin() + kHop, _olaBuf.end(), _olaBuf.begin());
+		std::fill(_olaBuf.begin() + kHop, _olaBuf.end(), 0.0f);
+		_olaPos = 0;
+	}
+	return out;
 }
 
 void Processor::process(int16_t *samples, int sampleCount, int mode) {
@@ -152,11 +401,12 @@ void Processor::process(int16_t *samples, int sampleCount, int mode) {
 	mode = ClampMode(mode);
 	if (mode != _lastMode) {
 		reset();
+		configureMode(mode);
 		_lastMode = mode;
 	}
 	for (int i = 0; i < sampleCount; ++i) {
-		const int16_t s = samples[i];
-		int16_t out = s;
+		const float s = float(samples[i]);
+		float out = s;
 		switch (mode) {
 		case Anonymous:
 			out = processAnonymous(s);
@@ -164,15 +414,16 @@ void Processor::process(int16_t *samples, int sampleCount, int mode) {
 		case DirtyAnon:
 			out = processDirtyAnonymous(s);
 			break;
-		case Chipmunk:
-			out = processPitch(
-				ClampSample(applyHp(float(s), 0.984f, _hpPrevIn, _hpPrevOut)),
-				1.42);
+		case Chipmunk: {
+			const float clean = applyNoiseGate(_inHp.tick(s));
+			const float shifted = processWsola(clean, 1.38);
+			out = SoftLimitUnity(_postLp.tick(shifted), 26000.0f);
 			break;
+		}
 		case Bass: {
-			const float pitched = float(processPitch(s, 0.74));
-			_postLpOut += 0.51f * (pitched - _postLpOut);
-			out = ClampSample(SoftLimit(_postLpOut * 1.12f, 24000.0f, 29000.0f));
+			const float clean = applyNoiseGate(_inHp.tick(s));
+			const float shifted = processWsola(clean, 0.76);
+			out = SoftLimitUnity(_postLp.tick(_eqLow.tick(shifted)), 26000.0f);
 			break;
 		}
 		case Robot:
@@ -193,116 +444,78 @@ void Processor::process(int16_t *samples, int sampleCount, int mode) {
 		default:
 			break;
 		}
-		samples[i] = out;
+		samples[i] = ClampSample(out);
 	}
 }
 
-int16_t Processor::processAnonymous(int16_t sample) {
-	// High-pass before pitch shift, low-pass after so intelligibility stays high (~4.6 kHz).
-	const float hp = applyHp(float(sample), 0.988f, _hpPrevIn, _hpPrevOut);
-	const float pitched = float(processPitch(ClampSample(hp), 0.69));
-	_postLpOut += 0.45f * (pitched - _postLpOut);
-	return ClampSample(SoftLimit(_postLpOut * 1.18f, 24000.0f, 29000.0f));
+float Processor::processAnonymous(float x) {
+	// Clean non-invertible anonymization: HPF + noise gate -> WSOLA pitch shift with slow
+	// dual-sine drift -> formant-warping EQ -> 2-pole LPF -> flat Schroeder phase diffusion.
+	const float clean = applyNoiseGate(_inHp.tick(x));
+	const double drift = 0.022 * std::sin(_driftPhase1) + 0.013 * std::sin(_driftPhase2);
+	_driftPhase1 += 2.0 * kPi * 0.55 / kSampleRate;
+	_driftPhase2 += 2.0 * kPi * 1.31 / kSampleRate;
+	if (_driftPhase1 >= 2.0 * kPi) _driftPhase1 -= 2.0 * kPi;
+	if (_driftPhase2 >= 2.0 * kPi) _driftPhase2 -= 2.0 * kPi;
+
+	const float shifted = processWsola(clean, 0.74 + drift);
+	const float shaped = _postLp.tick(_eqMid.tick(_eqLow.tick(shifted)));
+	const float diffused = applyAllPass(shaped, 0.35f);
+	return SoftLimitUnity(diffused, 25000.0f);
 }
 
-int16_t Processor::processDirtyAnonymous(int16_t sample) {
-	const float hp = applyHp(float(sample), 0.986f, _hpPrevIn, _hpPrevOut);
-	const float pitched = float(processPitch(ClampSample(hp), 0.63));
-	const double growl = 0.84 + 0.16 * std::sin(_modPhase);
-	_modPhase += 2.0 * kPi * 31.0 / kSampleRate;
-	if (_modPhase >= 2.0 * kPi) {
-		_modPhase -= 2.0 * kPi;
-	}
-	const float driven = SoftLimit(float(pitched * growl * 1.25), 13500.0f, 25500.0f);
-	_postLpOut += 0.41f * (driven - _postLpOut);
-	return ClampSample(_postLpOut);
+float Processor::processDirtyAnonymous(float x) {
+	// Deep heavy anonymization without hiss/crackle: stronger pitch drop + drift + formant warp.
+	const float clean = applyNoiseGate(_inHp.tick(x));
+	const double drift = 0.032 * std::sin(_driftPhase1) + 0.018 * std::sin(_driftPhase2);
+	_driftPhase1 += 2.0 * kPi * 0.73 / kSampleRate;
+	_driftPhase2 += 2.0 * kPi * 1.79 / kSampleRate;
+	if (_driftPhase1 >= 2.0 * kPi) _driftPhase1 -= 2.0 * kPi;
+	if (_driftPhase2 >= 2.0 * kPi) _driftPhase2 -= 2.0 * kPi;
+
+	const float shifted = processWsola(clean, 0.66 + drift);
+	const float shaped = _postLp.tick(_eqMid.tick(_eqLow.tick(shifted)));
+	const float diffused = applyAllPass(shaped, 0.45f);
+	return SoftLimitUnity(diffused, 22000.0f);
 }
 
-int16_t Processor::processPitch(int16_t sample, double ratio) {
-	_pitchRing[_pitchWritePos] = sample;
-
-	const double delta = ratio - 1.0;
-	_phase1 += delta;
-	_phase2 += delta;
-	while (_phase1 >= kWinLen) _phase1 -= kWinLen;
-	while (_phase1 < 0) _phase1 += kWinLen;
-	while (_phase2 >= kWinLen) _phase2 -= kWinLen;
-	while (_phase2 < 0) _phase2 += kWinLen;
-
-	const float s1 = readRing(_pitchWritePos - kWinLen - kSafetyLag + _phase1);
-	const float s2 = readRing(_pitchWritePos - kWinLen - kSafetyLag + _phase2);
-
-	const int idx = std::clamp(int(_phase1), 0, kWinLen - 1);
-	const float w1 = HannTable()[idx];
-	const float w2 = 1.0f - w1;
-	const float mixed = s1 * w1 + s2 * w2;
-
-	_pitchWritePos = (_pitchWritePos + 1) & kPitchMask;
-	return ClampSample(mixed);
-}
-
-float Processor::readRing(double absPos) const {
-	while (absPos < 0) {
-		absPos += kPitchBufSize;
-	}
-	const int i0 = int(absPos) & kPitchMask;
-	const int i1 = (i0 + 1) & kPitchMask;
-	const float frac = float(absPos - std::floor(absPos));
-	return _pitchRing[i0] * (1.0f - frac) + _pitchRing[i1] * frac;
-}
-
-int16_t Processor::processRobot(int16_t sample) {
-	// Clean 110 Hz ring modulation + 7.5 ms metallic comb + symmetric quantization.
+float Processor::processRobot(float x) {
+	const float clean = applyNoiseGate(_inHp.tick(x));
 	const double mod = std::sin(_modPhase);
 	_modPhase += 2.0 * kPi * 110.0 / kSampleRate;
-	if (_modPhase >= 2.0 * kPi) {
-		_modPhase -= 2.0 * kPi;
-	}
-	const float ring = float(sample * (0.25 + 0.75 * mod));
+	if (_modPhase >= 2.0 * kPi) _modPhase -= 2.0 * kPi;
+	const float ring = float(clean * (0.28 + 0.72 * mod));
 	const float delayed = _combBuf[_combPos];
-	const float comb = SoftLimit(ring + delayed * 0.42f, 24000.0f, 30000.0f);
+	const float comb = SoftLimitUnity(ring + delayed * 0.42f, 26000.0f);
 	_combBuf[_combPos] = comb;
-	if (++_combPos >= kCombDelay) {
-		_combPos = 0;
-	}
-	const float quantized = std::round(comb / 128.0f) * 128.0f;
-	return ClampSample(quantized);
+	if (++_combPos >= kCombDelay) _combPos = 0;
+	return _postLp.tick(comb * 1.35f);
 }
 
-int16_t Processor::processEcho(int16_t sample) {
-	// Damped feedback (~3.4 kHz LPF) keeps repeats warm and prevents harsh clipping.
+float Processor::processEcho(float x) {
+	const float clean = applyNoiseGate(_inHp.tick(x));
 	const float delayed = _echoBuf[_echoPos];
-	_echoLp += 0.36f * (delayed - _echoLp);
-	const float out = SoftLimit(float(sample) + _echoLp * 0.46f, 28000.0f, 31500.0f);
-	_echoBuf[_echoPos] = SoftLimit(float(sample) + _echoLp * 0.42f, 26000.0f, 30000.0f);
-	if (++_echoPos >= kEchoDelay) {
-		_echoPos = 0;
-	}
-	return ClampSample(out);
+	_echoLp += 0.34f * (delayed - _echoLp);
+	const float out = SoftLimitUnity(clean + _echoLp * 0.46f, 29000.0f);
+	_echoBuf[_echoPos] = SoftLimitUnity(clean + _echoLp * 0.40f, 27000.0f);
+	if (++_echoPos >= kEchoDelay) _echoPos = 0;
+	return out;
 }
 
-int16_t Processor::processTelephone(int16_t sample) {
-	// ~340 Hz .. ~3.2 kHz bandpass with gentle saturation.
-	const float hp = applyHp(float(sample), 0.955f, _hpPrevIn, _hpPrevOut);
-	_lpPrevOut += 0.34f * (hp - _lpPrevOut);
-	return ClampSample(SoftLimit(_lpPrevOut * 1.45f, 17000.0f, 25000.0f));
+float Processor::processTelephone(float x) {
+	const float clean = applyNoiseGate(_inHp.tick(x));
+	return SoftLimitUnity(_postLp.tick(clean) * 1.5f, 23000.0f);
 }
 
-int16_t Processor::processStudio(int16_t sample) {
-	// Gentle 85 Hz rumble cut, subtle upper-mid presence, and soft loudness leveling.
-	const float hp = applyHp(float(sample), 0.989f, _hpPrevIn, _hpPrevOut);
-	_lpPrevOut += 0.21f * (hp - _lpPrevOut);
-	const float presence = hp + 0.18f * (hp - _lpPrevOut);
-	return ClampSample(SoftLimit(presence * 1.15f, 20000.0f, 28000.0f));
+float Processor::processStudio(float x) {
+	const float clean = applyNoiseGate(_inHp.tick(x));
+	const float shaped = _postLp.tick(_eqMid.tick(_eqLow.tick(clean)));
+	return SoftLimitUnity(shaped, 26000.0f);
 }
 
-int16_t Processor::processRadio(int16_t sample) {
-	// Tight ~480 Hz .. ~2.65 kHz walkie-talkie bandpass with crisp compression.
-	const float hp = applyHp(float(sample), 0.939f, _hpPrevIn, _hpPrevOut);
-	_lpPrevOut += 0.29f * (hp - _lpPrevOut);
-	const float driven = SoftLimit(_lpPrevOut * 1.9f, 14000.0f, 24000.0f);
-	_postLpOut += 0.38f * (driven - _postLpOut);
-	return ClampSample(_postLpOut);
+float Processor::processRadio(float x) {
+	const float clean = applyNoiseGate(_inHp.tick(x));
+	return SoftLimitUnity(_postLp.tick(clean) * 1.8f, 21000.0f);
 }
 
 } // namespace Novagram::VoiceFilter

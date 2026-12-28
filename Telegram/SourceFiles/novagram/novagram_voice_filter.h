@@ -50,30 +50,61 @@ public:
 	void process(int16_t *samples, int sampleCount, int mode);
 
 private:
+	struct Biquad {
+		float b0 = 1.0f;
+		float b1 = 0.0f;
+		float b2 = 0.0f;
+		float a1 = 0.0f;
+		float a2 = 0.0f;
+		float x1 = 0.0f;
+		float x2 = 0.0f;
+		float y1 = 0.0f;
+		float y2 = 0.0f;
+
+		void reset();
+		void setHighPass(float freqHz, float q = 0.70710678f);
+		void setLowPass(float freqHz, float q = 0.70710678f);
+		void setPeaking(float freqHz, float gainDb, float q);
+		float tick(float x);
+	};
+
 	static constexpr int kSampleRate = 48000;
 	static constexpr int kPitchBufSize = 8192;
 	static constexpr int kPitchMask = kPitchBufSize - 1;
-	static constexpr int kWinLen = 2048;
-	static constexpr int kHalfWin = kWinLen / 2;
-	static constexpr int kSafetyLag = 64;
+	static constexpr int kWinLen = 1536; // 32 ms @ 48 kHz
+	static constexpr int kHop = kWinLen / 2; // 16 ms @ 48 kHz
+	static constexpr int kSearchRange = 288; // +/- 6 ms correlation search (down to ~83 Hz)
+	static constexpr int kGrainLag = 2600; // safe margin for ratio <= 1.45
 	static constexpr int kEchoDelay = 8880; // 185 ms @ 48 kHz
 	static constexpr int kCombDelay = 360; // 7.5 ms metallic comb @ 48 kHz
+	static constexpr int kAp1Delay = 113; // ~2.35 ms phase diffuser
+	static constexpr int kAp2Delay = 179; // ~3.73 ms phase diffuser
 
-	int16_t processAnonymous(int16_t sample);
-	int16_t processDirtyAnonymous(int16_t sample);
-	int16_t processPitch(int16_t sample, double ratio);
-	float readRing(double absPos) const;
-	int16_t processRobot(int16_t sample);
-	int16_t processEcho(int16_t sample);
-	int16_t processTelephone(int16_t sample);
-	int16_t processStudio(int16_t sample);
-	int16_t processRadio(int16_t sample);
-	float applyHp(float x, float coeff, float &prevIn, float &prevOut) const;
+	void configureMode(int mode);
+	float applyNoiseGate(float x);
+	float applyAllPass(float x, float g);
+	float processWsola(float x, double ratio);
+	float readRingCubic(double absPos) const;
+	float readRingLinear(double absPos) const;
+	void synthesizeGrain(double ratio);
 
-	std::array<int16_t, kPitchBufSize> _pitchRing{};
+	float processAnonymous(float x);
+	float processDirtyAnonymous(float x);
+	float processRobot(float x);
+	float processEcho(float x);
+	float processTelephone(float x);
+	float processStudio(float x);
+	float processRadio(float x);
+
+	std::array<float, kPitchBufSize> _inRing{};
+	std::array<float, kWinLen> _olaBuf{};
+	std::array<float, kHop> _prevTail{};
 	int _pitchWritePos = 0;
-	double _phase1 = 0.0;
-	double _phase2 = kHalfWin;
+	int _olaPos = 0;
+	bool _hasPrevTail = false;
+
+	double _driftPhase1 = 0.0;
+	double _driftPhase2 = 0.0;
 	double _modPhase = 0.0;
 
 	std::array<float, kEchoDelay> _echoBuf{};
@@ -83,10 +114,18 @@ private:
 	std::array<float, kCombDelay> _combBuf{};
 	int _combPos = 0;
 
-	float _hpPrevIn = 0.0f;
-	float _hpPrevOut = 0.0f;
-	float _lpPrevOut = 0.0f;
-	float _postLpOut = 0.0f;
+	std::array<float, kAp1Delay> _ap1Buf{};
+	int _ap1Pos = 0;
+	std::array<float, kAp2Delay> _ap2Buf{};
+	int _ap2Pos = 0;
+
+	float _gateEnv = 0.0f;
+	float _gateGain = 1.0f;
+
+	Biquad _inHp;
+	Biquad _eqLow;
+	Biquad _eqMid;
+	Biquad _postLp;
 	int _lastMode = Normal;
 };
 
