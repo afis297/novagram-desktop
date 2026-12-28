@@ -173,9 +173,12 @@ jobs:
           [Desktop Entry]
           Type=Application
           Name=NovaGram
-          Exec=NovaGram
+          Exec=NovaGram %U
           Icon=novagram
+          Terminal=false
           Categories=Network;InstantMessaging;
+          MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;
+          Keywords=tg;telegram;chat;im;messaging;messenger;novagram;
           EOF
           ICON="$(find Telegram/Resources/art -maxdepth 2 -name 'icon256.png' | head -n 1)"
           test -n "$ICON" || { echo "Missing icon256.png under Telegram/Resources/art"; exit 1; }
