@@ -25,7 +25,9 @@ enum Mode : int {
 	Robot = 5,
 	Echo = 6,
 	Telephone = 7,
-	ModeCount = 8,
+	Studio = 8,
+	Radio = 9,
+	ModeCount = 10,
 };
 
 [[nodiscard]] int ActiveMode();
@@ -49,12 +51,13 @@ public:
 
 private:
 	static constexpr int kSampleRate = 48000;
-	static constexpr int kPitchBufSize = 4096;
+	static constexpr int kPitchBufSize = 8192;
 	static constexpr int kPitchMask = kPitchBufSize - 1;
-	static constexpr int kWinLen = 1280;
+	static constexpr int kWinLen = 2048;
 	static constexpr int kHalfWin = kWinLen / 2;
 	static constexpr int kSafetyLag = 64;
-	static constexpr int kEchoDelay = 8640; // 180 ms @ 48 kHz
+	static constexpr int kEchoDelay = 8880; // 185 ms @ 48 kHz
+	static constexpr int kCombDelay = 360; // 7.5 ms metallic comb @ 48 kHz
 
 	int16_t processAnonymous(int16_t sample);
 	int16_t processDirtyAnonymous(int16_t sample);
@@ -63,22 +66,28 @@ private:
 	int16_t processRobot(int16_t sample);
 	int16_t processEcho(int16_t sample);
 	int16_t processTelephone(int16_t sample);
+	int16_t processStudio(int16_t sample);
+	int16_t processRadio(int16_t sample);
+	float applyHp(float x, float coeff, float &prevIn, float &prevOut) const;
 
 	std::array<int16_t, kPitchBufSize> _pitchRing{};
 	int _pitchWritePos = 0;
 	double _phase1 = 0.0;
 	double _phase2 = kHalfWin;
-	double _robotPhase = 0.0;
+	double _modPhase = 0.0;
 
-	std::array<int16_t, kEchoDelay> _echoBuf{};
+	std::array<float, kEchoDelay> _echoBuf{};
 	int _echoPos = 0;
+	float _echoLp = 0.0f;
+
+	std::array<float, kCombDelay> _combBuf{};
+	int _combPos = 0;
 
 	float _hpPrevIn = 0.0f;
 	float _hpPrevOut = 0.0f;
 	float _lpPrevOut = 0.0f;
-	float _anonHpIn = 0.0f;
-	float _anonHpOut = 0.0f;
-	float _anonLpOut = 0.0f;
+	float _postLpOut = 0.0f;
+	int _lastMode = Normal;
 };
 
 } // namespace Novagram::VoiceFilter
