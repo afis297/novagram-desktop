@@ -2629,10 +2629,10 @@ void FillChatAndMedia(
 	}
 	AddSectionHeader(container, isRu ? u"Перевод сообщений"_q : u"Translation"_q);
 	AddToggle(container, isRu, OptionLocalTranslate,
-		u"Локальный перевод сообщений"_q,
-		u"Local translation"_q,
-		u"Перевод через контекстное меню без Premium."_q,
-		u"Message translation in the context menu without Premium."_q);
+		u"Перевод сообщений без Premium"_q,
+		u"Translation without Premium"_q,
+		u"Перевод через Google / DeepL / LLM из контекстного меню (требует интернет)."_q,
+		u"Translate via Google / DeepL / LLM from the context menu (requires internet)."_q);
 	{
 		const auto provValue = [=](int p) {
 			switch (p) {
