@@ -2728,31 +2728,7 @@ void FillPrivacyAndFilters(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
 		bool isRu) {
-	const auto window = &controller->window();
-
-	AddSectionHeader(container, isRu ? u"Скриншоты и защита"_q : u"Screenshots & protection"_q, true);
-
-	const auto screenshotTitle = isRu ? u"Режим скриншотов"_q : u"Screenshot mode"_q;
-	const auto screenshotDesc = isRu ? u"Маскирует чувствительные данные на экране."_q : u"Masks sensitive content on screen."_q;
-	const auto screenshotMode = container->add(
-		object_ptr<SettingsToggleRow>(
-			container,
-			screenshotTitle,
-			screenshotDesc,
-			Novagram::Privacy::IsScreenshotMode()),
-		style::margins(kContentMarginX, kCardGapY, kContentMarginX, kCardGapY));
-	RecordSettingRow(
-		screenshotMode,
-		screenshotTitle,
-		screenshotDesc,
-		u"screenshot режим скриншотов приватность маскировка"_q);
-	screenshotMode->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		Novagram::Privacy::SetScreenshotMode(checked);
-		window->widget()->update();
-	}, screenshotMode->lifetime());
-
-	AddSectionHeader(container, isRu ? u"Безопасность и подтверждения"_q : u"Safety & confirmations"_q);
+	AddSectionHeader(container, isRu ? u"Безопасность и подтверждения"_q : u"Safety & confirmations"_q, true);
 
 	AddToggle(container, isRu, OptionConfirmCalls,
 		u"Подтверждение звонков"_q,
