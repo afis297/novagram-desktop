@@ -2,6 +2,33 @@
 
 Кратко: что и зачем изменили. Новое сверху. Одна строка на изменение, без воды.
 
+## [Unreleased]
+
+- `novagram/novagram_updater.*`, `dialogs/dialogs_widget.cpp`: скрытие нижней кнопки обновления по долгому нажатию (550 мс) или ПКМ до следующего тега; при перезапуске AppImage после самообновления теперь явно передаётся `-workdir <cWorkingDir()>`, чтобы не открывалось второе окно по `tg://`.
+- `.github/workflows/novagram-release.yml`: добавлены `%U`, `Terminal=false`, `MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;` и `Keywords` в `.desktop` внутри AppImage.
+- `novagram/novagram_settings_box.cpp`: создание первой вкладки «Основные» перенесено в `showEvent` после `relayout()` с явным `_page->show()` (фикс пустого окна при открытии настроек); убран дубль «Режим скриншотов» (остался в боковом меню); уточнены подписи «Точка недавнего онлайна» и «Перевод сообщений без Premium» (Google / DeepL / LLM онлайн).
+- `README.md`, `README-RU.md`, `FEATURES.md`: синхронизирован полный список функций с `docs/FUNCTION_MAP.md` (добавлены E2EE, Panic-коды, WSOLA, `TinyASR` + Groq/Whisper, перевод, сканер прокси, пользовательские серверы).
+
+## 2026-12-28 — `v7.5.4.3t` (prerelease)
+
+- `novagram/novagram_voice_filter.*`: переработан DSP фильтров голоса — WSOLA питч-шифтер с корреляционным выравниванием фазы, 2-полюсный Butterworth HPF/LPF, плавный шумодав, единичный лимитер, формантный EQ и фазовая диффузия (All-Pass), добавлены режимы `Студийный` и `Радио` (итого 9 режимов).
+- `history/view/controls/history_view_voice_record_bar.*`: живая диктовка `TinyASR` больше не запускается автоматически при фиксации записи на замочек (кроме чатов с запретом голосовых) — открывается и закрывается кнопкой `Текст`.
+- `settings/sections/settings_main.cpp`, `novagram/novagram_settings_box.cpp`, `api/api_transcribes.*`, `settings/sections/settings_dictation.cpp`: добавлен прямой пункт «Расшифровка» (`TinyASR`), удалена дублирующая обёртка `transcribeOffline()` (из кастомного STT оставлен только онлайн API Groq / Whisper); Groq больше не перехватывает `TinyASR` при пустом ключе или после выбора режима в настройках Telegram.
+- `.github/workflows/novagram-release.yml`: `ccache` привязан к `ENV_TAG` с прогревом на `main`.
+
+## 2026-12-28 — `v7.5.4.2t` (prerelease)
+
+- `novagram/novagram_settings_box.cpp`: фикс use-after-free SIGSEGV при закрытии настроек NovaGram (`RealChatPreview` переведён с фиксированных `MsgId` на `nextNonHistoryEntryId()` и пропущен при `buildSearchCatalog()`).
+
+## 2026-12-27 — `v7.5.4.1t` (prerelease)
+
+- Слияние с апстримом **Telegram Desktop `v7.5.4`**; в `dialogs/dialogs_widget.cpp` нативная нижняя кнопка обновления подключена к `Novagram::Updater` с автопроверкой (через 5 с и каждые 6 ч).
+- `boxes/about_box.cpp`: убран устаревший суффикс `_O7`.
+
+## 2026-12-27 — `v7.5.2.2t` (prerelease)
+
+- `window/window_main_menu.cpp`: исправлена ссылка `NovaGram Desktop` в футере бокового меню (`desktop.telegram.org` → `afis297/novagram-desktop`).
+
 ## 2026-12-25 — числовые версии и настройки новостей
 
 - `novagram/novagram_updater.cpp`: сравнение версий `<upstream>.<N>[t]` по числовым частям, хвостовая `t` (тест) младше стабильной сборки того же номера; убрана логика `-ngN`.
