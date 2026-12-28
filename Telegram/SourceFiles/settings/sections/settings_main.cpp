@@ -10,7 +10,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_options.h"
 #include "novagram/novagram_settings_box.h"
 
+#include "settings/sections/settings_dictation.h"
 #include "settings/settings_common_session.h"
+#include "speech/speech_catalog.h"
 
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
@@ -455,6 +457,27 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		.icon = { &st::menuIconUnmute },
 		.keywords = { u"sessions"_q, u"calls"_q },
 	});
+
+	if (controller || Core::App().speechCatalog().supported(session)) {
+		builder.addButton({
+			.id = u"main/transcription"_q,
+			.title = tr::lng_settings_transcription(),
+			.icon = { &st::settingsIconDictation },
+			.onClick = [=] {
+				controller->show(Box(DictationBox, controller->uiShow()));
+			},
+			.keywords = {
+				u"transcription"_q,
+				u"dictation"_q,
+				u"voice"_q,
+				u"speech"_q,
+				u"tinyasr"_q,
+				u"stt"_q,
+				tr::lng_settings_dictation(tr::now),
+			},
+			.shown = Core::App().speechCatalog().supportedValue(session),
+		});
+	}
 
 	builder.addButton({
 		.id = u"main/power"_q,

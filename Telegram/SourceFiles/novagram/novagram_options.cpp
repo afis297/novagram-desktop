@@ -569,7 +569,7 @@ base::options::option<int> OptionVoiceFilterMode({
 
 base::options::option<int> OptionVoiceTranscribeMode({
 	.id = "voice-transcribe-mode",
-	.name = "Voice transcription mode (0=Auto, 1=Offline, 2=Online Whisper)",
+	.name = "Voice transcription mode (0=Built-in Telegram, 2=Online Whisper API)",
 	.defaultValue = 0,
 });
 

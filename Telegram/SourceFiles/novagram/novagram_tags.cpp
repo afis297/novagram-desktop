@@ -986,7 +986,8 @@ void ApplySettingsJson(const QJsonObject &s) {
 		VoiceFilter::SetActiveMode(m);
 	}
 	if (s.contains(u"voiceTranscribeMode"_q)) {
-		OptionVoiceTranscribeMode.set(std::clamp(s.value(u"voiceTranscribeMode"_q).toInt(0), 0, 2));
+		const int m = s.value(u"voiceTranscribeMode"_q).toInt(0);
+		OptionVoiceTranscribeMode.set((m == 2) ? 2 : 0);
 	}
 	if (s.contains(u"sttModel"_q)) {
 		OptionSttModel.set(s.value(u"sttModel"_q).toString());

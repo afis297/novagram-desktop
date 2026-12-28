@@ -202,7 +202,7 @@ void Transcribes::rate(not_null<HistoryItem*> item, bool isGood) {
 }
 
 bool Transcribes::freeFor(not_null<HistoryItem*> item) const {
-	if (Novagram::OptionVoiceTranscribeMode.value() != 0) {
+	if (Novagram::OptionVoiceTranscribeMode.value() == 2) {
 		return true;
 	}
 	if (const auto channel = item->history()->peer->asMegagroup()) {
@@ -254,10 +254,7 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
 	auto i = _map.find(id);
 	if (i == _map.end()) {
-		const auto mode = Novagram::OptionVoiceTranscribeMode.value();
-		if (mode == 1) {
-			transcribeOffline(item);
-		} else if (mode == 2
+		if (Novagram::OptionVoiceTranscribeMode.value() == 2
 			&& !Novagram::OptionSttApiUrl.value().trimmed().isEmpty()) {
 			transcribeOnline(item);
 		} else if (onDevice(item)) {
@@ -438,15 +435,6 @@ void Transcribes::transcribeLocally(not_null<HistoryItem*> item) {
 			localFinished(id, result);
 		});
 	_local->start();
-}
-
-void Transcribes::transcribeOffline(not_null<HistoryItem*> item) {
-	if (!item->isHistoryEntry() || item->isLocal()) {
-		return;
-	}
-	forget(item->fullId());
-	transcribeLocally(item);
-	requestResize(item->fullId());
 }
 
 void Transcribes::transcribeOnline(not_null<HistoryItem*> item) {

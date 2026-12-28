@@ -62,6 +62,7 @@ This file is part of Novagram Desktop Client.
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
 #include "main/main_session.h"
+#include "settings/sections/settings_dictation.h"
 #include "settings/settings_common.h"
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/layers/generic_box.h"
@@ -572,7 +573,7 @@ constexpr MenuEntrySpec kMessageMenuEntries[] = {
 	{ "shot", "Снимок сообщения", "Message shot" },
 	{ "translate", "Перевести (NovaGram)", "Translate (NovaGram)" },
 	{ "copy_link", "Скопировать ссылку", "Copy link" },
-	{ "transcribe", "Расшифровать (оффлайн/онлайн)", "Transcribe (offline/online)" },
+	{ "transcribe", "Расшифровать (онлайн API)", "Transcribe (online API)" },
 	{ "edit_history", "История правок", "Edit history" },
 	{ "edit_date", "Дата отправки / правки внизу", "Sent / edited date footer" },
 	{ "who_reacted", "Кто прочитал / реакции", "Read & reactions footer" },
@@ -2541,21 +2542,28 @@ void FillChatAndMedia(
 			u"voice filter фильтр голоса эффект вокал"_q);
 		*rowHolder = row;
 	}
+	AddActionRow(
+		container,
+		isRu ? u"Встроенная расшифровка (TinyASR)"_q : u"Built-in transcription (TinyASR)"_q,
+		isRu ? u"Открыть загрузку моделей и выбор «На устройстве»."_q : u"Open model downloads and On Device toggle."_q,
+		[=] {
+			controller->show(Box(Settings::DictationBox, controller->uiShow()));
+		},
+		isRu ? u"Открыть"_q : u"Open"_q,
+		u"tinyasr dictation расшифровка голосовых модели локально on device"_q);
 	{
 		const auto modeValue = [=](int m) {
-			switch (m) {
-			case 1: return isRu ? u"Оффлайн"_q : u"Offline"_q;
-			case 2: return isRu ? u"Онлайн (Whisper)"_q : u"Online (Whisper)"_q;
-			default: return isRu ? u"Авто (Telegram)"_q : u"Auto (Telegram)"_q;
-			}
+			return (m == 2)
+				? (isRu ? u"Онлайн API (Groq / Whisper)"_q : u"Online API (Groq / Whisper)"_q)
+				: (isRu ? u"Встроенная (Telegram)"_q : u"Built-in (Telegram)"_q);
 		};
 		const auto rowHolder = std::make_shared<QPointer<SettingsActionRow>>();
 		const auto row = AddActionRow(
 			container,
 			isRu ? u"Расшифровка голосовых (STT)"_q : u"Voice transcription (STT)"_q,
-			isRu ? u"Режим расшифровки голосовых сообщений."_q : u"Voice message transcription mode."_q,
+			isRu ? u"Встроенная (TinyASR / облако TG) или внешний API (Groq и др.)."_q : u"Built-in (TinyASR / TG cloud) or external API (Groq, etc.)."_q,
 			[=] {
-				const auto next = (OptionVoiceTranscribeMode.value() + 1) % 3;
+				const auto next = (OptionVoiceTranscribeMode.value() == 2) ? 0 : 2;
 				OptionVoiceTranscribeMode.set(next);
 				Novagram::Tags::TouchSettingsTimestamp();
 				Core::App().saveSettingsDelayed();
@@ -2564,7 +2572,7 @@ void FillChatAndMedia(
 				}
 			},
 			modeValue(OptionVoiceTranscribeMode.value()),
-			u"stt whisper расшифровка голосовых транскрибация voice transcribe авто оффлайн онлайн"_q);
+			u"stt whisper groq расшифровка голосовых транскрибация voice transcribe онлайн api"_q);
 		*rowHolder = row;
 	}
 	{

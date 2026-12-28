@@ -64,7 +64,6 @@ public:
 	};
 
 	void toggle(not_null<HistoryItem*> item);
-	void transcribeOffline(not_null<HistoryItem*> item);
 	void transcribeOnline(not_null<HistoryItem*> item);
 	[[nodiscard]] const Entry &entry(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool onDevice(not_null<HistoryItem*> item) const;

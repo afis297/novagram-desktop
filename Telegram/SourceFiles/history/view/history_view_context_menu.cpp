@@ -1580,10 +1580,7 @@ void AddMessageActions(
 			if (const auto media = item->media()) {
 				if (const auto doc = media->document();
 					doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
-					menu->addAction(u"Расшифровать (оффлайн)"_q, [=] {
-						item->history()->session().api().transcribes().transcribeOffline(item);
-					}, &st::menuIconInfo);
-					menu->addAction(u"Расшифровать (онлайн)"_q, [=] {
+					menu->addAction(u"Расшифровать (онлайн API)"_q, [=] {
 						item->history()->session().api().transcribes().transcribeOnline(item);
 					}, &st::menuIconInfo);
 				}
