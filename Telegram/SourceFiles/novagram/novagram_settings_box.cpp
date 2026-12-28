@@ -4505,10 +4505,27 @@ public:
 		}, lifetime());
 
 		rebuildNav();
-		showPage(SettingsPage::General);
+		const auto &initial = FindPage(_currentPage);
+		if (_title) {
+			_title->setText(initial.title);
+		}
+		if (_subtitle) {
+			_subtitle->setText(initial.subtitle);
+		}
 	}
 
 protected:
+	void showEvent(QShowEvent *e) override {
+		Ui::RpWidget::showEvent(e);
+		relayout();
+		if (!_page) {
+			showPage(_currentPage);
+		} else {
+			_page->show();
+			updateScrollSize();
+			_page->update();
+		}
+	}
 	int resizeGetHeight(int newWidth) override {
 		if (const auto w = _controller->window().widget()) {
 			return std::clamp(
@@ -4812,7 +4829,7 @@ private:
 		_nav->resizeToWidth(navWidth);
 	}
 	void showPage(SettingsPage page, const QString &scrollKey = QString()) {
-		if (_page && page == _currentPage && scrollKey.isEmpty()) {
+		if (_page && page == _currentPage && scrollKey.isEmpty() && _page->height() > 0) {
 			return;
 		}
 		if (page == SettingsPage::ToS
@@ -4871,9 +4888,15 @@ private:
 		gSettingsSearchRegistry = nullptr;
 		container->add(object_ptr<Ui::FixedHeightWidget>(container, 24));
 		_page = _scroll->setOwnedWidget(std::move(content));
+		if (_page) {
+			_page->show();
+		}
 		_scroll->scrollToY(0);
 		updateScrollSize();
 		relayout();
+		if (_page) {
+			_page->update();
+		}
 		update();
 		if (!scrollKey.isEmpty()) {
 			QTimer::singleShot(0, this, [=] {
