@@ -392,9 +392,13 @@ void DownloadAndReplaceAppImage(
 			}
 			nam->deleteLater();
 			if (done) done(true, u"Обновлено, перезапуск…"_q);
-			QProcess::startDetached(
-				appImagePath,
-				QCoreApplication::arguments().mid(1));
+			// Preserve active profile (-workdir), since Qt args may drop it inside AppImage.
+			QStringList restartArgs;
+			const auto workdir = QDir::cleanPath(cWorkingDir());
+			if (!workdir.isEmpty()) {
+				restartArgs << u"-workdir"_q << workdir;
+			}
+			QProcess::startDetached(appImagePath, restartArgs);
 			QCoreApplication::quit();
 		});
 	});
