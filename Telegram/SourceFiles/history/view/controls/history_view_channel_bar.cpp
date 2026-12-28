@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_mute.h"
+#include "novagram/novagram_options.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
@@ -65,7 +66,9 @@ struct Feedback {
 	} else if (channel->inNews()) {
 		return ChannelBarState::AddedToNews;
 	} else if (!channel->amIn()) {
-		return ChannelBarState::AddToNews;
+		return Novagram::OptionChannelsToChatsFirst.value()
+			? ChannelBarState::None
+			: ChannelBarState::AddToNews;
 	} else if (!channel->canPostMessages()) {
 		return ChannelBarState::AddedToChats;
 	}
@@ -514,7 +517,9 @@ void ChannelBarButton::hideEvent(QHideEvent *e) {
 void UpdateJoinBarButton(
 		not_null<ChannelBarButton*> button,
 		not_null<ChannelData*> channel) {
-	if (Api::UsesNewsSubscription(channel)) {
+	if (Api::UsesNewsSubscription(channel)
+		&& (channel->inNews()
+			|| !Novagram::OptionChannelsToChatsFirst.value())) {
 		if (!button->keepChatsOffer(channel)) {
 			button->setChannelState(channel->inNews()
 				? ChannelBarState::AddedToNews
