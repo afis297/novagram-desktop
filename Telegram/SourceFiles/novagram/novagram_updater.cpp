@@ -55,6 +55,18 @@ bool gAutoCheckStarted = false;
 	return DataFilePath(u"novagram_update_channel.txt"_q);
 }
 
+[[nodiscard]] QString HiddenTagFilePath() {
+	return DataFilePath(u"novagram_update_hidden.txt"_q);
+}
+
+[[nodiscard]] QString ReadHiddenTag() {
+	QFile f(HiddenTagFilePath());
+	if (!f.open(QIODevice::ReadOnly)) {
+		return {};
+	}
+	return QString::fromUtf8(f.readAll()).trimmed();
+}
+
 [[nodiscard]] bool IsHttpsUrl(const QUrl &url) {
 	return url.isValid()
 		&& url.scheme().compare(u"https"_q, Qt::CaseInsensitive) == 0;
@@ -407,6 +419,7 @@ void SetBetaChannel(bool beta) {
 		out.commit();
 	}
 	CachedUpdateRef().reset();
+	SetHiddenTag({});
 	UpdatesChangedStream().fire({});
 	if (gAutoCheckStarted) {
 		CheckForUpdates(beta, nullptr);
@@ -419,6 +432,28 @@ std::optional<UpdateInfo> CachedUpdate() {
 
 rpl::producer<> UpdatesChanged() {
 	return UpdatesChangedStream().events();
+}
+
+bool IsUpdateHidden(const QString &tag) {
+	if (tag.isEmpty()) {
+		return false;
+	}
+	return ReadHiddenTag() == tag.trimmed();
+}
+
+void SetHiddenTag(const QString &tag) {
+	const auto path = HiddenTagFilePath();
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	if (tag.trimmed().isEmpty()) {
+		QFile::remove(path);
+	} else {
+		QSaveFile out(path);
+		if (out.open(QIODevice::WriteOnly)) {
+			out.write(tag.trimmed().toUtf8() + '\n');
+			out.commit();
+		}
+	}
+	UpdatesChangedStream().fire({});
 }
 
 void EnsureAutoCheck() {

@@ -39,6 +39,8 @@ void SetBetaChannel(bool beta);
 
 [[nodiscard]] std::optional<UpdateInfo> CachedUpdate();
 [[nodiscard]] rpl::producer<> UpdatesChanged();
+[[nodiscard]] bool IsUpdateHidden(const QString &tag);
+void SetHiddenTag(const QString &tag);
 void EnsureAutoCheck();
 
 [[nodiscard]] InstallMode DetectInstallMode();

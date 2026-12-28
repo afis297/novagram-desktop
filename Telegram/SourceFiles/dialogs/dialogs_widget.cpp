@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_element.h"
 
 #include "base/call_delayed.h"
+#include "base/event_filter.h"
+#include <QtCore/QTimer>
 #include "api/api_authorizations.h"
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -2714,7 +2716,9 @@ void Widget::checkUpdateStatus() {
 
 	if (Core::UpdaterDisabled()) {
 		const auto update = Novagram::Updater::CachedUpdate();
-		if (update && update->available) {
+		if (update
+			&& update->available
+			&& !Novagram::Updater::IsUpdateHidden(update->tag)) {
 			if (_updateTelegram
 				&& _updateTelegram->property("ng_tag").toString() == update->tag) {
 				return;
@@ -2741,6 +2745,56 @@ void Widget::checkUpdateStatus() {
 			const auto busy = std::make_shared<bool>(false);
 			const auto info = *update;
 			const auto button = _updateTelegram.data();
+			if (!button->property("ng_hide_installed").toBool()) {
+				button->setProperty("ng_hide_installed", true);
+				const auto longPressed = std::make_shared<bool>(false);
+				auto *holdTimer = new QTimer(button);
+				holdTimer->setSingleShot(true);
+				holdTimer->setInterval(550);
+				const auto hideButton = [=] {
+					const auto tag = button->property("ng_tag").toString();
+					if (tag.isEmpty()) {
+						return;
+					}
+					Novagram::Updater::SetHiddenTag(tag);
+					Ui::Toast::Show(isRu
+						? u"Кнопка обновления скрыта до новой версии"_q
+						: u"Update button hidden until next version"_q);
+				};
+				QObject::connect(holdTimer, &QTimer::timeout, button, [=] {
+					*longPressed = true;
+					hideButton();
+				});
+				base::install_event_filter(button, [=](not_null<QEvent*> e) {
+					switch (e->type()) {
+					case QEvent::MouseButtonPress: {
+						const auto me = static_cast<QMouseEvent*>(e.get());
+						if (me->button() == Qt::LeftButton) {
+							*longPressed = false;
+							holdTimer->start();
+						}
+						return base::EventFilterResult::Continue;
+					}
+					case QEvent::MouseButtonRelease: {
+						holdTimer->stop();
+						if (*longPressed) {
+							*longPressed = false;
+							return base::EventFilterResult::Cancel;
+						}
+						return base::EventFilterResult::Continue;
+					}
+					case QEvent::Leave:
+						holdTimer->stop();
+						return base::EventFilterResult::Continue;
+					case QEvent::ContextMenu:
+						holdTimer->stop();
+						hideButton();
+						return base::EventFilterResult::Cancel;
+					default:
+						return base::EventFilterResult::Continue;
+					}
+				});
+			}
 			_updateTelegram->setClickedCallback([=] {
 				if (*busy) {
 					return;
