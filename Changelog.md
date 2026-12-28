@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## 2026-12-28 — `v7.5.4.4t` (prerelease)
+
 - `history/view/controls/history_view_channel_bar.cpp`: учтена настройка `OptionChannelsToChatsFirst` («Сначала добавлять каналы в чаты») в нижней кнопке канала — вместо `+ ДОБАВИТЬ В НОВОСТИ` показывается `ПРИСОЕДИНИТЬСЯ` и канал добавляется сразу в чаты.
 - `novagram/novagram_updater.*`, `dialogs/dialogs_widget.cpp`: скрытие нижней кнопки обновления по долгому нажатию (550 мс) или ПКМ до следующего тега; при перезапуске AppImage после самообновления теперь явно передаётся `-workdir <cWorkingDir()>`, чтобы не открывалось второе окно по `tg://`.
 - `.github/workflows/novagram-release.yml`: добавлены `%U`, `Terminal=false`, `MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;` и `Keywords` в `.desktop` внутри AppImage.
