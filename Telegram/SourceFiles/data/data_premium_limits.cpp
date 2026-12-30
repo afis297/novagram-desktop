@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_premium_limits.h"
 
+#include "data/data_user.h"
 #include "novagram/novagram_options.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -159,7 +160,8 @@ int PremiumLimits::captionLengthPremium() const {
 	return appConfigLimit("caption_length_limit_premium", 2048);
 }
 int PremiumLimits::captionLengthCurrent() const {
-	return isPremium()
+	// Server rejects captions above the real account tier with MEDIA_CAPTION_TOO_LONG.
+	return (_session->user()->flags() & UserDataFlag::Premium)
 		? captionLengthPremium()
 		: captionLengthDefault();
 }
@@ -173,7 +175,8 @@ int PremiumLimits::messageLengthPremium() const {
 }
 
 int PremiumLimits::messageLengthCurrent() const {
-	return isPremium()
+	// Server enforces real Premium status; faking it here breaks splitting at 4096.
+	return (_session->user()->flags() & UserDataFlag::Premium)
 		? messageLengthPremium()
 		: messageLengthDefault();
 }
