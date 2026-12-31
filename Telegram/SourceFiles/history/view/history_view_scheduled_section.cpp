@@ -44,6 +44,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "menu/menu_send.h" // SendMenu::Type.
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_pangu.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "storage/storage_folder_archive.h"
@@ -848,6 +850,12 @@ void ScheduledWidget::send(Api::SendOptions options) {
 void ScheduledWidget::sendTextWithTags(
 		TextWithTags textWithTags,
 		Api::SendOptions options) {
+	if (Novagram::OptionSendWithoutFormatting.value()) {
+		textWithTags.tags.clear();
+	}
+	if (Novagram::OptionPanguOnSend.value() && textWithTags.tags.empty()) {
+		textWithTags.text = Novagram::Pangu::Spacing(textWithTags.text);
+	}
 	if (showSendMessageError(textWithTags)) {
 		return;
 	}

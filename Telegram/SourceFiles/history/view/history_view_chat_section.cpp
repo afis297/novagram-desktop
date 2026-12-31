@@ -96,6 +96,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "media/player/media_player_instance.h"
 #include "menu/menu_timecode_action.h"
+#include "novagram/novagram_options.h"
+#include "novagram/novagram_pangu.h"
 #include "settings/business/settings_quick_replies.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
@@ -2838,6 +2840,13 @@ void ChatWidget::sendTextWithTags(
 		bool fromField) {
 	if (!options.scheduled) {
 		_cornerButtons.clearReplyReturns();
+	}
+
+	if (Novagram::OptionSendWithoutFormatting.value()) {
+		textWithTags.tags.clear();
+	}
+	if (Novagram::OptionPanguOnSend.value() && textWithTags.tags.empty()) {
+		textWithTags.text = Novagram::Pangu::Spacing(textWithTags.text);
 	}
 
 	auto message = Api::MessageToSend(prepareSendAction(options));

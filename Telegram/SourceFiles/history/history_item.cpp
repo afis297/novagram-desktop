@@ -4279,7 +4279,9 @@ const TextWithEntities &HistoryItem::originalText() const {
 	const auto &baseText = [&]() -> const TextWithEntities& {
 		if (Novagram::E2ee::LooksEncrypted(_text.text)) {
 			const auto epoch = Novagram::E2ee::CacheEpoch();
-			if (_e2eeDecryptedText.text.isEmpty() || _e2eeDecryptedEpoch != epoch) {
+			if (_e2eeDecryptedText.text.isEmpty()
+				|| _e2eeDecryptedEpoch != epoch
+				|| _e2eeDecryptedSource != _text.text) {
 				const auto decrypted = Novagram::E2ee::DecryptForDisplay(
 					&history()->session(),
 					history()->peer->id,
@@ -4287,6 +4289,7 @@ const TextWithEntities &HistoryItem::originalText() const {
 					out());
 				_e2eeDecryptedText = { decrypted, {} };
 				_e2eeDecryptedEpoch = epoch;
+				_e2eeDecryptedSource = _text.text;
 			}
 			return _e2eeDecryptedText;
 		}

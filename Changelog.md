@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+- Дополнительные фиксы Desktop (локально не собиралось — каталог `out` отсутствует):
+  - `history/history_item.*`: кэш расшифровки E2EE сбрасывается по исходному шифртексту, правка сообщения больше не показывает старый текст.
+  - `history/history_widget.cpp`, `history/view/history_view_chat_section.cpp`, `history/view/history_view_scheduled_section.cpp`: `OptionPanguOnSend` и `OptionSendWithoutFormatting` теперь работают в современном чате и запланированных сообщениях; Pangu пропускается при наличии тегов/entities, чтобы не сдвигать форматирование.
+  - `novagram/novagram_filters_box.cpp`: невалидные regex и строки >512 символов отклоняются с ошибкой, а не сохраняются молча.
+  - `novagram/novagram_scanner.cpp`: ручные прокси (`source == 0`) не удаляются автоочисткой даже как невалидные; дедупликация учитывает тип, secret/пароль и web-путь.
 - Аудит безопасности и стабильности (Desktop):
   - `novagram/novagram_e2ee.*`, `api/api_sending.cpp`, `api/api_editing.cpp`, `apiwrap.cpp`, `storage/localimageloader.cpp`: исправлен баг `Seal`/`Open` при пустом тексте (`written` после AAD), `LoadOnce` переведён на карантин повреждённого файла вместо вечного read-only, синхронное сохранение своих E2EE-ключей без лимита 4096; добавлен helper `E2ee::IsActive`, шифрование подписей в `SendMedia`/музыке/альбомах, блокировка пересылки и inline-ботов в E2EE-чате, `report(false)` при ошибке шифрования.
   - `novagram/novagram_passcode.*`, `window/window_lock_widgets.cpp`: после ввода Panic/MegaPanic выставляется `IsPanicked()` (обычный passcode больше не открывает сессии из RAM) и процесс завершается через 400 мс (после окна для `auth.logOut`).

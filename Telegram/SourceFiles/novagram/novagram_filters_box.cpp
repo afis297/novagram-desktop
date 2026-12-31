@@ -16,6 +16,7 @@ This file is part of Novagram Desktop Client.
 #include "styles/style_widgets.h"
 
 #include <QtGui/QPainter>
+#include <QtCore/QRegularExpression>
 
 namespace Novagram::Filters {
 namespace {
@@ -83,9 +84,18 @@ void PatternsBox::save() {
 	auto list = QStringList();
 	for (const auto &line : raw.split('\n')) {
 		const auto trimmed = line.trimmed();
-		if (!trimmed.isEmpty()) {
-			list.append(trimmed);
+		if (trimmed.isEmpty()) {
+			continue;
 		}
+		if (trimmed.size() > 512 || !QRegularExpression(trimmed).isValid()) {
+			if (_controller) {
+				_controller->showToast(_isRu
+					? u"Некорректное выражение: %1"_q.arg(trimmed.left(40))
+					: u"Invalid pattern: %1"_q.arg(trimmed.left(40)));
+			}
+			return;
+		}
+		list.append(trimmed);
 	}
 	SetPatterns(list);
 	if (_controller) {

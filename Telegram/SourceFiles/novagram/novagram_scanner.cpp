@@ -91,17 +91,18 @@ void PruneOldScannerProxies() {
 	const auto wasCount = list.size();
 	auto it = list.begin();
 	while (it != list.end()) {
-		// Clean up any corrupt/invalid proxies
+		// STRICT INVARIANT: User-created proxies (source == 0) MUST NEVER BE DELETED,
+		// not even when they became invalid/unsupported: the user may still edit them.
+		if (it->source == 0) {
+			++it;
+			continue;
+		}
+
+		// Clean up any corrupt/invalid scanner-created proxies
 		if (!it->valid()
 			|| (it->type == MTP::ProxyData::Type::Mtproto
 				&& !MTP::DcOptions::ValidateSecret(it->secretFromMtprotoPassword()))) {
 			it = list.erase(it);
-			continue;
-		}
-
-		// STRICT INVARIANT: User-created proxies (source == 0) MUST NEVER BE DELETED!
-		if (it->source == 0) {
-			++it;
 			continue;
 		}
 
@@ -170,10 +171,28 @@ int DeduplicateProxies() {
 	if (list.empty()) {
 		return 0;
 	}
+	const auto proxyKey = [](const MTP::ProxyData &p) {
+		auto key = NormalizeHost(p.host)
+			+ u':' + QString::number(p.port)
+			+ u':' + QString::number(int(p.type));
+		switch (p.type) {
+		case MTP::ProxyData::Type::Mtproto:
+			key += u':' + p.password;
+			break;
+		case MTP::ProxyData::Type::Socks5:
+		case MTP::ProxyData::Type::Http:
+			key += u':' + p.user + u':' + p.password;
+			break;
+		case MTP::ProxyData::Type::Web:
+			key += u':' + p.webAddress();
+			break;
+		default:
+			break;
+		}
+		return key;
+	};
 	const auto selected = Core::App().settings().proxy().selected();
-	const auto selectedKey = selected
-		? (NormalizeHost(selected.host) + u':' + QString::number(selected.port))
-		: QString();
+	const auto selectedKey = selected ? proxyKey(selected) : QString();
 
 	std::vector<MTP::ProxyData> deduped;
 	deduped.reserve(list.size());
@@ -196,7 +215,7 @@ int DeduplicateProxies() {
 			listModified = true;
 		}
 
-		const auto key = normHost + u':' + QString::number(p.port);
+		const auto key = proxyKey(p);
 		const auto it = seen.find(key);
 		if (it == seen.end()) {
 			seen[key] = deduped.size();

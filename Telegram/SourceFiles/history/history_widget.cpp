@@ -6470,13 +6470,15 @@ void HistoryWidget::sendTextWithTags(
 		_cornerButtons.clearReplyReturns();
 	}
 
-	// Novagram: optional Pangu spacing, so mixed CJK and Latin text keeps the
-	// spaces readers expect. Off by default; a no-op when there is no CJK.
-	if (Novagram::OptionPanguOnSend.value()) {
-		textWithTags.text = Novagram::Pangu::Spacing(textWithTags.text);
-	}
 	if (Novagram::OptionSendWithoutFormatting.value()) {
 		textWithTags.tags.clear();
+	}
+	// Novagram: optional Pangu spacing, so mixed CJK and Latin text keeps the
+	// spaces readers expect. Off by default; a no-op when there is no CJK.
+	// Skipped when formatting tags survive, because inserted spaces would shift
+	// every tag offset/length.
+	if (Novagram::OptionPanguOnSend.value() && textWithTags.tags.empty()) {
+		textWithTags.text = Novagram::Pangu::Spacing(textWithTags.text);
 	}
 
 	auto message = Api::MessageToSend(prepareSendAction(options));
