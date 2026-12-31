@@ -636,7 +636,7 @@ MTPMessage MakeMessage(
 			return MTPMessageReplyHeader();
 		}
 		using ReplyFlag = MTPDmessageReplyHeader::Flag;
-		auto replyFlags = ReplyFlag::f_reply_to_msg_id;
+		auto replyFlags = MTPDmessageReplyHeader::Flags(ReplyFlag::f_reply_to_msg_id);
 		if (snapshot.replyTopId) {
 			replyFlags |= ReplyFlag::f_reply_to_top_id;
 		}

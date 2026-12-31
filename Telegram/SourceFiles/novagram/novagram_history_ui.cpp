@@ -396,7 +396,7 @@ void HistoryBox::reload() {
 			const auto emptyText = _query.isEmpty()
 				? (_isRu
 					? u"Сохранённых удалённых сообщений пока нет.\nВключите «Сохранять удалённые сообщения» в настройках NovaGram."_q
-					: u"No saved deleted messages yet.\nEnable "Keep deleted messages" in NovaGram settings."_q)
+					: u"No saved deleted messages yet.\nEnable \"Keep deleted messages\" in NovaGram settings."_q)
 				: (_isRu
 					? u"Ничего не найдено по запросу."_q
 					: u"Nothing found for this search."_q);
