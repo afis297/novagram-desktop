@@ -692,12 +692,60 @@ void PruneDeletedMediaDir(qint64 maxBytes) {
 	}
 	const auto target = (maxBytes * 9) / 10;
 	const auto now = QDateTime::currentDateTimeUtc();
+	auto referencedNames = QSet<QString>();
+	auto referencedPrefixes = QSet<QString>();
+	{
+		QMutexLocker lock(&DbMutex());
+		if (auto *db = EnsureOpenLocked()) {
+			sqlite3_stmt *stmt = nullptr;
+			const char *sql =
+				"SELECT account_id, peer_id, message_id, "
+				"json_extract(snapshot, '$.mp'), json_extract(snapshot, '$.tpath') "
+				"FROM deleted_messages WHERE local_deleted = 0";
+			if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+				while (sqlite3_step(stmt) == SQLITE_ROW) {
+					const auto acc = sqlite3_column_int64(stmt, 0);
+					const auto peer = quint64(sqlite3_column_int64(stmt, 1));
+					const auto mid = qint64(sqlite3_column_int64(stmt, 2));
+					if (peer != 0 && mid != 0) {
+						referencedPrefixes.insert(MediaPrefix(acc, peer, mid));
+					}
+					if (const auto *raw = sqlite3_column_text(stmt, 3)) {
+						const auto mp = QString::fromUtf8(reinterpret_cast<const char*>(raw));
+						if (!mp.isEmpty()) {
+							referencedNames.insert(QFileInfo(mp).fileName());
+						}
+					}
+					if (const auto *raw = sqlite3_column_text(stmt, 4)) {
+						const auto tp = QString::fromUtf8(reinterpret_cast<const char*>(raw));
+						if (!tp.isEmpty()) {
+							referencedNames.insert(QFileInfo(tp).fileName());
+						}
+					}
+				}
+				sqlite3_finalize(stmt);
+			}
+		}
+	}
 	for (const auto &entry : entries) {
 		if (total <= target) {
 			break;
 		}
-		if (entry.fileName().endsWith(u".part"_q)
-			&& entry.lastModified().toUTC().secsTo(now) < 600) {
+		const auto name = entry.fileName();
+		if (entry.lastModified().toUTC().secsTo(now) < 600) {
+			continue;
+		}
+		if (referencedNames.contains(name)) {
+			continue;
+		}
+		auto isReferenced = false;
+		for (const auto &prefix : std::as_const(referencedPrefixes)) {
+			if (name.startsWith(prefix)) {
+				isReferenced = true;
+				break;
+			}
+		}
+		if (isReferenced) {
 			continue;
 		}
 		const auto size = entry.size();

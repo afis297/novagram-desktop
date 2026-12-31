@@ -487,7 +487,6 @@ void PreserveDocument(
 					if (copied.isEmpty()) {
 						return;
 					}
-					Archive::PruneDeletedMediaDir();
 					crl::on_main([=] {
 						if (!Archive::UpdateDeletedMediaPath(
 								accountId,
@@ -495,7 +494,9 @@ void PreserveDocument(
 								messageId,
 								copied)) {
 							QFile::remove(copied);
+							return;
 						}
+						crl::async([] { Archive::PruneDeletedMediaDir(); });
 					});
 				});
 				return;
@@ -950,11 +951,7 @@ int MergeJson(const QJsonObject &json, qint64 accountId) {
 			continue;
 		}
 		const auto ts = JsonInt64(value.value(u"t"_q));
-		const auto hasContent = value.contains(u"x"_q)
-			|| value.contains(u"mp"_q)
-			|| !snapshot.mediaType.isEmpty()
-			|| !snapshot.mediaKind.isEmpty()
-			|| !snapshot.mediaTitle.isEmpty();
+		const auto hasContent = SnapshotHasContent(snapshot);
 		const auto existingHasContent = existing != MarkersRef().end()
 			&& existing->second.hasContent;
 		const auto existingTs = (existing != MarkersRef().end())

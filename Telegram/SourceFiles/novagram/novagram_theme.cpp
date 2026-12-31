@@ -1052,6 +1052,7 @@ bool ApplySyncThemeName(const QString &t) {
 	if (t == u"Night"_q || t == u"Dark Blue"_q) {
 		if (!Window::Theme::IsNightMode()) {
 			Window::Theme::ToggleNightMode();
+			Window::Theme::KeepApplied();
 		} else if (BlackGreenThemeApplied() || NightThemeApplied() || CurrentSyncThemeName() != u"Night"_q) {
 			Window::Theme::ApplyDefaultWithPath(Window::Theme::NightThemePath());
 			Window::Theme::KeepApplied();
@@ -1061,6 +1062,10 @@ bool ApplySyncThemeName(const QString &t) {
 	if (t == u"Day"_q || t == u"Blue"_q || t == u"Arctic Blue"_q || t == u"NovaGram"_q) {
 		if (Window::Theme::IsNightMode()) {
 			Window::Theme::ToggleNightMode();
+			Window::Theme::KeepApplied();
+		} else if (BlackGreenThemeApplied() || NightThemeApplied() || CurrentSyncThemeName() != u"Day"_q) {
+			Window::Theme::ApplyDefaultWithPath(QString());
+			Window::Theme::KeepApplied();
 		}
 		return true;
 	}

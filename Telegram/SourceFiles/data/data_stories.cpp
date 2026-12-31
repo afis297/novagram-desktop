@@ -1284,7 +1284,7 @@ void Stories::markAsRead(FullStoryId id, bool viewed) {
 	}
 	const auto story = *maybeStory;
 	const auto expired = story->expired();
-	if (expired && story->inProfile()) {
+	if (expired && story->inProfile() && !Novagram::OptionGhostReadStories.value()) {
 		_incrementViewsPending[id.peer].emplace(id.story);
 		if (!_incrementViewsTimer.isActive()) {
 			_incrementViewsTimer.callOnce(kIncrementViewsDelay);
@@ -1506,6 +1506,10 @@ void Stories::sendMarkAsReadRequests() {
 }
 
 void Stories::sendIncrementViewsRequests() {
+	if (Novagram::OptionGhostReadStories.value()) {
+		_incrementViewsPending.clear();
+		return;
+	}
 	if (_incrementViewsPending.empty()) {
 		return;
 	}

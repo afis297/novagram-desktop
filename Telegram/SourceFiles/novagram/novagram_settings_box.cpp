@@ -16,6 +16,7 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_voice_filter.h"
 #include "core/branding.h"
 #include "core/core_settings_proxy.h"
+#include "mtproto/mtproto_dc_options.h"
 #include "mtproto/mtproto_proxy_data.h"
 #include "ui/toast/toast.h"
 #include "ui/painter.h"
@@ -3909,11 +3910,15 @@ void FillNetwork(
 					u"host:port[:secret | user:pass]"_q,
 					OptionEmergencyProxy.value(),
 					[=](QString val) {
-						OptionEmergencyProxy.set(val);
-						Novagram::Tags::TouchSettingsTimestamp();
-						Core::App().saveSettingsDelayed();
-						if (auto *r = rowHolder->data()) {
-							r->setValue(MaskedSecretValue(val, isRu));
+						val = val.trimmed();
+						if (val.isEmpty()) {
+							OptionEmergencyProxy.set(QString());
+							Novagram::Tags::TouchSettingsTimestamp();
+							Core::App().saveSettingsDelayed();
+							if (auto *r = rowHolder->data()) {
+								r->setValue(MaskedSecretValue(QString(), isRu));
+							}
+							return;
 						}
 						QString host;
 						QStringList restParts;
@@ -3932,31 +3937,51 @@ void FillNetwork(
 								restParts = parts.mid(1);
 							}
 						}
-						if (!host.isEmpty() && !restParts.isEmpty()) {
-							bool ok = false;
-							const int port = restParts[0].trimmed().toInt(&ok);
-							if (ok && port > 0 && port <= 65535) {
-								MTP::ProxyData p;
-								p.host = host;
-								p.port = uint16(port);
-								if (restParts.size() == 2) {
-									p.type = MTP::ProxyData::Type::Mtproto;
-									p.password = restParts[1].trimmed();
-								} else {
-									p.type = MTP::ProxyData::Type::Socks5;
-									if (restParts.size() >= 3) {
-										p.user = restParts[1].trimmed();
-										p.password = restParts[2].trimmed();
-									}
-								}
-								auto &proxies = Core::App().settings().proxy();
-								auto list = proxies.list();
-								list.push_back(p);
-								proxies.setList(std::move(list));
-								Core::App().setCurrentProxy(p, MTP::ProxyData::Settings::Enabled);
-								Ui::Toast::Show(isRu ? u"Экстренный прокси включён"_q : u"Emergency proxy enabled"_q);
+						bool ok = false;
+						const int port = (!restParts.isEmpty()) ? restParts[0].trimmed().toInt(&ok) : 0;
+						if (host.isEmpty() || !ok || port <= 0 || port > 65535) {
+							Ui::Toast::Show(isRu
+								? u"Некорректный формат экстренного прокси"_q
+								: u"Invalid emergency proxy format"_q);
+							return;
+						}
+						MTP::ProxyData p;
+						p.host = host;
+						p.port = uint16(port);
+						if (restParts.size() == 2) {
+							p.type = MTP::ProxyData::Type::Mtproto;
+							p.password = restParts[1].trimmed();
+							if (!MTP::DcOptions::ValidateSecret(p.secretFromMtprotoPassword())) {
+								Ui::Toast::Show(isRu
+									? u"Некорректный секрет MTProto-прокси"_q
+									: u"Invalid MTProto proxy secret"_q);
+								return;
+							}
+						} else {
+							p.type = MTP::ProxyData::Type::Socks5;
+							if (restParts.size() >= 3) {
+								p.user = restParts[1].trimmed();
+								p.password = restParts[2].trimmed();
 							}
 						}
+						if (!p.valid()) {
+							Ui::Toast::Show(isRu
+								? u"Некорректные параметры экстренного прокси"_q
+								: u"Invalid emergency proxy settings"_q);
+							return;
+						}
+						OptionEmergencyProxy.set(val);
+						Novagram::Tags::TouchSettingsTimestamp();
+						Core::App().saveSettingsDelayed();
+						if (auto *r = rowHolder->data()) {
+							r->setValue(MaskedSecretValue(val, isRu));
+						}
+						auto &proxies = Core::App().settings().proxy();
+						auto list = proxies.list();
+						list.push_back(p);
+						proxies.setList(std::move(list));
+						Core::App().setCurrentProxy(p, MTP::ProxyData::Settings::Enabled);
+						Ui::Toast::Show(isRu ? u"Экстренный прокси включён"_q : u"Emergency proxy enabled"_q);
 					});
 			},
 			MaskedSecretValue(OptionEmergencyProxy.value(), isRu),
@@ -4106,7 +4131,18 @@ void FillSyncAndBackup(
 			? u"Сохраняет JSON-конфиг NovaGram в буфер обмена."_q
 			: u"Copies the NovaGram JSON config to the clipboard."_q,
 		[=] {
-			const auto obj = Novagram::Tags::ExportSettingsJson();
+			auto obj = Novagram::Tags::ExportSettingsJson();
+			for (const auto &k : {
+				u"sttApiKey"_q,
+				u"translateApiKey"_q,
+				u"emergencyProxy"_q,
+				u"cfProxyCustomDomain"_q,
+				u"cfProxyDomain"_q,
+				u"cfWorkerDomains"_q,
+				u"tgWsDcMap"_q,
+			}) {
+				obj.remove(k);
+			}
 			QGuiApplication::clipboard()->setText(
 				QString::fromUtf8(
 					QJsonDocument(obj).toJson(QJsonDocument::Indented)));

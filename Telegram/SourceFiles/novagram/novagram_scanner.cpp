@@ -22,6 +22,7 @@ This file is part of Novagram Desktop Client.
 #include <QtCore/QUrl>
 #include <QtCore/QUrlQuery>
 #include <QtNetwork/QHostAddress>
+#include <QtNetwork/QHostInfo>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
@@ -41,15 +42,7 @@ QPointer<QObject> gScanScope;
 std::vector<MTP::ProxyData> gPendingAlive;
 std::set<QString> gKnownProxyKeys;
 
-[[nodiscard]] bool IsDisallowedScannerHost(const QString &host) {
-	if (host.compare(u"localhost"_q, Qt::CaseInsensitive) == 0
-		|| host.endsWith(u".localhost"_q, Qt::CaseInsensitive)) {
-		return true;
-	}
-	QHostAddress addr;
-	if (!addr.setAddress(host)) {
-		return false; // domain name
-	}
+[[nodiscard]] bool IsDisallowedAddress(const QHostAddress &addr) {
 	if (addr.isNull()
 		|| addr.isLoopback()
 		|| addr.isLinkLocal()
@@ -72,6 +65,18 @@ std::set<QString> gKnownProxyKeys;
 	}
 	const auto v6 = addr.toIPv6Address();
 	return (v6[0] & 0xFE) == 0xFC; // fc00::/7 ULA
+}
+
+[[nodiscard]] bool IsDisallowedScannerHost(const QString &host) {
+	if (host.compare(u"localhost"_q, Qt::CaseInsensitive) == 0
+		|| host.endsWith(u".localhost"_q, Qt::CaseInsensitive)) {
+		return true;
+	}
+	QHostAddress addr;
+	if (!addr.setAddress(host)) {
+		return false; // domain name (validated after DNS lookup)
+	}
+	return IsDisallowedAddress(addr);
 }
 
 QString SourcesFilePath() {
@@ -553,9 +558,14 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 	elapsed->start();
 	auto settled = std::make_shared<bool>(false);
 
+	auto lookupId = std::make_shared<int>(-1);
 	auto cleanup = [=]() {
 		if (*settled) return false;
 		*settled = true;
+		if (*lookupId >= 0) {
+			QHostInfo::abortHostLookup(*lookupId);
+			*lookupId = -1;
+		}
 		timer->stop();
 		timer->disconnect();
 		timer->deleteLater();
@@ -635,7 +645,34 @@ void Engine::testCandidate(const MTP::ProxyData &proxy) {
 	QObject::connect(socket, &QTcpSocket::errorOccurred, onFail);
 
 	timer->start(kCheckTimeoutMs);
-	socket->connectToHost(proxy.host, proxy.port);
+	QHostAddress literal;
+	if (literal.setAddress(proxy.host)) {
+		if (IsDisallowedAddress(literal)) {
+			onFail();
+			return;
+		}
+		socket->connectToHost(literal, proxy.port);
+		return;
+	}
+	const auto scope = gScanScope;
+	*lookupId = QHostInfo::lookupHost(proxy.host, scope.data(), [=](const QHostInfo &info) {
+		*lookupId = -1;
+		if (*settled) {
+			return;
+		}
+		const auto addresses = info.addresses();
+		if (info.error() != QHostInfo::NoError || addresses.isEmpty()) {
+			onFail();
+			return;
+		}
+		for (const auto &addr : addresses) {
+			if (IsDisallowedAddress(addr)) {
+				onFail();
+				return;
+			}
+		}
+		socket->connectToHost(addresses.front(), proxy.port);
+	});
 }
 
 } // namespace Novagram::Scanner
