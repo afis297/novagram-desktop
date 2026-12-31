@@ -48,6 +48,10 @@ PasscodeAttempt TryPasscode(
 	if (passcode.isEmpty()) {
 		return PasscodeAttempt::Empty;
 	}
+	if (Novagram::PasscodeManager::IsPanicked()) {
+		done(false);
+		return PasscodeAttempt::Started;
+	}
 	// Duress codes must always work, including during the retry cooldown.
 	const auto duress = Novagram::PasscodeManager::Verify(passcode);
 	if (duress != Novagram::PasscodeManager::Kind::None) {

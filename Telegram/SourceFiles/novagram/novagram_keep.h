@@ -100,7 +100,7 @@ void StoreSnapshot(FullMsgId id, const Archive::Snapshot &snapshot);
 void ShowDeletedBox(
 	not_null<Window::SessionController*> controller,
 	quint64 peerId,
-	qint64 topicId = 0);
+	qint64 topicId = -1);
 int ClearForPeer(quint64 peerId, qint64 topicId = -1, qint64 accountId = 0);
 
 // Compact JSON: {"deleted":[{"p":"<peer>","m":<msg>,"t":<ts>}],"localDeleted":[...]}
@@ -128,7 +128,10 @@ void ShowConfigBox(not_null<Window::SessionController*> controller);
 
 namespace Novagram::Ghost {
 
-[[nodiscard]] bool ShouldGhost(quint64 dialogId, Keep::Scope scope);
+[[nodiscard]] bool ShouldGhost(
+	quint64 dialogId,
+	Keep::Scope scope,
+	quint64 accountId = 0);
 [[nodiscard]] Keep::Mode GetMode(quint64 dialogId);
 void SetMode(quint64 dialogId, Keep::Mode mode);
 [[nodiscard]] Keep::Mode GetAccountMode(quint64 userId);

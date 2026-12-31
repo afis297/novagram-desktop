@@ -61,6 +61,9 @@ const auto &TagsInputFieldStyle() {
 }
 
 [[nodiscard]] QImage RenderQr(const QString &text) {
+	if (text.isEmpty()) {
+		return {};
+	}
 	const auto data = Qr::Encode(text, Qr::Redundancy::Quartile);
 	const auto ratio = style::DevicePixelRatio();
 	const auto pixel = std::max(kQrSize / std::max(data.size, 1), 1);
@@ -281,7 +284,15 @@ void MainTagsBox::prepare() {
 		p.setPen(Qt::NoPen);
 		p.setBrush(Qt::white);
 		p.drawRoundedRect(QRect(0, 0, qrFull, qrFull), 8, 8);
-		p.drawImage(QRect(qrSkip, qrSkip, kQrSize, kQrSize), *cachedQr);
+		if (!cachedQr->isNull()) {
+			p.drawImage(QRect(qrSkip, qrSkip, kQrSize, kQrSize), *cachedQr);
+		} else {
+			p.setPen(st::windowSubTextFg);
+			p.drawText(
+				QRect(qrSkip, qrSkip, kQrSize, kQrSize),
+				Qt::AlignCenter | Qt::TextWordWrap,
+				u"Не удалось запустить сервер синхронизации"_q);
+		}
 	}, qrWidget->lifetime());
 	qrWidget->show();
 

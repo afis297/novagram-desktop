@@ -2420,7 +2420,7 @@ void Filler::addNovagramKeep() {
 	const auto peerId = _peer->id.value;
 	const auto controller = _controller;
 	const auto topic = _thread ? _thread->asTopic() : nullptr;
-	const auto topicId = topic ? qint64(topic->rootId().bare) : qint64(0);
+	const auto topicId = topic ? qint64(topic->rootId().bare) : qint64(-1);
 	_addAction(PeerMenuCallback::Args{
 		.text = isRu ? u"Сохранение сообщений"_q : u"Keep messages"_q,
 		.icon = &st::menuIconRestore,
@@ -2431,7 +2431,7 @@ void Filler::addNovagramKeep() {
 					Novagram::Deleted::ShowDeletedBox(controller, peerId, topicId);
 				}),
 				&st::menuIconArchive);
-			if (Novagram::Deleted::HasForPeer(peerId)) {
+			if (Novagram::Deleted::HasForPeer(peerId, _peer->session().userId().bare)) {
 				menu->addAction(
 					isRu ? u"Очистить удалённые"_q : u"Clear deleted"_q,
 					crl::guard(controller, [=] {

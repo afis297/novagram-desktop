@@ -9,7 +9,7 @@ This file is part of Novagram Desktop Client.
 
 namespace Novagram::TgWs {
 
-void Start();
+bool Start();
 void Stop();
 void Restart();
 [[nodiscard]] bool IsRunning();

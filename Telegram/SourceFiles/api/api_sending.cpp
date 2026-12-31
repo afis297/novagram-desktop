@@ -33,10 +33,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "lang/lang_keys.h"
+#include "novagram/novagram_e2ee.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_entity.h" // TextWithEntities.
+#include "ui/toast/toast.h"
 #include "ui/item_text_options.h" // Ui::ItemTextOptions.
 
 namespace Api {
@@ -268,6 +271,18 @@ void SendExistingMedia(
 	const auto sendAs = action.options.sendAs;
 	if (sendAs) {
 		sendFlags |= MTPmessages_SendMedia::Flag::f_send_as;
+	}
+	if (!caption.text.isEmpty() && Novagram::E2ee::IsActive(session, peer)) {
+		const auto encrypted = Novagram::E2ee::Encrypt(
+			session,
+			peer->id,
+			caption.text);
+		if (encrypted.isEmpty()) {
+			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			return;
+		}
+		caption.text = encrypted;
+		caption.entities.clear();
 	}
 	auto sentEntities = EntitiesToMTP(
 		session,
@@ -579,9 +594,26 @@ void SendMusicSelectionBatch(
 			const auto inputMedia = PrepareMusicInputMedia(
 				item.item,
 				action.options.mediaSpoiler);
+			auto itemCaption = item.caption;
+			if (!itemCaption.text.isEmpty()
+				&& Novagram::E2ee::IsActive(session, peer)) {
+				const auto encrypted = Novagram::E2ee::Encrypt(
+					session,
+					peer->id,
+					itemCaption.text);
+				if (encrypted.isEmpty()) {
+					Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+					if (done) {
+						done(false, 0);
+					}
+					return;
+				}
+				itemCaption.text = encrypted;
+				itemCaption.entities.clear();
+			}
 			const auto entities = EntitiesToMTP(
 				session,
-				item.caption.entities,
+				itemCaption.entities,
 				ConvertOption::SkipLocal);
 			auto sendFlags = MTPmessages_SendMedia::Flags(0);
 			if (action.replyTo) {
@@ -634,7 +666,7 @@ void SendMusicSelectionBatch(
 							MTP_vector<MTPInputMedia>(1, inputMedia),
 							MTPstring()))
 						: inputMedia),
-					MTP_string(item.caption.text),
+					MTP_string(itemCaption.text),
 					MTP_long(item.randomId),
 					MTPReplyMarkup(),
 					entities,
@@ -671,7 +703,23 @@ void SendMusicSelectionBatch(
 
 		auto media = QVector<MTPInputSingleMedia>();
 		media.reserve(requests.size());
-		for (const auto &item : requests) {
+		for (auto &item : requests) {
+			if (!item.caption.text.isEmpty()
+				&& Novagram::E2ee::IsActive(session, peer)) {
+				const auto encrypted = Novagram::E2ee::Encrypt(
+					session,
+					peer->id,
+					item.caption.text);
+				if (encrypted.isEmpty()) {
+					Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+					if (done) {
+						done(false, 0);
+					}
+					return;
+				}
+				item.caption.text = encrypted;
+				item.caption.entities.clear();
+			}
 			media.push_back(PrepareMusicInputSingleMedia(
 				session,
 				item,

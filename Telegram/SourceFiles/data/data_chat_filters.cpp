@@ -695,7 +695,12 @@ void ChatFilters::set(ChatFilter filter) {
 }
 
 void ChatFilters::loadLocal() {
-	QFile file(Novagram::DataFilePath(u"novagram_local_folders.json"_q));
+	const auto accountId = _owner->session().userId().bare;
+	auto file = QFile(Novagram::DataFilePath(
+		u"novagram_local_folders_%1.json"_q.arg(accountId)));
+	if (!file.exists()) {
+		file.setFileName(Novagram::DataFilePath(u"novagram_local_folders.json"_q));
+	}
 	if (!file.open(QIODevice::ReadOnly)) {
 		return;
 	}
@@ -790,7 +795,9 @@ void ChatFilters::saveLocal() const {
 	}
 	root.insert(u"no_non_admin_ids"_q, nonAdminArr);
 	root.insert(u"local_filters"_q, localArr);
-	QSaveFile file(Novagram::DataFilePath(u"novagram_local_folders.json"_q));
+	const auto accountId = _owner->session().userId().bare;
+	QSaveFile file(Novagram::DataFilePath(
+		u"novagram_local_folders_%1.json"_q.arg(accountId)));
 	if (file.open(QIODevice::WriteOnly)) {
 		file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
 		file.commit();

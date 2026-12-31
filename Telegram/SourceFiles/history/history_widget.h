@@ -444,7 +444,7 @@ private:
 	void showMembersDropdown();
 	void windowIsVisibleChanged();
 	void saveFieldToHistoryLocalDraft();
-	void fileChosen(ChatHelpers::FileChosen &&data);
+	void fileChosen(ChatHelpers::FileChosen &&data, bool confirmed = false);
 	void setupSendMenu(
 		not_null<Ui::RpWidget*> button,
 		Fn<void(SendMenu::Action, SendMenu::Details)> action);

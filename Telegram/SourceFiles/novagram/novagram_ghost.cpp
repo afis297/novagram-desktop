@@ -115,7 +115,7 @@ void Save() {
 
 } // namespace
 
-bool ShouldGhost(quint64 dialogId, Keep::Scope scope) {
+bool ShouldGhost(quint64 dialogId, Keep::Scope scope, quint64 accountId) {
 	Load();
 	if (NeverRef().contains(dialogId)) {
 		return false;
@@ -123,8 +123,12 @@ bool ShouldGhost(quint64 dialogId, Keep::Scope scope) {
 	if (AlwaysRef().contains(dialogId)) {
 		return true;
 	}
-	if (const auto session = Core::App().maybePrimarySession()) {
-		const auto selfId = session->userId().bare;
+	const auto selfId = accountId
+		? accountId
+		: (Core::App().maybePrimarySession()
+			? Core::App().maybePrimarySession()->userId().bare
+			: quint64(0));
+	if (selfId) {
 		if (AccountsNeverRef().contains(selfId)) {
 			return false;
 		}

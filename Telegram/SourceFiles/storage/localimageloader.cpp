@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/localimageloader.h"
 
+#include "novagram/novagram_e2ee.h"
 #include "novagram/novagram_options.h"
 #include "api/api_sending.h"
 #include <QtCore/QUuid>
@@ -38,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/toast/toast.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image_prepare.h"
 #include "window/themes/window_theme_preview.h"
@@ -152,10 +154,25 @@ struct PreparedFileThumbnail {
 		not_null<HistoryItem*> item,
 		const MTPInputMedia &media,
 		uint64 randomId) {
+	const auto session = &item->history()->session();
 	auto caption = item->originalText();
 	TextUtilities::Trim(caption);
+	if (!caption.text.isEmpty()
+		&& Novagram::E2ee::IsActive(session, item->history()->peer)) {
+		const auto encrypted = Novagram::E2ee::Encrypt(
+			session,
+			item->history()->peer->id,
+			caption.text);
+		if (encrypted.isEmpty()) {
+			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			caption = {};
+		} else {
+			caption.text = encrypted;
+			caption.entities.clear();
+		}
+	}
 	auto sentEntities = Api::EntitiesToMTP(
-		&item->history()->session(),
+		session,
 		caption.entities,
 		Api::ConvertOption::SkipLocal);
 	const auto flags = !sentEntities.v.isEmpty()

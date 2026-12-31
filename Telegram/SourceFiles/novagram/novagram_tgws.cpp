@@ -349,7 +349,23 @@ private:
 				}
 				if (_inBuf.size() < 2) return;
 				const int nMethods = uchar(_inBuf[1]);
+				// Random MTProto obfuscated2 init packets start with 0x05 ~1/256 of the time.
+				if (nMethods <= 0 || nMethods > 16) {
+					_state = State::MtprotoInit;
+					continue;
+				}
 				if (_inBuf.size() < 2 + nMethods) return;
+				bool hasNoAuth = false;
+				for (int i = 0; i < nMethods; ++i) {
+					if (uchar(_inBuf[2 + i]) == 0x00) {
+						hasNoAuth = true;
+						break;
+					}
+				}
+				if (!hasNoAuth) {
+					_state = State::MtprotoInit;
+					continue;
+				}
 				_inBuf.remove(0, 2 + nMethods);
 				_client->write("\x05\x00", 2);
 				_state = State::SocksRequest;
@@ -528,7 +544,7 @@ private:
 		if (!_customDomain.isEmpty()) {
 			_candidates.push_back(_customDomain);
 		}
-		if (_candidates.isEmpty() || _customDomain.isEmpty()) {
+		if (_candidates.isEmpty()) {
 			{
 				QMutexLocker lock(&gCacheMutex);
 				const auto cached = gLastGoodHostByDc.value(_dc);
@@ -793,8 +809,8 @@ int gActivePort = 1080;
 
 } // namespace
 
-void Start() {
-	if (gServer && gServer->isListening()) return;
+bool Start() {
+	if (gServer && gServer->isListening()) return true;
 	const int port = ValidatedPort();
 	gServer = new QTcpServer(&Core::App());
 	QObject::connect(gServer, &QTcpServer::newConnection, gServer, [] {
@@ -807,11 +823,13 @@ void Start() {
 	if (gServer->listen(QHostAddress::LocalHost, quint16(port))) {
 		gActivePort = port;
 		Log(u"started on 127.0.0.1:%1"_q.arg(port));
-	} else {
-		Log(u"listen failed on %1: %2"_q.arg(port).arg(gServer->errorString()));
-		delete gServer;
-		gServer = nullptr;
+		return true;
 	}
+	Log(u"listen failed on %1: %2"_q.arg(port).arg(gServer->errorString()));
+	gActivePort = 0;
+	delete gServer;
+	gServer = nullptr;
+	return false;
 }
 
 void Stop() {
@@ -841,7 +859,10 @@ int ActivePort() {
 void ApplyProxyToTelegram(bool enable) {
 	const int port = ValidatedPort();
 	if (enable) {
-		Start();
+		if (!Start()) {
+			Log(u"proxy not applied because local listener failed to start"_q);
+			return;
+		}
 		MTP::ProxyData proxy;
 		proxy.type = MTP::ProxyData::Type::Mtproto;
 		proxy.host = u"127.0.0.1"_q;

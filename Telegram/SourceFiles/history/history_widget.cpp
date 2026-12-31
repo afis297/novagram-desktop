@@ -2718,7 +2718,9 @@ void HistoryWidget::migrateFieldToRichEditor() {
 	}
 }
 
-void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
+void HistoryWidget::fileChosen(
+		ChatHelpers::FileChosen &&data,
+		bool confirmed) {
 	controller()->hideLayer(anim::type::normal);
 	if (const auto info = data.document->sticker()
 		; info && info->setType == Data::StickersType::Emoji) {
@@ -2735,9 +2737,10 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 	} else if (_history) {
 		const auto document = data.document;
 		const auto sticker = (document->sticker() != nullptr);
-		const auto needsPrompt = sticker
-			? Novagram::Confirm::NeedsStickerConfirm(document)
-			: Novagram::Confirm::NeedsGifConfirm(document);
+		const auto needsPrompt = !confirmed
+			&& (sticker
+				? Novagram::Confirm::NeedsStickerConfirm(document)
+				: Novagram::Confirm::NeedsGifConfirm(document));
 		if (needsPrompt) {
 			// Nagram-style confirmation: the send runs only after the user
 			// agrees, and the prompt names the pack so it is actionable.
@@ -2747,7 +2750,7 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 				document,
 				sticker,
 				crl::guard(this, [=, data = std::move(rest)]() mutable {
-					fileChosen(std::move(data));
+					fileChosen(std::move(data), true);
 				}));
 			return;
 		}
@@ -6546,12 +6549,14 @@ void HistoryWidget::sendTextWithTags(
 	const auto created = session().data().message(_peer, nextLocalMessageId);
 	const auto key = Data::DraftKey::Local(MsgId(), PeerId());
 	const auto sent = (fromField && created) ? &textWithTags : nullptr;
-	HistoryView::Controls::DropSentDraft(_history, key, _field, sent);
-	clearFieldText();
-	if (_preview) {
-		_preview->apply({ .removed = true });
+	if (!hasText || created) {
+		HistoryView::Controls::DropSentDraft(_history, key, _field, sent);
+		clearFieldText();
+		if (_preview) {
+			_preview->apply({ .removed = true });
+		}
+		saveDraftWithTextNow();
 	}
-	saveDraftWithTextNow();
 
 	hideSelectorControlsAnimated();
 

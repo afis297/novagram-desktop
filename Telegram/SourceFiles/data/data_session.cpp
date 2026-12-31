@@ -3542,10 +3542,11 @@ void Session::processMessagesDeleted(
 			const auto scope = peerIsChannel(peerId)
 				? Novagram::Keep::Scope::Channel
 				: Novagram::Keep::Scope::Group;
+			const auto accountId = qint64(_session->userId().bare);
 			if (Novagram::Keep::KeepDeleted(peerId.value, scope)
 				&& !isLocallyDeleted(fullId)
-				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
-				Novagram::Deleted::MarkKept(fullId);
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId, accountId)) {
+				Novagram::Deleted::MarkKept(fullId, accountId);
 			} else {
 				clearIds.push_back(messageId);
 			}
@@ -3568,13 +3569,14 @@ void Session::processMessagesDeleted(
 				? Novagram::Keep::Scope::Channel
 				: Novagram::Keep::Scope::Group;
 			history->rememberDeletedMessage(messageId.v);
+			const auto accountId = qint64(_session->userId().bare);
 			if (Novagram::Keep::KeepDeleted(
 					history->peer->id.value,
 					scope,
 					i->second->topicRootId().bare)
 				&& !isLocallyDeleted(fullId)
-				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
-				Novagram::Deleted::MarkKept(fullId);
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId, accountId)) {
+				Novagram::Deleted::MarkKept(fullId, accountId);
 				if (const auto item = i->second; item->isRegular()) {
 					Novagram::Deleted::StoreItem(item);
 				}
@@ -3588,10 +3590,11 @@ void Session::processMessagesDeleted(
 			const auto scope = peerIsChannel(peerId)
 				? Novagram::Keep::Scope::Channel
 				: Novagram::Keep::Scope::Group;
+			const auto accountId = qint64(_session->userId().bare);
 			if (Novagram::Keep::KeepDeleted(peerId.value, scope)
 				&& !isLocallyDeleted(fullId)
-				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
-				Novagram::Deleted::MarkKept(fullId);
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId, accountId)) {
+				Novagram::Deleted::MarkKept(fullId, accountId);
 			} else {
 				clearIds.push_back(messageId);
 			}
@@ -3631,13 +3634,14 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 			const auto scope = history->peer->isUser()
 				? Novagram::Keep::Scope::User
 				: Novagram::Keep::Scope::Group;
+			const auto accountId = qint64(_session->userId().bare);
 			if (Novagram::Keep::KeepDeleted(
 					history->peer->id.value,
 					scope,
 					item->topicRootId().bare)
 				&& !isLocallyDeleted(fullId)
-				&& !Novagram::Deleted::IsLocallyDeleted(fullId)) {
-				Novagram::Deleted::MarkKept(fullId);
+				&& !Novagram::Deleted::IsLocallyDeleted(fullId, accountId)) {
+				Novagram::Deleted::MarkKept(fullId, accountId);
 				if (item->isRegular()) {
 					Novagram::Deleted::StoreItem(item);
 				}

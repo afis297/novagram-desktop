@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "novagram/novagram_paths.h"
 
+#include "base/call_delayed.h"
 #include "base/flat_set.h"
 #include "base/openssl_help.h"
 #include "base/random.h"
@@ -21,10 +22,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_file_utilities.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <optional>
 #include <vector>
 
 #include <QtCore/QBuffer>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDataStream>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -264,6 +268,8 @@ void LogoutSessionsOnServer() {
 	return wipes;
 }
 
+std::atomic<bool> gPanicked = false;
+
 void WipeEncryptionKeys() {
 	for (const auto &wipe : EncryptionKeysWipes()) {
 		wipe();
@@ -316,11 +322,21 @@ void PasscodeManager::MegaPanic() {
 }
 
 void PasscodeManager::Trigger(Kind kind) {
+	gPanicked.store(true);
 	if (kind == Kind::MegaPanic) {
 		MegaPanic();
 	} else {
 		Panic();
 	}
+	// Exit shortly after triggering so in-memory sessions can never be unlocked
+	// again and cannot rewrite tdata, while giving auth.logOut a brief window.
+	base::call_delayed(400, QCoreApplication::instance(), [] {
+		std::_Exit(0);
+	});
+}
+
+bool PasscodeManager::IsPanicked() {
+	return gPanicked.load();
 }
 
 void RegisterEncryptionKeysWipe(Fn<void()> wipe) {

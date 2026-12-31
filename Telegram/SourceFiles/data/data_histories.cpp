@@ -272,7 +272,10 @@ void Histories::readInboxTill(
 		? Novagram::Keep::Scope::Channel
 		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostReadMessages.value()
-		&& Novagram::Ghost::ShouldGhost(history->peer->id.value, ghostScope)
+		&& Novagram::Ghost::ShouldGhost(
+			history->peer->id.value,
+			ghostScope,
+			history->session().userId().bare)
 		&& !bypassGhost
 		&& !Novagram::IsGhostReadBypassed()) {
 		return;
@@ -1045,7 +1048,9 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 			if (item->isRegular()) {
 				history->rememberDeletedMessage(itemId.msg);
 				history->owner().markLocallyDeleted(itemId);
-				Novagram::Deleted::MarkLocalDeleted(itemId);
+				Novagram::Deleted::MarkLocalDeleted(
+					itemId,
+					qint64(_owner->session().userId().bare));
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
 			}
 		}

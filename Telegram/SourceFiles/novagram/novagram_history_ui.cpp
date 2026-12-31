@@ -299,7 +299,7 @@ void HistoryBox::prepare() {
 		addButton(
 			rpl::single(_isRu ? u"Очистить"_q : u"Clear"_q),
 			[=] {
-				ClearDeleted(_accountId, _peerId, _topicId >= 0 ? _topicId : -1);
+				ClearDeleted(_accountId, _peerId, _topicId > 0 ? _topicId : -1);
 				_limit = kPageSize;
 				reload();
 				_controller->showToast(_isRu
@@ -347,7 +347,7 @@ void HistoryBox::reload() {
 		const auto records = QueryDeleted(
 			_accountId,
 			_peerId,
-			_topicId,
+			_topicId > 0 ? _topicId : -1,
 			_query,
 			0,
 			_limit + 1);
@@ -578,7 +578,9 @@ void HistoryBox::addActions(
 				st::defaultLinkButton),
 			style::margins(0, 0, 0, 4));
 		remove->setClickedCallback([=] {
-			Novagram::Deleted::MarkLocalDeleted(FullIdFromWire(snapshot.peerId, snapshot.messageId));
+			Novagram::Deleted::MarkLocalDeleted(
+				FullIdFromWire(snapshot.peerId, snapshot.messageId),
+				_accountId);
 			reload();
 		});
 	} else if (_mode == BoxMode::Edited && recordId > 0) {

@@ -160,7 +160,10 @@ bool SendProgressManager::skipRequest(const Key &key) const {
 		? Novagram::Keep::Scope::Channel
 		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostTyping.value()
-		&& Novagram::Ghost::ShouldGhost(key.history->peer->id.value, ghostScope)) {
+		&& Novagram::Ghost::ShouldGhost(
+			key.history->peer->id.value,
+			ghostScope,
+			key.history->session().userId().bare)) {
 		return true;
 	}
 	const auto user = key.history->peer->asUser();

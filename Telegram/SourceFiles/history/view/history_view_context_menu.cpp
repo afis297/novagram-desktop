@@ -1560,6 +1560,7 @@ void AddMessageActions(
 	if (request.item && request.selectedItems.empty()) {
 		const auto item = request.item;
 		const auto itemId = item->fullId();
+		const auto controller = list->controller();
 		if (!Novagram::IsMessageMenuItemHidden(u"copy_id"_q)) {
 			menu->addAction(u"Скопировать ID"_q, [=] {
 				QGuiApplication::clipboard()->setText(
@@ -1567,39 +1568,49 @@ void AddMessageActions(
 			}, &st::menuIconCopy);
 		}
 		if (!Novagram::IsMessageMenuItemHidden(u"details"_q)) {
-			menu->addAction(u"Детали сообщения"_q, [=] {
-				Novagram::ShowMessageDetails(list->controller(), item);
-			}, &st::menuIconInfo);
+			menu->addAction(u"Детали сообщения"_q, crl::guard(controller, [=] {
+				if (const auto current = controller->session().data().message(itemId)) {
+					Novagram::ShowMessageDetails(controller, current);
+				}
+			}), &st::menuIconInfo);
 		}
 		if (!Novagram::IsMessageMenuItemHidden(u"shot"_q)) {
-			menu->addAction(u"Снимок сообщения"_q, [=] {
-				Novagram::CopyMessageShot(item);
-			}, &st::menuIconCopy);
+			menu->addAction(u"Снимок сообщения"_q, crl::guard(controller, [=] {
+				if (const auto current = controller->session().data().message(itemId)) {
+					Novagram::CopyMessageShot(current);
+				}
+			}), &st::menuIconCopy);
 		}
 		if (!Novagram::IsMessageMenuItemHidden(u"transcribe"_q)) {
 			if (const auto media = item->media()) {
 				if (const auto doc = media->document();
 					doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
-					menu->addAction(u"Расшифровать (онлайн API)"_q, [=] {
-						item->history()->session().api().transcribes().transcribeOnline(item);
-					}, &st::menuIconInfo);
+					menu->addAction(u"Расшифровать (онлайн API)"_q, crl::guard(controller, [=] {
+						if (const auto current = controller->session().data().message(itemId)) {
+							current->history()->session().api().transcribes().transcribeOnline(current);
+						}
+					}), &st::menuIconInfo);
 				}
 			}
 		}
 		if (Novagram::OptionOpenAsJson.value()) {
-			menu->addAction(u"Открыть как JSON"_q, [=] {
+			menu->addAction(u"Открыть как JSON"_q, crl::guard(controller, [=] {
+				const auto current = controller->session().data().message(itemId);
+				if (!current) {
+					return;
+				}
 				QJsonObject obj;
 				obj.insert(u"id"_q, qint64(itemId.msg.bare));
 				obj.insert(u"peerId"_q, qint64(itemId.peer.value));
-				obj.insert(u"date"_q, qint64(item->date()));
-				obj.insert(u"fromId"_q, qint64(item->from()->id.value));
-				obj.insert(u"text"_q, item->originalText().text);
-				if (const auto views = item->viewsCount(); views >= 0) {
+				obj.insert(u"date"_q, qint64(current->date()));
+				obj.insert(u"fromId"_q, qint64(current->from()->id.value));
+				obj.insert(u"text"_q, current->originalText().text);
+				if (const auto views = current->viewsCount(); views >= 0) {
 					obj.insert(u"views"_q, views);
 				}
 				const auto json = QString::fromUtf8(
 					QJsonDocument(obj).toJson(QJsonDocument::Indented));
-				list->controller()->show(Box([=](not_null<Ui::GenericBox*> box) {
+				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 					box->setTitle(rpl::single(u"JSON"_q));
 					const auto lbl = box->addRow(
 						object_ptr<Ui::FlatLabel>(box, json, st::boxLabel));
@@ -1610,28 +1621,32 @@ void AddMessageActions(
 					});
 					box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 				}));
-			}, &st::menuIconInfo);
+			}), &st::menuIconInfo);
 		}
 		if (Novagram::OptionLocalTranslate.value()
 				&& !Novagram::IsMessageMenuItemHidden(u"translate"_q)
 				&& !item->originalText().text.trimmed().isEmpty()) {
-			menu->addAction(u"Перевести (NovaGram)"_q, [=] {
-				Novagram::TranslateMessage(
-					list->controller(),
-					item->originalText().text);
-			}, &st::menuIconTranslate);
+			menu->addAction(u"Перевести (NovaGram)"_q, crl::guard(controller, [=] {
+				if (const auto current = controller->session().data().message(itemId)) {
+					Novagram::TranslateMessage(
+						controller,
+						current->originalText().text);
+				}
+			}), &st::menuIconTranslate);
 		}
 		if (Novagram::OptionQuickRepeat.value() && item->allowsForward()) {
-			menu->addAction(u"Повторить"_q, [=] {
-				auto draft = Data::ResolvedForwardDraft{
-					.items = { item },
-					.options = Data::ForwardOptions::NoSenderNames,
-				};
-				auto action = Api::SendAction(item->history());
-				item->history()->session().api().forwardMessages(
-					std::move(draft),
-					std::move(action));
-			}, &st::menuIconForward);
+			menu->addAction(u"Повторить"_q, crl::guard(controller, [=] {
+				if (const auto current = controller->session().data().message(itemId)) {
+					auto draft = Data::ResolvedForwardDraft{
+						.items = { current },
+						.options = Data::ForwardOptions::NoSenderNames,
+					};
+					auto action = Api::SendAction(current->history());
+					current->history()->session().api().forwardMessages(
+						std::move(draft),
+						std::move(action));
+				}
+			}), &st::menuIconForward);
 		}
 		AddEphemeralAboutAction(menu, request.item);
 	}

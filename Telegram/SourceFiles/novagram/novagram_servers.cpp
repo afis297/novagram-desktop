@@ -538,10 +538,7 @@ void ApplyFetchedIdentity(
 [[nodiscard]] Server ServerFromStoredSelection(
 		const Storage::NovagramServerSelection &selection) {
 	if (const auto known = FindServer(selection.id)) {
-		auto result = *known;
-		result.host = selection.host;
-		result.port = selection.port;
-		return result;
+		return *known;
 	}
 	// Fallback for built-in ids that aren't in the live list for some reason:
 	// start from the full known profile (kind, keys, dc) and override address.
@@ -714,8 +711,12 @@ std::optional<Server> UpdateCustomServer(
 	server.isOfficial = false;
 	server.multiDc = multiDc;
 	server.mainDcId = (mainDcId > 0) ? mainDcId : 0;
-	const auto oldLogoPath = array.at(index).toObject().value(u"logoPath"_q).toString();
-	server.logoPath = oldLogoPath;
+	const auto oldObj = array.at(index).toObject();
+	const auto oldHost = oldObj.value(u"host"_q).toString();
+	const auto oldPort = oldObj.value(u"port"_q).toInt();
+	const auto oldLogoPath = oldObj.value(u"logoPath"_q).toString();
+	const auto addressChanged = (oldHost != server.host || oldPort != server.port);
+	server.logoPath = addressChanged ? QString() : oldLogoPath;
 	if (!logoSourcePath.isEmpty()) {
 		if (const auto saved = SaveCustomServerLogo(server.id, logoSourcePath)) {
 			server.logoPath = *saved;
@@ -724,6 +725,8 @@ std::optional<Server> UpdateCustomServer(
 				RemoveCustomServerLogoFile(oldLogoPath);
 			}
 		}
+	} else if (addressChanged && IsFetchedServerLogo(server.id, oldLogoPath)) {
+		RemoveCustomServerLogoFile(oldLogoPath);
 	}
 
 	array[index] = ServerToJson(server);
@@ -1196,6 +1199,17 @@ void RefreshServersInfo() {
 				finished();
 				return;
 			}
+			const auto stillMatches = [=] {
+				if (server.isOfficial) {
+					return true;
+				}
+				const auto cur = FindServer(server.id);
+				return cur && cur->host == host && cur->port == port;
+			};
+			if (!stillMatches()) {
+				finished();
+				return;
+			}
 			// result->rsaPublicKeyPem and result->dcId are deliberately
 			// ignored: this path must never be able to move a server or
 			// change the key its handshake is checked against.
@@ -1214,7 +1228,7 @@ void RefreshServersInfo() {
 				return;
 			}
 			FetchServerIcon(host, port, [=](QByteArray data) {
-				if (!server.isOfficial && !FindServer(server.id)) {
+				if (!stillMatches()) {
 					finished();
 					return;
 				}

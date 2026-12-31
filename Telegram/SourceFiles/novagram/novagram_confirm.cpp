@@ -156,7 +156,12 @@ void Ask(
 
 	auto box = Ui::MakeConfirmBox({
 		.text = text,
-		.confirmed = std::move(confirmed),
+		.confirmed = [cb = std::move(confirmed)](Fn<void()> close) {
+			close();
+			if (cb) {
+				cb();
+			}
+		},
 		.confirmText = send,
 		.preview = MakePreview(document, sticker),
 	});

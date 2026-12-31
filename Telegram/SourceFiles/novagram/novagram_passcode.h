@@ -52,6 +52,8 @@ public:
 	// Panic() or MegaPanic(), whichever the kind names.
 	static void Trigger(Kind kind);
 
+	[[nodiscard]] static bool IsPanicked();
+
 };
 
 // Registered by the encryption key storage (PC-02), which keeps its keys

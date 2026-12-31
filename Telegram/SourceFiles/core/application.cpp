@@ -638,8 +638,10 @@ void Application::startSettingsAndBackground() {
 	}
 	crl::on_main([] {
 		Novagram::EditHistory::Load();
-		if (const auto session = Core::App().maybePrimarySession()) {
-			Novagram::Deleted::Apply(session);
+		for (const auto &[index, account] : Core::App().domain().accounts()) {
+			if (const auto session = account->maybeSession()) {
+				Novagram::Deleted::Apply(session);
+			}
 		}
 	});
 	checkSystemDarkMode();

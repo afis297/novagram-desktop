@@ -11,9 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "novagram/novagram_paths.h"
 
 #include "base/random.h"
-#include "base/call_delayed.h"
-#include "base/weak_ptr.h"
 #include "config.h"
+#include "data/data_peer.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_auth_key.h"
@@ -21,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDataStream>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -50,7 +50,6 @@ constexpr auto kTagSize = 16;
 constexpr auto kSaltSize = 16;
 constexpr auto kHeaderSize = 8 + 4 + kSaltSize + kNonceSize;
 constexpr auto kStoreVersion = qint32(4);
-constexpr auto kMaxSentKeys = 4096;
 constexpr auto kPlainCacheLimit = 512;
 constexpr auto kStoreMagic = "OWPE2EE1";
 
@@ -358,6 +357,7 @@ quint64 gCacheEpoch = 0;
 			reinterpret_cast<const unsigned char*>(additional.constData()),
 			additional.size()) == 1);
 	}
+	written = 0;
 	auto sealed = QByteArray(plain.size() + kTagSize, Qt::Uninitialized);
 	if (ok && !plain.isEmpty()) {
 		ok = (EVP_EncryptUpdate(
@@ -430,6 +430,7 @@ quint64 gCacheEpoch = 0;
 			reinterpret_cast<const unsigned char*>(additional.constData()),
 			additional.size()) == 1);
 	}
+	written = 0;
 	auto plain = QByteArray(length, Qt::Uninitialized);
 	if (ok && length > 0) {
 		ok = (EVP_DecryptUpdate(
@@ -590,13 +591,15 @@ void LoadOnce(not_null<Main::Session*> session) {
 	if (store.loaded) {
 		return;
 	}
-	store.loaded = true;
 
 	auto file = QFile(StorePath(owner));
+	auto usingLegacy = false;
 	if (!file.exists()) {
 		if (QFile::exists(StorePath(0))) {
 			file.setFileName(StorePath(0));
+			usingLegacy = true;
 		} else {
+			store.loaded = true;
 			store.writable = true;
 			return;
 		}
@@ -605,12 +608,25 @@ void LoadOnce(not_null<Main::Session*> session) {
 		return;
 	}
 	const auto data = file.readAll();
+	const auto filePath = file.fileName();
 	file.close();
+	const auto quarantineAndReset = [&] {
+		if (!usingLegacy && owner != 0) {
+			const auto backup = filePath
+				+ u".corrupt."_q
+				+ QString::number(QDateTime::currentMSecsSinceEpoch());
+			QFile::rename(filePath, backup);
+		}
+		store.loaded = true;
+		store.writable = true;
+	};
 	if (data.size() < kHeaderSize + kTagSize) {
+		quarantineAndReset();
 		return;
 	}
 	const auto magic = QByteArray(kStoreMagic, 8);
 	if (!data.startsWith(magic)) {
+		quarantineAndReset();
 		return;
 	}
 	auto version = qint32();
@@ -623,6 +639,7 @@ void LoadOnce(not_null<Main::Session*> session) {
 		stream >> version;
 	}
 	if (version != 2 && version != 3 && version != 4) {
+		quarantineAndReset();
 		return;
 	}
 	const auto header = data.left(kHeaderSize);
@@ -640,11 +657,14 @@ void LoadOnce(not_null<Main::Session*> session) {
 		OPENSSL_cleanse(payload.data(), std::size_t(payload.size()));
 	});
 	if (!Open(key, nonce, header, data.mid(kHeaderSize), &payload)) {
+		quarantineAndReset();
 		return;
 	}
 	if (!ParseStore(store, payload)) {
+		quarantineAndReset();
 		return;
 	}
+	store.loaded = true;
 	store.writable = true;
 }
 
@@ -698,22 +718,6 @@ void Save(not_null<Main::Session*> session) {
 	file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 	file.write(header + sealed);
 	file.commit();
-}
-
-void ScheduleSave(not_null<Main::Session*> session) {
-	static auto pending = std::map<quint64, bool>();
-	const auto owner = session->userId().bare;
-	if (pending[owner]) {
-		return;
-	}
-	pending[owner] = true;
-	const auto weak = base::make_weak(session.get());
-	base::call_delayed(150, qApp, [weak, owner] {
-		pending[owner] = false;
-		if (const auto strong = weak.get()) {
-			Save(strong);
-		}
-	});
 }
 
 [[nodiscard]] QByteArray MessageKey(
@@ -828,9 +832,6 @@ void RememberSent(
 		.nonce = nonce,
 		.key = messageKey,
 	});
-	while (sent.size() > kMaxSentKeys) {
-		sent.pop_front();
-	}
 }
 
 void CachePlain(const PairKey &key, bool outgoing, const QString &text, const QString &plain) {
@@ -944,6 +945,15 @@ bool IsEnabled(not_null<Main::Session*> session, PeerId peer) {
 	LoadOnce(session);
 	const auto record = FindRecord(KeyFor(session, peer));
 	return record && record->ready && record->verified && record->enabled;
+}
+
+bool IsActive(not_null<Main::Session*> session, not_null<PeerData*> peer) {
+	return peer->isUser()
+		&& !peer->isSelf()
+		&& !peer->isBot()
+		&& !peer->isServiceUser()
+		&& (PeerState(session, peer->id) == State::Ready)
+		&& IsEnabled(session, peer->id);
 }
 
 bool IsVerified(not_null<Main::Session*> session, PeerId peer) {
@@ -1135,6 +1145,9 @@ QString Encrypt(
 		not_null<Main::Session*> session,
 		PeerId peer,
 		const QString &text) {
+	if (text.isEmpty()) {
+		return {};
+	}
 	LoadOnce(session);
 	const auto key = KeyFor(session, peer);
 	const auto record = FindRecord(key);
@@ -1187,7 +1200,8 @@ QString Encrypt(
 		+ u':'
 		+ QString::fromLatin1(Encode(sealed));
 	CachePlain(key, true, body, text);
-	ScheduleSave(session);
+	// Persist synchronously so own message keys survive an immediate crash/exit.
+	Save(session);
 	return body;
 }
 

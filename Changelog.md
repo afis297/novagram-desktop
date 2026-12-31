@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+- Аудит безопасности и стабильности (Desktop):
+  - `novagram/novagram_e2ee.*`, `api/api_sending.cpp`, `api/api_editing.cpp`, `apiwrap.cpp`, `storage/localimageloader.cpp`: исправлен баг `Seal`/`Open` при пустом тексте (`written` после AAD), `LoadOnce` переведён на карантин повреждённого файла вместо вечного read-only, синхронное сохранение своих E2EE-ключей без лимита 4096; добавлен helper `E2ee::IsActive`, шифрование подписей в `SendMedia`/музыке/альбомах, блокировка пересылки и inline-ботов в E2EE-чате, `report(false)` при ошибке шифрования.
+  - `novagram/novagram_passcode.*`, `window/window_lock_widgets.cpp`: после ввода Panic/MegaPanic выставляется `IsPanicked()` (обычный passcode больше не открывает сессии из RAM) и процесс завершается через 400 мс (после окна для `auth.logOut`).
+  - `novagram/novagram_keep.h`, `novagram/novagram_history_ui.cpp`, `window/window_peer_menu.cpp`, `core/application.cpp`: `topicId = -1` по умолчанию (исправлен пустой список/очистка сохранённых удалённых для обычных чатов), передача `_accountId` в `MarkLocalDeleted`, вызов `Deleted::Apply` для всех аккаунтов.
+  - `data/data_session.cpp`, `data/data_histories.cpp`, `data/data_chat_filters.cpp`, `novagram/novagram_ghost.cpp`, `api/api_send_progress.cpp`, `data/data_replies_list.cpp`, `apiwrap.cpp`: изоляция мультиаккаунта для deleted/tombstones/ghost/локальных папок (`novagram_local_folders_<accountId>.json` с fallback на старый файл).
+  - `history/view/history_view_context_menu.cpp`: устранён use-after-free в пунктах контекстного меню (переход на `FullMsgId` + `crl::guard`).
+  - `novagram/novagram_tgws.*`: `Start()` возвращает `bool` со сбросом порта при ошибке, `ApplyProxyToTelegram(true)` не меняет прокси при неудаче старта, усилена проверка SOCKS5 greeting (защита от `0x05` в случайном MTProto init), убран принудительный fallback на `kws*.web.telegram.org` при наличии пользовательских кандидатов.
+  - `novagram/novagram_servers.cpp`: `ServerFromStoredSelection` не перезаписывает актуальные host/port старыми значениями; `UpdateCustomServer` и `RefreshServersInfo` проверяют совпадение адреса и не переносят старое лого при смене host/port.
+  - `history/history_widget.*`, `novagram/novagram_confirm.cpp`, `novagram/novagram_tags_box.cpp`: устранён бесконечный цикл подтверждения стикеров/GIF (`confirmed`), `Confirm::Ask` закрывает диалог при подтверждении, защита от пустого QR в `RenderQr`, сохранение черновика при ошибке E2EE-отправки.
+  - `.github/workflows/novagram-release.yml`: добавлены `persist-credentials: false` и проверка совпадения тега с `Telegram/build/version`.
 - `data/data_premium_limits.cpp`: лимиты длины сообщения (`messageLengthCurrent`) и подписи (`captionLengthCurrent`) теперь проверяют реальный серверный флаг `UserDataFlag::Premium`, а не локальный `OptionLocalPremium` — длинные сообщения снова корректно режутся по 4096 символов вместо отклонения сервером (`MESSAGE_TOO_LONG`).
 
 ## 2026-12-29 — `v7.5.4.4`

@@ -979,7 +979,10 @@ void RepliesList::sendReadTillRequest() {
 		? Novagram::Keep::Scope::Channel
 		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostReadMessages.value()
-		&& Novagram::Ghost::ShouldGhost(_history->peer->id.value, ghostScope)
+		&& Novagram::Ghost::ShouldGhost(
+			_history->peer->id.value,
+			ghostScope,
+			_history->session().userId().bare)
 		&& !Novagram::IsGhostReadBypassed()) {
 		return;
 	}

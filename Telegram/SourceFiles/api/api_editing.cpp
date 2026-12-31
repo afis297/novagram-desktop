@@ -167,7 +167,8 @@ mtpRequestId SuggestMedia(
 	auto text = textWithEntities.text;
 	auto entities = textWithEntities.entities;
 	const auto peer = item->history()->peer;
-	if (peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()) {
+	if (!text.isEmpty()
+		&& peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()) {
 		if (Novagram::E2ee::PeerState(session, peer->id) == Novagram::E2ee::State::Ready
 			&& Novagram::E2ee::IsEnabled(session, peer->id)) {
 			const auto encrypted = Novagram::E2ee::Encrypt(session, peer->id, text);
@@ -332,7 +333,8 @@ mtpRequestId EditMessage(
 	auto text = textWithEntities.text;
 	auto entities = textWithEntities.entities;
 	const auto peer = item->history()->peer;
-	if (peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()) {
+	if (!text.isEmpty()
+		&& peer->isUser() && !peer->isSelf() && !peer->isBot() && !peer->isServiceUser()) {
 		if (Novagram::E2ee::PeerState(session, peer->id) == Novagram::E2ee::State::Ready
 			&& Novagram::E2ee::IsEnabled(session, peer->id)) {
 			const auto encrypted = Novagram::E2ee::Encrypt(session, peer->id, text);

@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <vector>
 
+class PeerData;
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -67,6 +69,10 @@ struct AcceptResult {
 [[nodiscard]] bool IsEnabled(
 	not_null<Main::Session*> session,
 	PeerId peer);
+
+[[nodiscard]] bool IsActive(
+	not_null<Main::Session*> session,
+	not_null<PeerData*> peer);
 
 [[nodiscard]] bool IsVerified(
 	not_null<Main::Session*> session,

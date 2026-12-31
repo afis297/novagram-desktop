@@ -1610,7 +1610,10 @@ void ApiWrap::markContentsRead(
 			? Novagram::Keep::Scope::Channel
 			: Novagram::Keep::Scope::Group;
 		if (Novagram::OptionGhostReadMessages.value()
-			&& Novagram::Ghost::ShouldGhost(item->history()->peer->id.value, ghostScope)
+			&& Novagram::Ghost::ShouldGhost(
+				item->history()->peer->id.value,
+				ghostScope,
+				_session->userId().bare)
 			&& !Novagram::IsGhostReadBypassed()) {
 			continue;
 		}
@@ -1645,7 +1648,10 @@ void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
 		? Novagram::Keep::Scope::Channel
 		: Novagram::Keep::Scope::Group;
 	if (Novagram::OptionGhostReadMessages.value()
-		&& Novagram::Ghost::ShouldGhost(item->history()->peer->id.value, ghostScope)
+		&& Novagram::Ghost::ShouldGhost(
+				item->history()->peer->id.value,
+				ghostScope,
+				_session->userId().bare)
 		&& !Novagram::IsGhostReadBypassed()) {
 		return;
 	}
@@ -4266,6 +4272,13 @@ FullMsgId ApiWrap::forwardMessages(
 		&& (draft.options == Data::ForwardOptions::PreserveInfo);
 	const auto history = action.history;
 	const auto peer = history->peer;
+	if (Novagram::E2ee::IsActive(_session, peer)) {
+		Ui::Toast::Show(u"Пересылка в E2EE-чат заблокирована для защиты переписки"_q);
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
+	}
 
 	if (!action.options.scheduled && !action.options.shortcutId) {
 		histories.readInbox(history);
@@ -5197,11 +5210,13 @@ void ApiWrap::sendMessage(
 		const auto encrypted = Novagram::E2ee::Encrypt(_session, peer->id, message.textWithTags.text);
 		if (encrypted.isEmpty()) {
 			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			report(false);
 			return;
 		}
 		const auto limit = Data::PremiumLimits(_session).messageLengthCurrent();
 		if (encrypted.size() > limit) {
 			Ui::Toast::Show(tr::lng_owp_e2ee_send_failed(tr::now));
+			report(false);
 			return;
 		}
 		message.textWithTags.text = encrypted;
@@ -5594,6 +5609,13 @@ void ApiWrap::sendInlineResult(
 
 	const auto history = action.history;
 	const auto peer = history->peer;
+	if (Novagram::E2ee::IsActive(_session, peer)) {
+		Ui::Toast::Show(u"Inline-боты недоступны в E2EE-чате"_q);
+		if (done) {
+			done(false);
+		}
+		return;
+	}
 	const auto newId = FullMsgId(
 		peer->id,
 		localMessageId
