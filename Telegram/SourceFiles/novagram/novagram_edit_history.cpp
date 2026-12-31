@@ -119,8 +119,12 @@ void EnsureMigrated() {
 		const Archive::EditedRecord &existing) {
 	const auto &other = existing.snapshot;
 	return snapshot.text == other.text
+		&& snapshot.entities == other.entities
 		&& snapshot.mediaPath == other.mediaPath
 		&& snapshot.mediaType == other.mediaType
+		&& snapshot.mediaKind == other.mediaKind
+		&& snapshot.mediaTitle == other.mediaTitle
+		&& snapshot.mimeType == other.mimeType
 		&& snapshot.editDate == other.editDate;
 }
 
@@ -133,15 +137,17 @@ int AddSnapshotLocked(const Archive::Snapshot &snapshotIn) {
 		|| !SnapshotHasContent(snapshot)) {
 		return 0;
 	}
-	const auto recent = Archive::QueryEdits(
+	const auto existing = Archive::QueryEdits(
 		snapshot.accountId,
 		snapshot.peerId,
 		snapshot.messageId,
 		QString(),
 		0,
-		1);
-	if (!recent.isEmpty() && SameRevision(snapshot, recent.front())) {
-		return 0;
+		0);
+	for (const auto &revision : existing) {
+		if (SameRevision(snapshot, revision)) {
+			return 0;
+		}
 	}
 	if (snapshot.createdAt == 0) {
 		snapshot.createdAt = base::unixtime::now();

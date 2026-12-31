@@ -367,8 +367,8 @@ AddServerBox::AddServerBox(
 				object_ptr<Ui::InputField>(
 					inner,
 					ServerInputFieldStyle(),
-					rpl::single(u"1..5"_q),
-					u"2"_q),
+					rpl::single(u"0 — авто, 1..5"_q),
+					u"0"_q),
 				st::boxRowPadding);
 			inner->add(object_ptr<Ui::FixedHeightWidget>(
 				inner,
@@ -554,8 +554,8 @@ void AddServerBox::applyFetchedIcon(const QByteArray &data) {
 	if (data.isEmpty()) {
 		return;
 	}
-	auto file = QTemporaryFile(
-		QDir::tempPath() + u"/novagram-server-icon-XXXXXX"_q);
+	const auto tempPrefix = QDir::tempPath() + u"/novagram-server-icon-"_q;
+	auto file = QTemporaryFile(tempPrefix + u"XXXXXX"_q);
 	file.setAutoRemove(false);
 	if (!file.open() || file.write(data) < 0) {
 		return;
@@ -564,7 +564,11 @@ void AddServerBox::applyFetchedIcon(const QByteArray &data) {
 	const auto path = file.fileName();
 	auto image = Images::Read({ .path = path, .forceOpaque = true }).image;
 	if (image.isNull()) {
+		QFile::remove(path);
 		return;
+	}
+	if (_logoSourcePath.startsWith(tempPrefix)) {
+		QFile::remove(_logoSourcePath);
 	}
 	// Always overwrite, same as the RSA key/DC/name/description above -- the
 	// server answering is the source of truth even if the user already
@@ -583,16 +587,26 @@ void AddServerBox::save() {
 	const auto rsaPublicKey = _rsaPublicKey->getLastText().trimmed();
 	const auto description = _description->getLastText().trimmed();
 	const auto multiDc = (_typeGroup->current() == 2);
-	const auto mainDcId = (!multiDc && _mainDcField)
-		? _mainDcField->getLastText().trimmed().toInt()
-		: 0;
+	auto mainDcId = 0;
+	if (!multiDc && _mainDcField) {
+		const auto rawMainDc = _mainDcField->getLastText().trimmed();
+		if (!rawMainDc.isEmpty()) {
+			bool ok = false;
+			mainDcId = rawMainDc.toInt(&ok);
+			if (!ok || mainDcId < 0 || mainDcId > 5) {
+				Ui::Toast::Show(tr::lng_novagram_server_invalid(tr::now));
+				_mainDcField->setFocusFast();
+				return;
+			}
+		}
+	}
 
 	if (name.isEmpty()) {
 		Ui::Toast::Show(tr::lng_novagram_server_invalid(tr::now));
 		_name->setFocusFast();
 		return;
 	}
-	if (host.isEmpty() || port <= 0) {
+	if (host.isEmpty() || port <= 0 || port > 65535) {
 		Ui::Toast::Show(tr::lng_novagram_server_invalid(tr::now));
 		_address->setFocusFast();
 		return;
@@ -627,9 +641,21 @@ void AddServerBox::save() {
 			multiDc,
 			mainDcId);
 	if (server) {
+		if (_logoSourcePath.startsWith(QDir::tempPath() + u"/novagram-server-icon-"_q)) {
+			QFile::remove(_logoSourcePath);
+			_logoSourcePath.clear();
+		}
 		if (_done) {
 			_done(*server);
 		}
 		closeBox();
+	} else {
+		Ui::Toast::Show(tr::lng_novagram_server_invalid(tr::now));
+	}
+}
+
+AddServerBox::~AddServerBox() {
+	if (_logoSourcePath.startsWith(QDir::tempPath() + u"/novagram-server-icon-"_q)) {
+		QFile::remove(_logoSourcePath);
 	}
 }

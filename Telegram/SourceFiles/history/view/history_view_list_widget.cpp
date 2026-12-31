@@ -632,6 +632,9 @@ ListWidget::ListWidget(
 	// Novagram: keeps the filter verdict cache in sync with edits and
 	// deletions. Subscribes once per data session, not per message.
 	Novagram::Filters::Observe(&_session->data());
+	Novagram::Filters::Updates() | rpl::on_next([=] {
+		refreshViewer();
+	}, lifetime());
 	if (const auto scroll = _delegate->listScrollArea()) {
 		scroll->lockWheelDirection();
 		const auto crossAxis = [=](QPoint delta, Qt::ScrollPhase phase) {

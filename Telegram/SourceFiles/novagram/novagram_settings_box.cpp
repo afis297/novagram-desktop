@@ -2781,7 +2781,7 @@ void FillPrivacyAndFilters(
 	}
 
 	const auto count = Novagram::Filters::PatternsCount();
-	AddActionRow(
+	const auto countRow = AddActionRow(
 		container,
 		isRu ? u"Шаблоны фильтрации"_q : u"Filter patterns"_q,
 		isRu ? u"Список слов и регулярных выражений для скрытия сообщений."_q : u"Words and regular expressions for hiding messages."_q,
@@ -2790,6 +2790,15 @@ void FillPrivacyAndFilters(
 		},
 		QString::number(count),
 		u"filters шаблоны фильтр regex слова сообщения"_q);
+	if (countRow) {
+		const auto weakRow = QPointer<SettingsActionRow>(countRow);
+		Novagram::Filters::Updates() | rpl::on_next([weakRow] {
+			if (weakRow) {
+				weakRow->setValue(QString::number(
+					Novagram::Filters::PatternsCount()));
+			}
+		}, countRow->lifetime());
+	}
 }
 
 struct ThemeChoice {

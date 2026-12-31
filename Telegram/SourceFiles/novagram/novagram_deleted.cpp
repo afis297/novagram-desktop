@@ -347,7 +347,8 @@ void ProcessPendingMedia() {
 	auto &pending = PendingMediaRef();
 	for (auto i = pending.begin(); i != pending.end();) {
 		const auto entry = *i;
-		if (!entry->session || ++entry->ticks > 120) {
+		// Give large/slow downloads up to 10 minutes before dropping the pending entry.
+		if (!entry->session || ++entry->ticks > 600) {
 			i = pending.erase(i);
 			continue;
 		}
@@ -515,7 +516,8 @@ void PreserveDocument(
 			return;
 		}
 	}
-	if (document->size <= 0 || document->size > Storage::kMaxFileInMemory) {
+	constexpr auto kMaxPreservedDocumentBytes = qint64(100) * 1024 * 1024;
+	if (document->size <= 0 || document->size > kMaxPreservedDocumentBytes) {
 		return;
 	}
 	auto entry = std::make_shared<PendingMedia>();
@@ -623,6 +625,44 @@ MTPMessage MakeMessage(
 	if (snapshot.replyMessageId) {
 		flags |= MTPDmessage::Flag::f_reply_to;
 	}
+	if (!snapshot.postAuthor.isEmpty()) {
+		flags |= MTPDmessage::Flag::f_post_author;
+	}
+	if (snapshot.groupedId) {
+		flags |= MTPDmessage::Flag::f_grouped_id;
+	}
+	const auto replyHeader = [&]() -> MTPMessageReplyHeader {
+		if (!snapshot.replyMessageId) {
+			return MTPMessageReplyHeader();
+		}
+		using ReplyFlag = MTPDmessageReplyHeader::Flag;
+		auto replyFlags = ReplyFlag::f_reply_to_msg_id;
+		if (snapshot.replyTopId) {
+			replyFlags |= ReplyFlag::f_reply_to_top_id;
+		}
+		if (snapshot.replyPeerId) {
+			replyFlags |= ReplyFlag::f_reply_to_peer_id;
+		}
+		if (snapshot.replyForumTopic) {
+			replyFlags |= ReplyFlag::f_forum_topic;
+		}
+		return MTP_messageReplyHeader(
+			MTP_flags(replyFlags),
+			MTP_int(int32(snapshot.replyMessageId)),
+			snapshot.replyPeerId
+				? peerToMTP(PeerId(PeerIdHelper(
+					InternalPeerFromWire(snapshot.replyPeerId))))
+				: MTPPeer(),
+			MTPMessageFwdHeader(), // reply_from
+			MTPMessageMedia(), // reply_media
+			MTP_int(int32(snapshot.replyTopId)),
+			MTP_string(), // quote_text
+			MTPVector<MTPMessageEntity>(), // quote_entities
+			MTP_int(0), // quote_offset
+			MTP_int(0), // todo_item_id
+			MTP_bytes(), // poll_option
+			MTPVector<MTPRichText>()); // quote_rich
+	}();
 	const auto from = snapshot.fromId
 		? peerToMTP(PeerId(PeerIdHelper(InternalPeerFromWire(snapshot.fromId))))
 		: MTPPeer();
@@ -643,7 +683,7 @@ MTPMessage MakeMessage(
 		MTPlong(), // via_bot_id
 		MTPlong(), // via_business_bot_id
 		MTPPeer(), // guestchat_via_from
-		MTPMessageReplyHeader(),
+		replyHeader,
 		MTP_int(snapshot.date ? snapshot.date : int32(base::unixtime::now())),
 		MTP_string(displayText),
 		MTP_messageMediaEmpty(),
@@ -654,7 +694,7 @@ MTPMessage MakeMessage(
 		MTPMessageReplies(),
 		MTP_int(snapshot.editDate),
 		MTP_string(snapshot.postAuthor),
-		MTPlong(), // grouped_id
+		MTP_long(snapshot.groupedId), // grouped_id
 		MTPMessageReactions(),
 		MTPVector<MTPRestrictionReason>(),
 		MTPint(), // ttl_period

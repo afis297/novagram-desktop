@@ -29,6 +29,7 @@ public:
 		QWidget*,
 		Fn<void(Novagram::Server)> done,
 		Novagram::Server existing = {});
+	~AddServerBox();
 
 protected:
 	void prepare() override;
