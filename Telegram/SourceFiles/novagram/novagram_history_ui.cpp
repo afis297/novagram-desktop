@@ -16,6 +16,7 @@ This file is part of Novagram Desktop Client.
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
@@ -150,6 +151,22 @@ enum class BoxMode {
 		: (title.isEmpty() ? kind : kind + u": "_q + title);
 }
 
+[[nodiscard]] QString EntryBodyText(
+		const Snapshot &snapshot,
+		bool isRu) {
+	const auto kind = EffectiveMediaKind(snapshot);
+	const auto media = MediaLabel(snapshot, kind, isRu);
+	auto body = ParseText(snapshot).text;
+	if (body.isEmpty()) {
+		if (!media.isEmpty()) {
+			body = u"[%1]"_q.arg(media);
+		}
+	} else if (!media.isEmpty()) {
+		body += u"\n\n[%1]"_q.arg(media);
+	}
+	return body;
+}
+
 [[nodiscard]] bool HasStoredFileMedia(
 		const Snapshot &snapshot,
 		const QString &kind) {
@@ -246,6 +263,7 @@ protected:
 
 private:
 	void reload();
+	void copyAllEntries();
 	void addEntry(const Snapshot &snapshot, qint64 recordId, bool deleted);
 	void addMedia(const Snapshot &snapshot, const QString &kind);
 	void addActions(
@@ -299,12 +317,24 @@ void HistoryBox::prepare() {
 		addButton(
 			rpl::single(_isRu ? u"Очистить"_q : u"Clear"_q),
 			[=] {
-				ClearDeleted(_accountId, _peerId, _topicId > 0 ? _topicId : -1);
-				_limit = kPageSize;
-				reload();
-				_controller->showToast(_isRu
-					? u"Сохранённые удалённые очищены"_q
-					: u"Saved deleted messages cleared"_q);
+				_controller->show(Ui::MakeConfirmBox({
+					.text = _isRu
+						? u"Очистить все сохранённые удалённые сообщения?"_q
+						: u"Clear all saved deleted messages?"_q,
+					.confirmed = [=] {
+						ClearDeleted(
+							_accountId,
+							_peerId,
+							_topicId > 0 ? _topicId : -1);
+						_limit = kPageSize;
+						reload();
+						_controller->showToast(_isRu
+							? u"Сохранённые удалённые очищены"_q
+							: u"Saved deleted messages cleared"_q);
+					},
+					.confirmText = _isRu ? u"Очистить"_q : u"Clear"_q,
+					.confirmStyle = &st::attentionBoxButton,
+				}));
 			});
 	}
 	addButton(tr::lng_close(), [=] { closeBox(); });
@@ -314,22 +344,31 @@ void HistoryBox::prepare() {
 		st::defaultScrollArea);
 	_content->add(object_ptr<Ui::FixedHeightWidget>(_content, 8));
 
-	if (_mode == BoxMode::Deleted) {
-		_search = _content->add(
-			object_ptr<Ui::InputField>(
-				_content,
-				st::defaultInputField,
-				rpl::single(_isRu ? u"Поиск по сохранённым..."_q : u"Search saved..."_q)),
-			st::boxRowPadding);
-		_search->changes() | rpl::on_next([=] {
-			_searchTimer.callOnce(200);
-		}, _search->lifetime());
-		_searchTimer.setCallback([=] {
-			_query = _search ? _search->getLastText().trimmed() : QString();
-			_limit = kPageSize;
-			reload();
-		});
-	}
+	_search = _content->add(
+		object_ptr<Ui::InputField>(
+			_content,
+			st::defaultInputField,
+			rpl::single(_mode == BoxMode::Deleted
+				? (_isRu ? u"Поиск по сохранённым..."_q : u"Search saved..."_q)
+				: (_isRu ? u"Поиск по версиям..."_q : u"Search versions..."_q))),
+		st::boxRowPadding);
+	_search->changes() | rpl::on_next([=] {
+		_searchTimer.callOnce(200);
+	}, _search->lifetime());
+	_searchTimer.setCallback([=] {
+		_query = _search ? _search->getLastText().trimmed() : QString();
+		_limit = kPageSize;
+		reload();
+	});
+	const auto copyAll = _content->add(
+		object_ptr<Ui::LinkButton>(
+			_content,
+			_isRu ? u"Копировать всё"_q : u"Copy all"_q,
+			st::defaultLinkButton),
+		st::boxRowPadding);
+	copyAll->setClickedCallback([=] {
+		copyAllEntries();
+	});
 
 	_rows = _content->add(
 		object_ptr<Ui::VerticalLayout>(_content),
@@ -354,10 +393,17 @@ void HistoryBox::reload() {
 		const auto hasMore = records.size() > _limit;
 		const auto count = std::min(int(records.size()), _limit);
 		if (count == 0) {
+			const auto emptyText = _query.isEmpty()
+				? (_isRu
+					? u"Сохранённых удалённых сообщений пока нет.\nВключите «Сохранять удалённые сообщения» в настройках NovaGram."_q
+					: u"No saved deleted messages yet.\nEnable "Keep deleted messages" in NovaGram settings."_q)
+				: (_isRu
+					? u"Ничего не найдено по запросу."_q
+					: u"Nothing found for this search."_q);
 			_rows->add(
 				object_ptr<Ui::FlatLabel>(
 					_rows,
-					_isRu ? u"Сохранённых сообщений нет."_q : u"No saved messages."_q,
+					emptyText,
 					st::boxDividerLabel),
 				st::defaultBoxDividerLabelPadding);
 		}
@@ -385,15 +431,30 @@ void HistoryBox::reload() {
 			_query,
 			0,
 			_limit + 1);
-		if (!_currentText.isEmpty()) {
+		auto shown = 0;
+		if (!_currentText.isEmpty()
+			&& (_query.isEmpty()
+				|| _currentText.contains(_query, Qt::CaseInsensitive))) {
 			auto current = Snapshot();
 			current.text = _currentText;
 			addEntry(current, -1, false);
+			shown++;
 		}
 		const auto count = std::min(int(records.size()), _limit);
 		for (auto i = 0; i < count; ++i) {
 			const auto &record = records[i];
 			addEntry(record.snapshot, record.id, false);
+			shown++;
+		}
+		if (shown == 0) {
+			_rows->add(
+				object_ptr<Ui::FlatLabel>(
+					_rows,
+					_query.isEmpty()
+						? (_isRu ? u"Правок пока нет."_q : u"No edits yet."_q)
+						: (_isRu ? u"Ничего не найдено по запросу."_q : u"Nothing found for this search."_q),
+					st::boxDividerLabel),
+				st::defaultBoxDividerLabelPadding);
 		}
 		if (records.size() > _limit) {
 			const auto more = _rows->add(
@@ -415,6 +476,73 @@ void HistoryBox::reload() {
 	_content->resizeToWidth(st::boxWideWidth);
 }
 
+void HistoryBox::copyAllEntries() {
+	auto out = QString();
+	auto count = 0;
+	const auto append = [&](const QString &header, const QString &body) {
+		if (count > 0) {
+			out += u"\n\n"_q;
+		}
+		if (!header.isEmpty()) {
+			out += header + '\n';
+		}
+		out += body;
+		++count;
+	};
+	if (_mode == BoxMode::Deleted) {
+		const auto records = QueryDeleted(
+			_accountId,
+			_peerId,
+			_topicId > 0 ? _topicId : -1,
+			_query,
+			0,
+			0);
+		for (const auto &record : records) {
+			const auto &snapshot = record.snapshot;
+			const auto sender = SenderName(_controller, snapshot.fromId);
+			auto header = _isRu ? u"Удалено"_q : u"Deleted"_q;
+			if (!sender.isEmpty()) {
+				header += u" • "_q + sender;
+			}
+			header += u" • "_q + FormatTime(snapshot.date);
+			if (snapshot.messageId) {
+				header += u" • #"_q + QString::number(snapshot.messageId);
+			}
+			append(header, EntryBodyText(snapshot, _isRu));
+		}
+	} else {
+		if (!_currentText.isEmpty()
+			&& (_query.isEmpty()
+				|| _currentText.contains(_query, Qt::CaseInsensitive))) {
+			append(
+				_isRu ? u"Сейчас в чате"_q : u"Current version"_q,
+				_currentText);
+		}
+		const auto records = QueryEdits(
+			_accountId,
+			_peerId,
+			_messageId,
+			_query,
+			0,
+			0);
+		for (const auto &record : records) {
+			const auto &snapshot = record.snapshot;
+			const auto header = (_isRu ? u"Версия"_q : u"Version"_q)
+				+ u" #"_q + QString::number(record.id)
+				+ u" • "_q + FormatTime(snapshot.editDate
+					? snapshot.editDate
+					: snapshot.date);
+			append(header, EntryBodyText(snapshot, _isRu));
+		}
+	}
+	QGuiApplication::clipboard()->setText(out);
+	_controller->showToast(count
+		? (_isRu
+			? u"Скопировано записей: %1"_q.arg(count)
+			: u"Copied entries: %1"_q.arg(count))
+		: (_isRu ? u"Нечего копировать"_q : u"Nothing to copy"_q));
+}
+
 void HistoryBox::addEntry(
 		const Snapshot &snapshot,
 		qint64 recordId,
@@ -422,14 +550,15 @@ void HistoryBox::addEntry(
 	auto header = QString();
 	if (!deleted || recordId == -1) {
 		if (_mode == BoxMode::Edited && recordId == -1) {
-			header = _isRu ? u"Текущая версия"_q : u"Current version"_q;
+			header = _isRu ? u"Сейчас в чате"_q : u"Current version"_q;
 		}
 	} else {
 		const auto sender = SenderName(_controller, snapshot.fromId);
+		header = _isRu ? u"Удалено"_q : u"Deleted"_q;
 		if (!sender.isEmpty()) {
-			header = sender + u" • "_q;
+			header += u" • "_q + sender;
 		}
-		header += FormatTime(snapshot.date);
+		header += u" • "_q + FormatTime(snapshot.date);
 		if (snapshot.messageId) {
 			header += u" • #"_q + QString::number(snapshot.messageId);
 		}
