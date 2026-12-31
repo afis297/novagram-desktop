@@ -812,7 +812,7 @@ int gActivePort = 1080;
 
 bool HasNonTelegramServerSelected() {
 	for (const auto &account : Core::App().domain().orderedAccounts()) {
-		if (!Novagram::Servers::CurrentServerForAccount(account).isTelegram) {
+		if (!Novagram::CurrentServerForAccount(account).isTelegram) {
 			return true;
 		}
 	}
