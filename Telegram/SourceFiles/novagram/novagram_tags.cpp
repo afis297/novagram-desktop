@@ -1712,8 +1712,13 @@ void SyncServer::processSocket(QTcpSocket *socket, const QByteArray &raw) {
 			pathBytes,
 			body,
 			incomingAuth)) {
-		addLog(u"Отклонён запрос %1 от %2 (неверная подпись)"_q
-			.arg(path, socket->peerAddress().toString()));
+		static auto lastRejectLogMs = qint64(0);
+		const auto nowMs = QDateTime::currentMSecsSinceEpoch();
+		if (nowMs - lastRejectLogMs >= 5000) {
+			lastRejectLogMs = nowMs;
+			addLog(u"Отклонён запрос %1 от %2 (неверная подпись)"_q
+				.arg(path, socket->peerAddress().toString()));
+		}
 		const auto res = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 		socket->write(res);
 		socket->disconnectFromHost();

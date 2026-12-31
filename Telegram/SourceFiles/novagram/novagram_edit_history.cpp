@@ -102,6 +102,18 @@ void EnsureMigrated() {
 	MigrateLegacyLocked();
 }
 
+[[nodiscard]] bool SnapshotHasContent(const Archive::Snapshot &snapshot) {
+	return !snapshot.text.isEmpty()
+		|| !snapshot.mediaPath.isEmpty()
+		|| !snapshot.mediaType.isEmpty()
+		|| !snapshot.mediaKind.isEmpty()
+		|| !snapshot.mediaTitle.isEmpty()
+		|| !snapshot.entities.isEmpty()
+		|| snapshot.mediaDuration != 0
+		|| snapshot.mediaWidth != 0
+		|| snapshot.mediaHeight != 0;
+}
+
 [[nodiscard]] bool SameRevision(
 		const Archive::Snapshot &snapshot,
 		const Archive::EditedRecord &existing) {
@@ -118,7 +130,7 @@ int AddSnapshotLocked(const Archive::Snapshot &snapshotIn) {
 		snapshot.accountId = ResolveAccount(0);
 	}
 	if (!snapshot.peerId || !snapshot.messageId
-		|| (snapshot.text.isEmpty() && snapshot.mediaPath.isEmpty())) {
+		|| !SnapshotHasContent(snapshot)) {
 		return 0;
 	}
 	const auto recent = Archive::QueryEdits(
@@ -229,7 +241,7 @@ void RecordItem(HistoryItem *item) {
 		snapshot.accountId = qint64(
 			item->history()->session().userId().bare & PeerId::kChatTypeMask);
 	}
-	if (snapshot.text.isEmpty() && snapshot.mediaPath.isEmpty()) {
+	if (!SnapshotHasContent(snapshot)) {
 		return;
 	}
 	snapshot.createdAt = base::unixtime::now();

@@ -4175,7 +4175,8 @@ void FillSyncAndBackup(
 	const auto updateWrap = container->add(
 		object_ptr<Ui::VerticalLayout>(container));
 	auto latestInfo = std::make_shared<Novagram::Updater::UpdateInfo>();
-	auto updating = std::make_shared<bool>(false);
+	static const auto updating = std::make_shared<bool>(false);
+	auto checkGeneration = std::make_shared<int>(0);
 	const auto channelRowHolder = std::make_shared<QPointer<SettingsActionRow>>();
 	const auto checkRowHolder = std::make_shared<QPointer<SettingsActionRow>>();
 	const auto rebuildUpdateBtn = [=,
@@ -4233,12 +4234,16 @@ void FillSyncAndBackup(
 	};
 	const auto runCheck = [=,
 			weakWrap = QPointer<Ui::VerticalLayout>(updateWrap)](bool manual) {
+		const int generation = ++*checkGeneration;
 		if (auto *r = checkRowHolder->data()) {
 			r->setValue(isRu ? u"Проверка…"_q : u"Checking…"_q);
 		}
 		Novagram::Updater::CheckForUpdates(
 			Novagram::Updater::IsBetaChannel(),
 			[=](Novagram::Updater::CheckResult res) {
+				if (generation != *checkGeneration) {
+					return;
+				}
 				if (!res.ok) {
 					if (auto *r = checkRowHolder->data()) {
 						r->setValue(isRu ? u"Ошибка"_q : u"Error"_q);

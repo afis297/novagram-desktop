@@ -1026,7 +1026,9 @@ AcceptResult AcceptCode(
 	const auto key = KeyFor(session, peer);
 	const auto current = FindRecord(key);
 	if (const auto invite = DecodeCode(code, kInvitePrefix, 2 * kKeySize)) {
-		if (current && current->ready) {
+		// Refuse to overwrite any existing record (ready or pending): mutual invites
+		// would otherwise replace both sides' keys and leave the pair mismatched.
+		if (current) {
 			return {};
 		}
 		auto record = Record();

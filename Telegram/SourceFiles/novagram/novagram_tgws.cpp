@@ -4,7 +4,10 @@ This file is part of Novagram Desktop Client.
 #include "novagram/novagram_tgws.h"
 
 #include "novagram/novagram_options.h"
+#include "novagram/novagram_servers.h"
 #include "core/application.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
 #include "core/core_settings.h"
 #include "core/core_settings_proxy.h"
 #include "mtproto/mtproto_proxy_data.h"
@@ -807,6 +810,15 @@ private:
 QPointer<QTcpServer> gServer;
 int gActivePort = 1080;
 
+bool HasNonTelegramServerSelected() {
+	for (const auto &account : Core::App().domain().orderedAccounts()) {
+		if (!Novagram::Servers::CurrentServerForAccount(account).isTelegram) {
+			return true;
+		}
+	}
+	return false;
+}
+
 } // namespace
 
 bool Start() {
@@ -859,6 +871,10 @@ int ActivePort() {
 void ApplyProxyToTelegram(bool enable) {
 	const int port = ValidatedPort();
 	if (enable) {
+		if (HasNonTelegramServerSelected()) {
+			Log(u"built-in proxy is Telegram-only; skipped for self-hosted server"_q);
+			return;
+		}
 		if (!Start()) {
 			Log(u"proxy not applied because local listener failed to start"_q);
 			return;
@@ -979,6 +995,9 @@ void AutoEnableIfBlockedBeforeLogin() {
 	if (Core::App().maybePrimarySession() != nullptr) {
 		return;
 	}
+	if (HasNonTelegramServerSelected()) {
+		return;
+	}
 	if (gAutoCheckRunning.exchange(true)) {
 		return;
 	}
@@ -989,6 +1008,7 @@ void AutoEnableIfBlockedBeforeLogin() {
 		if (!tgReachable && hasNet
 				&& !OptionTgWsProxyEnabled.value()
 				&& !Core::App().settings().proxy().isEnabled()
+				&& !HasNonTelegramServerSelected()
 				&& Core::App().maybePrimarySession() == nullptr) {
 			OptionTgWsProxyEnabled.set(true);
 			ApplyProxyToTelegram(true);

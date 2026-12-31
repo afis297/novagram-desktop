@@ -1076,10 +1076,6 @@ void StartEnd4Watcher() {
 	if (_end4Watcher) {
 		return;
 	}
-	const auto path = End4ColorsJsonPath();
-	if (!QFileInfo::exists(path)) {
-		return;
-	}
 	_end4Watcher = new QFileSystemWatcher(&Core::App());
 	const auto addWatchPaths = [=] {
 		if (!_end4Watcher) {
@@ -1089,8 +1085,16 @@ void StartEnd4Watcher() {
 		if (QFileInfo::exists(filePath) && !_end4Watcher->files().contains(filePath)) {
 			_end4Watcher->addPath(filePath);
 		}
-		const auto dirPath = QFileInfo(filePath).absolutePath();
-		if (QFileInfo::exists(dirPath) && !_end4Watcher->directories().contains(dirPath)) {
+		auto dirPath = QFileInfo(filePath).absolutePath();
+		while (!dirPath.isEmpty() && !QFileInfo::exists(dirPath)) {
+			const auto parent = QFileInfo(dirPath).absolutePath();
+			if (parent == dirPath) {
+				dirPath.clear();
+				break;
+			}
+			dirPath = parent;
+		}
+		if (!dirPath.isEmpty() && !_end4Watcher->directories().contains(dirPath)) {
 			_end4Watcher->addPath(dirPath);
 		}
 	};
@@ -1109,7 +1113,9 @@ void StartEnd4Watcher() {
 				return;
 			}
 			addWatchPaths();
-			GenerateAndApplyEnd4Theme();
+			if (End4Available()) {
+				GenerateAndApplyEnd4Theme();
+			}
 		});
 	}
 
@@ -1135,16 +1141,6 @@ void StartNoctaliaWatcher() {
 			NoctaliaStateSettingsPath(),
 		};
 	};
-	auto anySource = false;
-	for (const auto &filePath : watchPaths()) {
-		if (QFileInfo::exists(filePath)) {
-			anySource = true;
-			break;
-		}
-	}
-	if (!anySource) {
-		return;
-	}
 	_noctaliaWatcher = new QFileSystemWatcher(&Core::App());
 	const auto addWatchPaths = [=] {
 		if (!_noctaliaWatcher) {
@@ -1156,10 +1152,15 @@ void StartNoctaliaWatcher() {
 				_noctaliaWatcher->addPath(filePath);
 			}
 			auto dirPath = info.absolutePath();
-			if (!QFileInfo::exists(dirPath)) {
-				dirPath = QFileInfo(dirPath).absolutePath();
+			while (!dirPath.isEmpty() && !QFileInfo::exists(dirPath)) {
+				const auto parent = QFileInfo(dirPath).absolutePath();
+				if (parent == dirPath) {
+					dirPath.clear();
+					break;
+				}
+				dirPath = parent;
 			}
-			if (QFileInfo::exists(dirPath) && !_noctaliaWatcher->directories().contains(dirPath)) {
+			if (!dirPath.isEmpty() && !_noctaliaWatcher->directories().contains(dirPath)) {
 				_noctaliaWatcher->addPath(dirPath);
 			}
 		}
@@ -1178,7 +1179,9 @@ void StartNoctaliaWatcher() {
 				return;
 			}
 			addWatchPaths();
-			GenerateAndApplyNoctaliaTheme();
+			if (NoctaliaAvailable()) {
+				GenerateAndApplyNoctaliaTheme();
+			}
 		});
 	}
 	const auto triggerDebounce = [](const QString &) {
@@ -1194,9 +1197,11 @@ void CheckNoctaliaSyncStartup() {
 	if (NoctaliaSyncEnabled()) {
 		if (!NoctaliaSyncApplied()) {
 			SetNoctaliaSyncEnabled(false);
-		} else if (NoctaliaAvailable()) {
+		} else {
 			StartNoctaliaWatcher();
-			GenerateAndApplyNoctaliaTheme();
+			if (NoctaliaAvailable()) {
+				GenerateAndApplyNoctaliaTheme();
+			}
 		}
 	}
 }
@@ -1205,10 +1210,12 @@ void CheckEnd4SyncStartup() {
 	if (End4SyncEnabled()) {
 		if (!End4SyncApplied()) {
 			SetEnd4SyncEnabled(false);
-		} else if (End4Available()) {
+		} else {
 			StartEnd4Watcher();
-			GenerateAndApplyEnd4Theme();
-			return;
+			if (End4Available()) {
+				GenerateAndApplyEnd4Theme();
+				return;
+			}
 		}
 	}
 	const auto curPath = Window::Theme::Background()->themeObject().pathAbsolute;
