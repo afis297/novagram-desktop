@@ -73,6 +73,8 @@ jobs:
 
       - name: Prepare dependencies
         shell: cmd
+        env:
+          SKIP_DUMPSYMS: '1'
         run: |
           if not exist Libraries mkdir Libraries
           if not exist ThirdParty mkdir ThirdParty
