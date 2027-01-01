@@ -1,0 +1,158 @@
+name: NovaGram Desktop Windows CI & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Build channel (test = artifact only; releases run on v* tags)'
+        required: true
+        type: choice
+        default: test
+        options:
+          - test
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Windows x64 (${{ startsWith(github.ref, 'refs/tags/v') && 'release' || 'test' }})
+    runs-on: windows-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    env:
+      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+    steps:
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          # Drop unused SDKs/caches so prepare.py + Ninja build have room on windows-latest.
+          $paths = @(
+            'C:\Android',
+            'C:\Program Files\dotnet',
+            'C:\ProgramData\Chocolatey\cache',
+            'C:\hostedtoolcache\windows\go',
+            'C:\hostedtoolcache\windows\Ruby'
+          )
+          foreach ($p in $paths) {
+            if (Test-Path $p) {
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $p
+            }
+          }
+          Get-PSDrive C | Select-Object Name, Used, Free
+
+      - name: Checkout with submodules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: tdesktop
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify tag matches Desktop version
+        if: env.IS_RELEASE == 'true'
+        shell: bash
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          FILE_VER="$(awk '/^AppVersionStr[[:space:]]/ {print $2; exit}' tdesktop/Telegram/build/version)"
+          echo "Tag version: $TAG_VER, build/version: $FILE_VER"
+          test "$TAG_VER" = "$FILE_VER" || { echo "Version mismatch!"; exit 1; }
+
+      - name: Setup MSVC x64
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      - name: Prepare dependencies
+        shell: cmd
+        run: |
+          if not exist Libraries mkdir Libraries
+          if not exist ThirdParty mkdir ThirdParty
+          set "PATH=%ProgramFiles%\Git\bin;%PATH%"
+          call tdesktop\Telegram\build\prepare\win.bat
+
+      - name: Configure and build NovaGram.exe
+        shell: cmd
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          set "API_ARGS=-D TDESKTOP_API_TEST=ON"
+          if not "%TDESKTOP_API_ID%"=="" if not "%TDESKTOP_API_HASH%"=="" (
+            set "API_ARGS=-D TDESKTOP_API_ID=%TDESKTOP_API_ID% -D TDESKTOP_API_HASH=%TDESKTOP_API_HASH%"
+          ) else if "%IS_RELEASE%"=="true" (
+            echo Missing TDESKTOP_API_ID / TDESKTOP_API_HASH secrets for release build
+            exit /b 1
+          )
+          cd tdesktop\Telegram
+          call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON %API_ARGS%
+          if errorlevel 1 exit /b 1
+          cd ..\out
+          cmake --build . --config Release --target Telegram --parallel
+          if errorlevel 1 exit /b 1
+
+      - name: Package portable zip & SHA256SUMS
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path tdesktop\out -Recurse -File -Include "NovaGram.exe","Telegram.exe" |
+            Where-Object { $_.FullName -match '\\Release\\' } |
+            Select-Object -First 1
+          if (-not $exe) { throw "Built exe not found under tdesktop\out\**\Release" }
+          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "nightly" }
+          $sha7 = $env:GITHUB_SHA.Substring(0, 7)
+          $zipName = if ($env:IS_RELEASE -eq "true") {
+            "NovaGram-$tag-win64-portable.zip"
+          } else {
+            "NovaGram-nightly-$sha7-win64-portable.zip"
+          }
+          New-Item -ItemType Directory -Force -Path dist, stage | Out-Null
+          Copy-Item $exe.FullName -Destination (Join-Path stage "NovaGram.exe")
+          $modules = Join-Path $exe.DirectoryName "modules"
+          if (Test-Path $modules) { Copy-Item -Recurse $modules -Destination (Join-Path stage "modules") }
+          Compress-Archive -Path stage\* -DestinationPath (Join-Path dist $zipName) -CompressionLevel Optimal
+          $hash = (Get-FileHash -Algorithm SHA256 (Join-Path dist $zipName)).Hash.ToLower()
+          "$hash  $zipName" | Set-Content -Encoding ascii dist\SHA256SUMS-win64
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: novagram-desktop-win64-${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
+          path: dist/
+          retention-days: 90
+
+  publish-windows:
+    name: Attach Windows build to Release
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: novagram-desktop-win64-${{ github.ref_name }}
+          path: dist
+
+      - name: Detect prerelease tag
+        run: |
+          if [[ "${GITHUB_REF_NAME,,}" =~ ^v[0-9]+(\.[0-9]+)*t$|-(alpha|beta|rc|nightly) ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Attach to GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          make_latest: ${{ env.IS_PRERELEASE != 'true' }}
+          files: dist/*
