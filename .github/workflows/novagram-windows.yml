@@ -71,6 +71,27 @@ jobs:
         with:
           arch: x64
 
+      - name: Build static SQLite3
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:GITHUB_WORKSPACE "Libraries\win64\sqlite3"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation-3550000.zip"
+          Invoke-WebRequest -Uri "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip" -OutFile $zip
+          $expected = "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"
+          $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          if ($actual -ne $expected) { throw "SQLite SHA-256 mismatch: $actual" }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          $src = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation-3550000"
+          Copy-Item (Join-Path $src "sqlite3.h") $dir -Force
+          Push-Location $dir
+          cl /nologo /c /O2 /MT /DSQLITE_THREADSAFE=1 /DSQLITE_OMIT_LOAD_EXTENSION (Join-Path $src "sqlite3.c") /Fosqlite3.obj
+          if ($LASTEXITCODE -ne 0) { throw "cl failed ($LASTEXITCODE)" }
+          lib /nologo /OUT:sqlite3.lib sqlite3.obj
+          if ($LASTEXITCODE -ne 0) { throw "lib failed ($LASTEXITCODE)" }
+          Remove-Item sqlite3.obj -Force
+          Pop-Location
+
       - name: Prepare dependencies
         shell: cmd
         env:
@@ -94,8 +115,9 @@ jobs:
             echo Missing TDESKTOP_API_ID / TDESKTOP_API_HASH secrets for release build
             exit /b 1
           )
+          set "SQLITE_DIR=%GITHUB_WORKSPACE:\=/%/Libraries/win64/sqlite3"
           cd tdesktop\Telegram
-          call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON %API_ARGS%
+          call configure.bat x64 -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D SQLite3_INCLUDE_DIR="%SQLITE_DIR%" -D SQLite3_LIBRARY="%SQLITE_DIR%/sqlite3.lib" %API_ARGS%
           if errorlevel 1 exit /b 1
           cd ..\out
           cmake --build . --config Release --target Telegram --parallel
